@@ -1,6 +1,8 @@
 import {expect,test,type Page,type Locator} from '@playwright/test';
 import {execFileSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {zoneLens,nd} from './fixtures/zone-lens.mjs';
+import {exportProject} from './lens-sheet-helpers';
 import {faceType} from '../src/analysis/surface-presets.mjs';
 import {termKeys} from '../src/analysis/surface-variables.mjs';
 import {commonXY,cookeXY} from './fixtures/cooke-xy.mjs';
@@ -683,7 +685,7 @@ test('XY retains the standard optimizer and all 24 annular spot measurements',as
   expect(result.rmsValue).toBeCloseTo(2786.276588391508,6);
   expect(result.cells.at(-1).current).toBeCloseTo(2642.25162060360,6);
   const checkMatrix=async(cells:{current:number}[])=>{
-    await page.getByRole('gridcell',{name:'3 要件',exact:true}).click();
+    await page.getByRole('gridcell',{name:'3 制約',exact:true}).click();
     const toggle=page.getByRole('button',{name:/内訳/});
     await toggle.click();
     const grid=page.locator('table[aria-label="内訳"]');
@@ -901,7 +903,7 @@ test('freeform layout draws actual transmitted rays for all eight image heights 
   await pupil.close();
   const menu=page.getByRole('menubar');
   await menu.getByRole('button',{name:'表示',exact:true}).click();
-  await page.getByRole('menu').getByRole('button',{name:'光路図',exact:true}).click();
+  await page.getByRole('menu').getByRole('button',{name:'光学配置',exact:true}).click();
   const frame=page.locator('iframe[data-coopt-window="render"]').contentFrame();
   const read=()=>frame.locator('body').evaluate(()=>{
     const w=window as any;
@@ -1401,4 +1403,201 @@ test('closing an optimization releases its document while keeping undo and redo'
   await expect.poll(radius).toBe(0);
   await arrows.getByRole('button',{name:'やり直す'}).click();
   await expect.poll(radius).toBe(result);
+});
+
+const zoneOp=(powerMode:string,more:object={})=>({op:'surface',conditions:{
+  op:'zonePower',surfaceIndex:1,wavelengthNm:587.5618,powerMode,innerMm:1.5,outerMm:3,...more,
+}});
+async function zoneMean(page:Page,basis:string) {
+  const {result}=await run(page,zoneOp(basis,{rings:32}));
+  return result.rows.find((r:any)=>r.id==='meanDptr').value;
+}
+async function openZoneEditor(page:Page) {
+  const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if(await nav.isVisible())await nav.click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^評価・制約$/}).click();
+  await expect(page.locator('#table-system-requirements')).toBeVisible();
+  await page.waitForFunction(()=>(window as any).systemRequirementsEditor?.getData()?.[0]?.operand==='ZONE_POWER');
+}
+async function zoneValues(page:Page) {
+  return page.evaluate(async()=>{
+    const editor=(window as any).systemRequirementsEditor;
+    await editor.evaluateAndUpdateNow({reason:'update-button'});
+    return editor.getData().map((r:any)=>({value:r.current,status:r.status,mode:r.param2,inner:r.param4,outer:r.param5}));
+  });
+}
+
+test('multi-zone conversion, split, merge, two power bases and draft-only edits',async({page},info)=>{
+  await begin(page);
+  const cell=typeCell(page);
+  await cell.dblclick();
+  await cell.locator('select').selectOption('Multi-zone asphere');
+  await expect(cell).toContainText('マルチゾーン非球面');
+  const pick=await extended(page);
+  await expect(pick.label('ゾーン 2 内半径 (mm)')).toHaveValue('4.5');
+  await pick.button('選択ゾーンを分割').click();
+  await expect(pick.label('ゾーン 2 内半径 (mm)')).toHaveValue('2.25');
+  await pick.button('内側と結合').click();
+  await expect(pick.label('ゾーン 2 内半径 (mm)')).toHaveValue('4.5');
+  await pick.label('ゾーン 2 内半径 (mm)').fill('10');
+  await pick.label('ゾーン 2 内半径 (mm)').press('Tab');
+  await expect(pick.button('適用')).toBeDisabled();
+  await pick.button('変更を破棄').click();
+  await pick.close();
+
+  await load(page,zoneLens());
+  expect(await zoneMean(page,'surface')).toBeCloseTo(22,8);
+  const edit=await extended(page);
+  await edit.button('ゾーン 2').click();
+  const panel=edit.box.locator('.sv-power');
+  const preview=edit.box.locator('.sv-power-result');
+  const solve=async(mode:string,target:number)=>{
+    await panel.locator('select').first().selectOption(mode);
+    await edit.label('目標 (Dptr)').fill(String(target));
+    await edit.button('曲率 c を求める').click();
+    await expect(preview.or(edit.box.locator('.sv-error'))).toBeVisible();
+    await expect(edit.box.locator('.sv-error')).toHaveCount(0);
+    await expect(preview).toContainText('平均 '+target+' D');
+  };
+  await solve('surface',23);
+  expect(Number(await edit.label('demo-s1.base.zone.z2.c').inputValue())).toBeCloseTo(23/(1000*(nd-1)),9);
+  expect(await zoneMean(page,'surface')).toBeCloseTo(22,8);
+  await solve('system',23);
+  await expect(preview).toContainText('光学系全体');
+  await edit.mdi.screenshot({path:info.outputPath('zone-editor.png')});
+  await edit.commit();
+  await edit.close();
+  expect(await zoneMean(page,'system')).toBeCloseTo(23,7);
+  expect(await zoneMean(page,'surface')).toBeLessThan(22.8);
+});
+
+test('multi-zone saved design, physical radius selector, three merit functions and reuse',async({page},info)=>{
+  await begin(page,zoneLens());
+  const system=await zoneMean(page,'system');
+  expect(system).toBeGreaterThan(22);
+  await openZoneEditor(page);
+  const values=await zoneValues(page);
+  expect(values).toHaveLength(5);
+  console.log('Two-zone power, d line (D):',JSON.stringify(values));
+  for(const [i,expected] of [22,2,0,21.5,system].entries()){
+    expect(values[i].status).not.toBe('FAIL');
+    expect(values[i].value).toBeCloseTo(expected,7);
+  }
+  const doc=await exportProject(page);
+  writeFileSync(info.outputPath('Two-zone-20-22D.json'),JSON.stringify(doc,null,2)+'\n');
+  await load(page,doc);
+  expect(await zoneMean(page,'system')).toBeCloseTo(system,9);
+  expect(await zoneMean(page,'surface')).toBeCloseTo(22,8);
+  await page.getByRole('gridcell',{name:'1 制約',exact:true}).click();
+  await page.locator('button.requirements-react-detailsButton').click();
+  const selector=page.getByLabel('ゾーンから半径を入力');
+  await selector.selectOption('0');
+  const after=await zoneValues(page);
+  expect(after[0]).toMatchObject({inner:'0',outer:'1.5'});
+  expect(after[0].value).toBeCloseTo(20,8);
+  await selector.selectOption('1');
+  expect((await zoneValues(page))[0].value).toBeCloseTo(22,8);
+});
+
+test('multi-zone power profiles separate the two slopes and preserve longitudinal aberration',async({page},info)=>{
+  await begin(page,zoneLens());
+  const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if(await nav.isVisible())await nav.click();
+  const section=page.locator('.win-tree-subgroup-label').filter({hasText:'収差'}).first();
+  if(!await section.evaluate(el=>el.classList.contains('is-open')))await section.click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^球面収差$/}).first().click();
+  const mdi=page.locator('[data-mdi-window-id="analysis-spherical-aberration"]');
+  const frame=mdi.locator('iframe').contentFrame();
+  const quantity=frame.locator('#spherical-quantity'),mode=frame.locator('#power-mode');
+  const plot=frame.locator('.analysis-window-chart');
+  await expect(quantity).toHaveValue('longitudinal');
+  const render=async()=>{
+    await frame.locator('button[data-coopt-action=calculate]').click();
+    await expect(plot.locator('canvas').first().or(frame.locator('.analysis-window-error'))).toBeVisible();
+    await expect(frame.locator('.analysis-window-error')).toHaveCount(0);
+  };
+  await quantity.selectOption('absolute');
+  await expect(frame.locator('#power-surface')).toHaveValue('1');
+  await render();
+  const series=()=>plot.evaluate((node:any)=>({x:node.data[1].x,labels:node.data.map((d:any)=>d.name),layout:node.layout}));
+  const a=await series();
+  expect(a.layout.shapes[0].y0).toBe(1.5);
+  expect(a.x[0]).toBeCloseTo(20,8);
+  expect(a.x.at(-1)).toBeCloseTo(22,8);
+  expect(a.x.filter(x=>x===null)).toHaveLength(1);
+  expect(a.labels).toHaveLength(3);
+  await mdi.screenshot({path:info.outputPath('zone-surface.png')});
+  await mode.selectOption('system');
+  await render();
+  const b=await series();
+  expect(b.x[0]).toBeCloseTo(20/(1-2*.020/nd),8);
+  await mdi.screenshot({path:info.outputPath('zone-system.png')});
+  await quantity.selectOption('paraxial');
+  await render();
+  const relative=await series();
+  expect(relative.x[0]).toBe(0);
+  expect(relative.x.at(-1)).toBeCloseTo(b.x.at(-1)-b.x[0],8);
+  await quantity.selectOption('longitudinal');
+  await expect(mode).toHaveCount(0);
+  await render();
+});
+
+test('multi-zone KKT-SQP changes only the selected annulus, closing the power error',async({page})=>{
+  await begin(page,zoneLens({outer:21,goals:true}));
+  await openZoneEditor(page);
+  const before=await zoneValues(page);
+  expect(before[0].value).toBeCloseTo(21,8);
+  await page.getByRole('menubar').getByRole('button',{name:'最適化',exact:true}).click();
+  const frame=page.locator('[data-mdi-window-id="optimize"] iframe').contentFrame();
+  await frame.locator('[data-coopt-optimize-method]').selectOption('kkt-sqp');
+  await frame.locator('[data-coopt-optimize-iterations]').fill('10');
+  await frame.locator('button[data-coopt-action=calculate]').click();
+  const status=frame.locator('.optimize-progress-status');
+  await expect(status).toHaveAttribute('data-optimize-state',/^(done|error|stopped)$/,{timeout:60000});
+  expect(await status.getAttribute('data-optimize-state'),await frame.locator('body').innerText()).toBe('done');
+  const after=await zoneValues(page);
+  console.log('KKT-SQP, surface power (D):',before[0].value,'→',after[0].value);
+  expect(after[0].value).toBeCloseTo(22,5);
+  const zones=group(await run(page,{op:'save'})).rows[1].shape.base.zones;
+  expect(zones[0].c).toBeCloseTo(20/(1000*(nd-1)),11);
+  expect(zones[1].c).toBeCloseTo(22/(1000*(nd-1)),8);
+});
+
+test('multi-zone CSV retains every wavelength and clearing V releases a merge',async({page},info)=>{
+  await begin(page,zoneLens());
+  const edit=await extended(page);
+  await edit.button('ゾーン 2').click();
+  await expect(edit.button('内側と結合')).toBeDisabled();
+  await edit.label('可変 demo-s1.base.zone.z2.c').uncheck();
+  await edit.button('内側と結合').click();
+  await expect(edit.button('ゾーン 2')).toHaveCount(0);
+  await edit.button('変更を破棄').click();
+  await edit.close();
+  const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if(await nav.isVisible())await nav.click();
+  const section=page.locator('.win-tree-subgroup-label').filter({hasText:'収差'}).first();
+  if(!await section.evaluate(el=>el.classList.contains('is-open')))await section.click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^球面収差$/}).first().click();
+  const f=page.locator('[data-mdi-window-id="analysis-spherical-aberration"] iframe').contentFrame();
+  await f.locator('#spherical-quantity').selectOption('absolute');
+  const csv=f.getByRole('button',{name:'半径別CSV'});
+  for (const mode of ['surface','system']){
+    await f.locator('#power-mode').selectOption(mode);
+    await expect(csv).toBeDisabled();
+    await f.locator('button[data-coopt-action=calculate]').click();
+    await expect(csv).toBeEnabled();
+    const download=page.waitForEvent('download');
+    await csv.click();
+    const file=info.outputPath('dptr-'+mode+'.csv');
+    await (await download).saveAs(file);
+    const [head,...lines]=readFileSync(file,'utf8').trim().split(/\r?\n/);
+    expect(head).toContain('powerMode,powerReference,wavelengthNm,radiusMm,powerDptr,status');
+    const points=lines.map(line=>line.split(','));
+    expect(new Set(points.map(p=>Number(p[3]))).size).toBe(3);
+    expect(points.every(p=>p[1]===mode&&p[2]==='absolute'&&p[6]==='ok')).toBeTruthy();
+    const primary=points.filter(p=>Math.abs(Number(p[3])-587.5618)<1e-6);
+    expect(primary.length).toBeGreaterThan(4);
+    expect(Number(primary[0][5])).toBeCloseTo(mode==='surface'?20:20/(1-.04/nd),9);
+    expect(Number(primary.at(-1)[4])).toBeCloseTo(3,8);
+  }
 });

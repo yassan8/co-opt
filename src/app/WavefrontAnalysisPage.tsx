@@ -1,11 +1,11 @@
-import { storageSetItem } from '../../utils/local-storage-gateway.ts';
-import { PupilAnalysisMode } from './SurfaceSession';
+import { PlaneInfo } from './ImageSpace';
+import type { AfocalPlane } from '../shared/contracts/optics';
+import { PupilAnalysisMode, useSurfaceContext } from './SurfaceSession';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { AnalysisOptions } from './AnalysisOptions';
 import { ExecutionPanel } from './ExecutionPanel';
 import { computationFailed, currentExecution } from '../shared/execution';
 import { analysisProgress } from '../shared/analysis-language';
-import { recordAnalysisResult } from '../shared/analysis-result';
 import { primaryTraceRows } from '../../data/optical-subsystems';
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -147,18 +147,30 @@ function ProgressBar({ value, text }: { value: number; text: string }) {
 }
 
 export function WavefrontAnalysisPage() {
+  const {context}=useSurfaceContext();
+  const system=context?.config.systemData;
+  const afocal=system?.imageSpace==='afocal' ? system.afocalReferencePlane ?? 'exit-pupil' : undefined;
+  const diameter=Number(system?.entrancePupilDiameterMm);
+  const [planes,setPlanes]=useState<AfocalPlane[]>([]);
   const chartRef = useRef<HTMLDivElement | null>(null);
   const cancelTokenRef = useRef<CancelToken | null>(null);
   const [objects, setObjects] = useState<ObjectOption[]>([{ value: '0', label: '1' }]);
   const [objectIndex, setObjectIndex] = useState('0');
   const [plotType, setPlotType] = useState<'surface' | 'heatmap' | 'multifield'>('surface');
   const [gridSize, setGridSize] = usePupilSampling(32);
-  const [zernikeFit, setZernikeFit] = useState(false);
   const [removePtd, setRemovePtd] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [progressText, setProgressText] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(()=>{
+    cancelTokenRef.current?.abort('Reference plane changed');
+    setPlanes([]);
+    chartRef.current?.replaceChildren();
+    document.getElementById('analysis-opd-chart-stats')?.replaceChildren();
+    setProgressText('');
+  },[afocal,context?.config.id]);
 
   const refreshObjects = useCallback(() => {
     const host = getBestHost();
@@ -200,109 +212,13 @@ export function WavefrontAnalysisPage() {
     if (message) setProgressText(message);
   }, []);
 
-  const runZernikeFit = useCallback(async (host: any, selectedObjectIndex: number, selectedGridSize: number) => {
-    if (plotType === 'multifield') {
-      setProgressText('Zernike fit is not available for Multi-field');
-      return;
-    }
-    setProgress(98);
-    setProgressText('Zernike fitting...');
-
-    const runtimeState = host?.__cooptLastWavefrontRuntime || (window as any).__cooptLastWavefrontRuntime;
-    const map = runtimeState?.map;
-    const meta = runtimeState?.meta;
-    if (!map || map?.error) throw new Error('No valid wavefrontMap to fit');
-    const wavelength = (() => {
-      const fromMeta = Number(meta?.wavelength);
-      if (Number.isFinite(fromMeta) && fromMeta > 0) return fromMeta;
-      const fromHost = Number(safeCall(() => host?.getPrimaryWavelength?.(), 0));
-      if (Number.isFinite(fromHost) && fromHost > 0) return fromHost;
-      throw new Error('Primary wavelength is unavailable. Please set Source Primary Wavelength.');
-    })();
-    const opticalRows = getRows(host, 'optical');
-    const objectRows = getRows(host, 'object');
-    const selectedObject = objectRows[selectedObjectIndex] || null;
-    const calculatorFactory = host?.createOPDCalculator || (window as any).createOPDCalculator;
-    const analyzerFactory = host?.createWavefrontAnalyzer || (window as any).createWavefrontAnalyzer;
-    const calculator = typeof calculatorFactory === 'function' ? calculatorFactory(opticalRows, wavelength) : null;
-    const analyzer = calculator && typeof analyzerFactory === 'function' ? analyzerFactory(calculator) : null;
-    if (!analyzer || typeof analyzer.generateWavefrontMap !== 'function' || typeof analyzer.formatZernikeReportText !== 'function') {
-      throw new Error('Wavefront analyzer is not available for Zernike fitting');
-    }
-
-    const fieldSetting = meta?.fieldSetting && typeof meta.fieldSetting === 'object'
-      ? { ...meta.fieldSetting, objectIndex: selectedObjectIndex, wavelength }
-      : (() => {
-          const position = String(selectedObject?.position ?? selectedObject?.Position ?? selectedObject?.type ?? '').toLowerCase();
-          const x = Number(selectedObject?.xHeightAngle ?? selectedObject?.x ?? 0) || 0;
-          const y = Number(selectedObject?.yHeightAngle ?? selectedObject?.y ?? 0) || 0;
-          const angleMode = ['angle', 'field angle', 'angles', 'point'].includes(position);
-          return {
-            id: selectedObject?.id || selectedObjectIndex + 1,
-            displayName: `Object ${selectedObjectIndex + 1}`,
-            type: angleMode ? 'Angle' : 'Rectangle',
-            fieldAngle: angleMode ? { x, y } : { x: 0, y: 0 },
-            xHeight: angleMode ? 0 : x,
-            yHeight: angleMode ? 0 : y,
-            objectIndex: selectedObjectIndex,
-            wavelength,
-          };
-        })();
-
-    const maxNoll = 37;
-    let reportMap = map?.referenceSphereReport || map;
-    if (reportMap?.opdMode === 'native-grid' && reportMap?.fieldSetting) {
-      reportMap = await analyzer.generateWavefrontMap(fieldSetting, Math.max(16, selectedGridSize), 'circular', {
-        recordRays: false,
-        progressEvery: 0,
-        opdMode: 'referenceSphere',
-        opdDisplayMode: 'pistonTiltRemoved',
-        renderFromZernike: false,
-        skipZernikeFit: false,
-        zernikeMaxNoll: maxNoll,
-      });
-      if (!reportMap || reportMap?.error) throw new Error(String(reportMap?.error?.message || 'Reference-sphere Zernike wavefront generation failed'));
-    }
-    if (!reportMap?.zernike && Array.isArray(reportMap?.pupilCoordinates) && Array.isArray(reportMap?.raw?.opds) && typeof analyzer.fitZernikePolynomials === 'function') {
-      const sampleCount = reportMap.raw.opds.length;
-      if (sampleCount > 0) {
-        reportMap = {
-          ...reportMap,
-          zernike: analyzer.fitZernikePolynomials({
-            pupilCoordinates: reportMap.pupilCoordinates,
-            opds: reportMap.raw.opds,
-            pupilRange: reportMap?.pupilRange,
-          }, Math.max(1, Math.min(maxNoll, sampleCount))),
-        };
-      }
-    }
-    if (!reportMap?.zernike?.coefficientsMicrons) throw new Error('Reference-sphere Zernike fit did not produce coefficients');
-
-    currentExecution()?.add({ stage: 'Zernike fitting', engine: 'javascript' });
-    recordAnalysisResult('zernike', reportMap.zernike);
-    map.zernike = reportMap.zernike;
-    map.statistics = reportMap.statistics || map.statistics || {};
-    map.raw = reportMap.raw || map.raw || {};
-    map.statistics.skipZernikeFit = false;
-    if (reportMap !== map) map.referenceSphereReport = reportMap;
-    runtimeState.map = map;
-    host.__cooptLastWavefrontRuntime = runtimeState;
-
-    const reportText = analyzer.formatZernikeReportText(reportMap, { maxNoll });
-    host.__cooptSystemDataText = reportText;
-    try { storageSetItem('coopt.systemDataText', reportText); } catch (_) {}
-    try { host.__cooptPushSystemDataText?.(reportText); } catch (_) {}
-    try { host.__cooptOpenSystemDataWindow?.(reportText); } catch (_) {}
-    setProgress(100);
-    setProgressText('Zernike report pushed to System Data');
-  }, [plotType]);
-
   const run = useCallback(async () => {
     if (busy || !chartRef.current) return;
     setBusy(true);
     setError('');
     setProgress(0);
     setProgressText('Starting...');
+    setPlanes([]);
     chartRef.current.innerHTML = '';
     const stats = document.getElementById('analysis-opd-chart-stats');
     if (stats) stats.innerHTML = '';
@@ -318,6 +234,7 @@ export function WavefrontAnalysisPage() {
       const opdDisplayMode = removePtd ? 'pistonTiltDefocusRemoved' : 'pistonTiltRemoved';
       const result = await Promise.resolve(renderer.fn(plotType, 'opd', selectedGridSize, selectedObjectIndex, {
         containerElement: chartRef.current,
+        afocalReferencePlane:afocal, pupilRadiusMm:diameter>0?diameter/2:undefined,
         cancelToken: token,
         onProgress: updateProgress,
         opdDisplayMode,
@@ -327,13 +244,9 @@ export function WavefrontAnalysisPage() {
       if (token.aborted) throw new DOMException('Cancelled', 'AbortError');
       if (result?.error) throw new Error(String(result.error?.message || result.error || 'Wavefront plot failed'));
       currentExecution()?.response('Wavefront (OPD)', result?.nativeMeta);
-      if (zernikeFit) {
-        await runZernikeFit(renderer.host, selectedObjectIndex, selectedGridSize);
-        if (token.aborted) throw new DOMException('Cancelled', 'AbortError');
-      } else {
-        setProgress(100);
-        setProgressText('Done');
-      }
+      setPlanes((result?.fields ?? [result?.nativeMeta]).flatMap(m=>m?.afocalPlane?[m.afocalPlane]:[]));
+      setProgress(100);
+      setProgressText('Done');
     } catch (caught: any) {
       computationFailed(caught);
       const message = String(caught?.message || caught || 'OPD analysis failed');
@@ -350,7 +263,7 @@ export function WavefrontAnalysisPage() {
       setBusy(false);
       window.setTimeout(() => setProgressText((current) => current === 'Done' ? '' : current), 350);
     }
-  }, [busy, gridSize, objectIndex, plotType, removePtd, runZernikeFit, updateProgress, zernikeFit]);
+  }, [busy, gridSize, objectIndex, plotType, removePtd, updateProgress, afocal, diameter]);
 
   return (
     <div className="analysis-window-page" data-analysis-kind="opd">
@@ -360,13 +273,13 @@ export function WavefrontAnalysisPage() {
         <label className="analysis-window-field"><span>{uiText("Plot type")}</span><select value={plotType} onChange={(event) => setPlotType(event.target.value as any)}><option value="surface">{uiText("3D Surface")}</option><option value="heatmap">{uiText("Heatmap")}</option><option value="multifield">{uiText("Multi-field Comparison")}</option></select></label>
         <AnalysisOptions>
           <AnalysisGridSamplingField value={gridSize} options={ANALYSIS_PUPIL_SAMPLING_OPTIONS} onValueChange={(value) => setGridSize(Number(value))} />
-          <label className="analysis-window-toggle"><input type="checkbox" checked={zernikeFit} onChange={(event) => setZernikeFit(event.target.checked)} />{uiText("Zernike (calc)")}</label>
           <label className="analysis-window-toggle"><input type="checkbox" checked={removePtd} onChange={(event) => setRemovePtd(event.target.checked)} />{uiText("Remove P/T/D")}</label>
         </AnalysisOptions>
         <AnalysisRunButton busy={busy} run={run} title={uiText("Show wavefront diagram")}
           stop={() => cancelTokenRef.current?.abort('Cancelled by user')} />
       </div>
       <ExecutionPanel />
+      {afocal && <PlaneInfo location={afocal} planes={planes}/> }
       {(busy || !!progressText) ? <ProgressBar value={progress} text={progressText || 'Working...'} /> : null}
       {error ? <div className="analysis-window-error">{uiText(error)}</div> : null}
       <div className="analysis-window-opd-content">

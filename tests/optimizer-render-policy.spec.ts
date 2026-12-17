@@ -31,16 +31,41 @@ for (const initiallyOpen of [false, true]) {
     const render = page.locator('iframe[data-coopt-window="render"]');
     if (initiallyOpen) {
       await top.getByRole('button', { name: '表示', exact: true }).click();
-      await page.getByRole('menu').getByRole('button', { name: '光路図', exact: true }).click();
+      await page.getByRole('menu').getByRole('button', { name: '光学配置', exact: true }).click();
       const layout = (await (await render.elementHandle())!.contentFrame())!;
       await layout.waitForFunction(() => typeof (window as any).__cooptRenderWindowRedraw === 'function');
+      await layout.getByRole('button',{name:'Y-Z',exact:true}).click();
+      await layout.waitForFunction(()=> (window.scene ?? window.getScene?.())?.userData.renderSectionAxis==='YZ');
       await layout.evaluate(() => {
         const w = window as any;
         const redraw = w.__cooptRenderWindowRedraw;
         w.testRedraws = 0;
-        w.__cooptRenderWindowRedraw = function (...args: any[]) {
-          if (args[0]?.length) w.testRedraws++;
-          return redraw.apply(this, args);
+        w.stopChecks = [];
+        w.__cooptRenderWindowRedraw = async function (...args: any[]) {
+          const rows = args[0];
+          const frame = rows?.length ? ++w.testRedraws : 0;
+          const result = await redraw.apply(this, args);
+          if (frame) {
+            const stop = rows.findIndex((row:any)=>row['object type']==='Stop');
+            const z = rows.slice(1,stop).reduce((sum:number,row:any)=>sum+Number(row.thickness),0);
+            const r = Number(rows[stop]?.semidia);
+            // Inspect the committed scene AND the next asynchronous overlay.
+            const check = () => {
+              if (frame !== w.testRedraws) return;
+              const scene = w.scene ?? w.getScene();
+              const camera = w.camera ?? w.getCamera();
+              const tips:number[][] = [];
+              scene.traverseVisible((node:any)=>{
+                if (node.userData.type!=='apertureStopChevron' || !node.layers.test(camera.layers)) return;
+                const p = node.localToWorld(new w.THREE.Vector3().fromBufferAttribute(node.geometry.getAttribute('position'),1));
+                tips.push([p.z,p.y]);
+              });
+              w.stopChecks.push({z,r,tips});
+            };
+            check();
+            setTimeout(check,85);
+          }
+          return result;
         };
       });
     }
@@ -85,6 +110,9 @@ for (const initiallyOpen of [false, true]) {
       expect(compute.adJacobianCalls).toBe(0);
       expect(compute.fdJacobianCalls).toBeGreaterThan(0);
     } else {
+      const trials = await frame.locator('body').evaluate(el =>
+        (el.ownerDocument.defaultView as any).OptimizationMVP?.getLastProfile?.()?.counts?.kktDirectLimitTrials);
+      expect(trials).toBeGreaterThan(0);
       expect(compute.adJacobianCalls).toBeGreaterThan(0);
       expect(compute.adFallbacks).toBe(0);
       // All 8 fields × 3 wavelengths now reach their stop targets in the shared
@@ -114,7 +142,20 @@ for (const initiallyOpen of [false, true]) {
     expect(actual.requests).toEqual([]);
     expect(newPages).toEqual([]);
     await expect(render).toHaveCount(initiallyOpen ? 1 : 0);
-    if (initiallyOpen) expect(actual.redraws).toBeGreaterThan(0);
+    if (initiallyOpen) {
+      expect(actual.redraws).toBeGreaterThan(0);
+      const drawing = (await (await render.elementHandle())!.contentFrame())!;
+      const checks = await drawing.evaluate(()=>(window as any).stopChecks);
+      expect(checks.length).toBeGreaterThan(0);
+      for (const {z,r,tips} of checks) {
+        expect(tips).toHaveLength(2);
+        for (const [position,height] of tips) {
+          expect(position).toBeCloseTo(z,4);
+          expect(Math.abs(height)).toBeCloseTo(r,4);
+        }
+        expect(tips[0][1]*tips[1][1]).toBeLessThan(0);
+      }
+    }
     await expect(frame.locator('[data-coopt-compute]')).toContainText(/CPU.*CUDA.*未使用/);
   });
 }

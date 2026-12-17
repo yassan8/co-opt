@@ -1,4 +1,5 @@
 <h1>点像分布関数（PSF）</h1>
+<p>像側アフォーカルでは基準主光線を角度0とし、強度分布の横軸と縦軸をmradで表示します。波長ごとの位置ずれを残して光源の重みで加算します。半波長の警告が出た場合は瞳格子を増やし、結果の変化を確認してください。 <a href="wavefront.html#afocal">基準平面の選び方</a></p>
 <!-- evaluation/psf/psf-calculator.ts, src/app/PsfAnalysisPage.tsx -->
 <h2 id="command-example">コマンドで試す</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
@@ -8,7 +9,7 @@ PSF</code></pre>
 <p>共通の瞳サンプリングを64に設定してPSFを開きます。軸上と5°の視野を順に表示し、強度ピークと裾の広がりを比較します。作業後は <code>OPTION PUPIL AUTO</code> で解析ごとの初期設定に戻せます。</p>
 <h2 id="s2-21">点像分布の設定と操作</h2>
 <figure>
-<img src="../images/9ef35886d423.png" alt="図37 点像分布の設定画面" loading="lazy">
+<img src="../images/ja-psf-setup-b4aafc9e221f.png" alt="図37 点像分布の設定画面" loading="lazy">
 <figcaption>
 <p>図37　点像分布の設定画面</p>
 </figcaption>
@@ -20,7 +21,7 @@ PSF</code></pre>
 </ol>
 <h2 id="s2-22">点像分布の結果の読み方</h2>
 <figure>
-<img src="../images/79c44686cbbc.png" alt="図38 点像分布の解析結果" loading="lazy">
+<img src="../images/ja-psf-1-5cf7120a07a8.png" alt="図38 点像分布の解析結果" loading="lazy">
 <figcaption>
 <p>図38　点像分布の解析結果</p>
 </figcaption>
@@ -41,4 +42,4 @@ PSF</code></pre>
 <h3>ストレール比</h3>
 <p>PSFのピークを、同じ有効瞳と規格化条件の理想PSFのピークと比較します。ピークをそれぞれ1に規格化した画像だけでは比較できません。Routeのストレール評価はMaréchal近似を使うため、PSFのピーク比較と同一の数値になるとは限りません。</p>
 <p><span class="math display">\[\text{S} \approx \text{exp}\left( - (2\pi\sigma)^{2} \right)\text{　（σ は波面RMS、単位は波長）}\]</span></p>
-<p>上式は小収差で使う近似の目安です。大きな収差、強い遮蔽、瞳の欠け、非対称な波面ではPSFそのものを確認します。画像を多波長で合成するときは強度と座標スケールをそろえます。位相を持つ光源の干渉はCoherent Signalで扱います。</p>
+<p>上式は小収差で使う近似の目安です。大きな収差、強い遮蔽、瞳の欠け、非対称な波面ではPSFそのものを確認します。画像を多波長で合成するときは強度と座標スケールをそろえます。位相を持つ光源の干渉は干渉縞解析で扱います。</p>

@@ -12,7 +12,7 @@ import { findStopSurface } from './system-renderer.ts';
 import { asphericSurfaceZ } from './surface.ts';
 import { findInfiniteSystemChiefRayOrigin } from '../raytracing/generation/gen-ray-cross-infinite.ts';
 import { findFiniteSystemChiefRayDirection } from '../raytracing/generation/gen-ray-cross-finite.ts';
-import { detectConjugateType, ConjugateType } from '../utils/conjugate-detection.ts';
+import { detectConjugateType, type ConjugateType, type ConjugateDetectionOptions } from '../utils/conjugate-detection.ts';
 import { getRustRayTracingWasmSync } from '../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { newShape } from '../src/analysis/surface-contract.mjs';
 import { calculateParaxialData, enrichRowsWithResolvedRindex } from '../raytracing/core/ray-paraxial.ts';
@@ -176,7 +176,7 @@ type RayGenerationOptions = {
     annularRingCount?: number;
     wavelengthUm?: number;
     wavelength?: number;
-    pattern?: 'grid' | 'annular';
+    pattern?: 'grid' | 'annular' | 'cross';
     conjugateType?: ConjugateType;
     forceInfiniteObject?: boolean;
     forceFiniteObject?: boolean;
@@ -1891,7 +1891,7 @@ export function traceChiefRayLocalImagePointForObject(
     opticalSystemRows,
     obj,
     wavelengthUm,
-    options: {
+    options: ConjugateDetectionOptions & {
         traceBackend?: 'ts' | 'rust';
         conjugateType?: ConjugateType;
         skipImageHeightTsValidation?: boolean;
@@ -2499,7 +2499,7 @@ function applyRotationMatrixToVector(matrix, vec) {
     };
 }
 
-function extractStopCenter3d(stopInfo) {
+export function extractStopCenter3d(stopInfo) {
     if (!stopInfo || typeof stopInfo !== 'object') return null;
     const src = stopInfo.origin?.origin ?? stopInfo.origin ?? stopInfo.center ?? stopInfo.position;
     if (!src || typeof src !== 'object') return null;
@@ -3545,7 +3545,6 @@ export function convertImageHeightToEffectiveObject(
                     imageSurfaceInfo,
                     wavelengthUm,
                     imageHeightSolveContext,
-                    'ts',
                     validationTraceBackend,
                 );
                 solvedAngleXDeg = nextX;
@@ -3572,7 +3571,6 @@ export function convertImageHeightToEffectiveObject(
                         imageSurfaceInfo,
                         wavelengthUm,
                         imageHeightSolveContext,
-                        'ts',
                         validationTraceBackend,
                     ),
                     {
@@ -3966,7 +3964,6 @@ export function convertImageHeightToEffectiveObject(
                     imageSurfaceInfo,
                     wavelengthUm,
                     imageHeightSolveContext,
-                    'rust',
                     validationTraceBackend,
                 );
                 solvedObjectX = nextX;
@@ -3993,7 +3990,6 @@ export function convertImageHeightToEffectiveObject(
                         imageSurfaceInfo,
                         wavelengthUm,
                         imageHeightSolveContext,
-                        'rust',
                         validationTraceBackend,
                     ),
                     {
@@ -4180,7 +4176,7 @@ export function generateRayStartPointsForObject(obj, opticalSystemRows, rayCount
     const conjugateType = detectConjugateType(opticalSystemRows, options);
     
     // options.pattern が指定されていればそれを優先（Requirements計算等でUI状態に依存しないため）
-    const effectivePattern = (options && typeof options.pattern === 'string' && (options.pattern === 'grid' || options.pattern === 'annular'))
+    const effectivePattern = (options && typeof options.pattern === 'string' && (options.pattern === 'grid' || options.pattern === 'annular' || options.pattern === 'cross'))
         ? options.pattern
         : rayEmissionPattern;
     const cacheKey = options?.onOptimizerLaunch ? null : buildRayStartGenerationCacheKey(

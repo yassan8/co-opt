@@ -5,7 +5,7 @@
 <p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
 <pre><code>EVAL SA param1=1
 EVAL OPD_RMS_WAVES param1=1 param2=1 param3=32
-EVAL ZERN_COEFF param1=1 param2=1 param3=waves param4=32 param5=4</code></pre>
+EVAL ZERN_COEFF param1=1 param2=1 param3=waves param4=32 param5=N4</code></pre>
 <p>SA measures the longitudinal separation of the paraxial and marginal foci at wavelength row 1, about 792.64 µm. The second line evaluates the on-axis RMS wavefront error on a 32-sample-wide pupil grid, about 1.035 waves. The third isolates Noll coefficient 4 (defocus) on the same grid, in waves.</p>
 <h2 id="s7-24">Operands: SA and TA_RMS_UM</h2>
 <p>The operand evaluates the selected configuration. A parameter number can have a different meaning for each operand. The definition below gives the units of Current.</p>
@@ -197,15 +197,8 @@ param2 is an arbitrary wavelength specification. If empty, the Primary wavelengt
 </tbody>
 </table>
 </div>
-<p>Prioritize the Rust/WASM OPD map (runNativeOpdMap) to return the RMS wavefront aberration.<br>
-<br>
-Definitions:<br>
-– OPD sample: Only finite values within the pupil.</p>
-<p>Subtract the mean OPD across the pupil before calculating the RMS.</p>
-<p><span class="math display">\[\text{RMS}_{\text{OPD}} = \sqrt{\text{mean}\left( \left( \text{OPD} - \text{mean}\left( \text{OPD} \right) \right)^{2} \right)}\]</span></p>
-<p>– Unit: waves (unit of wavelength)<br>
-<br>
-Sampling refers to the grid size of OPD sampling (32, 64, 128, 256, 512).</p>
+<p>The Rust OPD map uses finite pupil samples. Fit piston and tilt (a + b x + c y) and take the RMS of the residual. OPD_RMS_WAVES uses waves. OPD_RMS_UM multiplies by the tracing wavelength in µm. The <a href="wavefront.html#afocal">afocal reference plane</a> also applies to ZERN_COEFF.</p>
+<p><span class="math display">\[\mathrm{RMS} = \sqrt{\frac{1}{N}\sum_{i=1}^N(W_i-a-bx_i-cy_i)^2}\]</span></p>
 <h2 id="s7-27">Operands: ZERN_COEFF and EDGE</h2>
 <h3>ZERN_COEFF Zernike Coefficient (Noll)</h3>
 <p>Nth Zernike coefficient (Noll index) for the current system (live). n=0 returns RMS over coefficients.</p>
@@ -254,9 +247,7 @@ Sampling refers to the grid size of OPD sampling (32, 64, 128, 256, 512).</p>
 - Sampling: Grid size for OPD sampling (multiples of 2: 32, 64, 128, 256, 512)</p>
 <p>With param5=0, the operand excludes piston (n=1) and tilt (n=2, 3) and returns the square root of the sum of the remaining squared coefficients.</p>
 <p><span class="math display">\[\text{RMS} = \sqrt{\sum_{n}^{}{c_{n}}^{2}}\]</span></p>
-<p>Note: In this implementation, defocus corresponds to n=5 (n=4 corresponds to m=-2 components).<br>
-Note: This is a computationally intensive operation (often called during optimization or Requirements updates).</p>
-<p>Implementation note: The UI indicates defocus=5, but the Native side uses defocus=4. Coefficient comparison is not only based on numbers (n,m), but also normalized, and matches the signs of sin/cos.</p>
+<p>Use N1 to N37 to request Noll indices explicitly. Plain integers preserve the saved sequence of increasing |m| with negative m first in a pair. For example, 2 denotes (1, −1) and N2 denotes (1, +1). Defocus (2, 0) has index 4 in both sequences. See <a href="zernike.html">Zernike fitting</a>.</p>
 <h3>EDGE EDGE</h3>
 <p>Edge Thickness</p>
 <div class="table-wrap"><table>

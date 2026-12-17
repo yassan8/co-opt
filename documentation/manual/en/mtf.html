@@ -1,4 +1,5 @@
 <h1>Modulation transfer function (MTF)</h1>
+<p>In afocal image space, specify the horizontal axis in cycles/mrad. Diffraction MTF uses the exit pupil amplitude and phase. Geometric MTF uses the output ray angles. T follows the field direction and S is perpendicular to it. <a href="wavefront.html#afocal">Reference plane</a></p>
 <!-- evaluation/mtf-plot.ts, src/app/MtfAnalysisPage.tsx -->
 <h2 id="command-example">Command example</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
@@ -8,10 +9,11 @@ EVAL MTFS param1=1 param2=2 param4=20 param5=32
 MTF</code></pre>
 <p>The first two lines evaluate tangential and sagittal MTF at 5° and 20 lp/mm. For a graphical comparison, match wavelength, field and pupil sampling (32), then read both curves at 20 lp/mm on the frequency axis.</p>
 <h2 id="methods">Select and compare calculation methods</h2>
-<p>In Options → Method, choose Hopkins-TCC or Legacy OTF Axis and recompute with the same wavelengths, field and pupil sampling. Read spatial frequency in lp/mm on the horizontal axis and normalized modulation on the vertical axis. Use <a href="field-mtf.html">MTF versus field</a> to vary field position or <a href="focus-mtf.html">through-focus MTF</a> to vary defocus.</p>
+<p>Choose Diffraction MTF for the complex pupil or Geometric MTF for the ray intercept distribution. Legacy OTF Axis remains available. Match field, spectrum, sampling and spatial frequency with <a href="field-mtf.html">Field MTF</a>.</p>
+<p>Geometric MTF is the magnitude of the normalized complex sum of exp(−2πifx) over ray intercepts. The projection x is in mm along the chosen direction and frequency f is in lp/mm. Pupil area and spectral weights enter before the magnitude. Diffraction scaling is off, so an ideal geometrical point gives unity at any frequency.</p>
 <h2 id="s2-23">Modulation transfer function — setup and procedure</h2>
 <figure>
-<img src="../images/aab60f74046d.png" alt="Figure 39. Modulation transfer function settings" loading="lazy">
+<img src="../images/en-mtf-setup-2a089c681421.png" alt="Figure 39. Modulation transfer function settings" loading="lazy">
 <figcaption>
 <p>Figure 39. Modulation transfer function settings</p>
 </figcaption>
@@ -25,7 +27,7 @@ MTF</code></pre>
 <p>The calculation paths differ between the Hopkins system’s Pupil Self-Correlation and the Legacy OTF Axis. Compare the Pupil, Removal Mode, and Composite Weight settings.</p>
 <h2 id="s2-24">Modulation transfer function — interpreting the results</h2>
 <figure>
-<img src="../images/1e8a1c1eed5f.png" alt="Figure 40. Modulation transfer function results" loading="lazy">
+<img src="../images/en-mtf-1-12f6147f4571.png" alt="Figure 40. Modulation transfer function results" loading="lazy">
 <figcaption>
 <p>Figure 40. Modulation transfer function results</p>
 </figcaption>

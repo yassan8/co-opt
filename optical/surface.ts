@@ -2370,14 +2370,14 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
                         if (direction === 'YZ') {
                             // Y軸方向（上下）
                             startX = 0;
-                            startY = sign * (sectionAxis ? startExtent.halfY : startSemidia);
+                            startY = sign * startExtent.halfY;
                             endX = 0;
-                            endY = sign * (sectionAxis ? endExtent.halfY : endSemidia);
+                            endY = sign * endExtent.halfY;
                         } else {
                             // X軸方向（左右）
-                            startX = sign * (sectionAxis ? startExtent.halfX : startSemidia);
+                            startX = sign * startExtent.halfX;
                             startY = 0;
-                            endX = sign * (sectionAxis ? endExtent.halfX : endSemidia);
+                            endX = sign * endExtent.halfX;
                             endY = 0;
                         }
                         
@@ -2449,8 +2449,8 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
                             return;
                         }
                         
-                        const startSemidiaAbs = Math.abs(startSemidia);
-                        const endSemidiaAbs = Math.abs(endSemidia);
+                        const startSemidiaAbs = Math.hypot(startX,startY);
+                        const endSemidiaAbs = Math.hypot(endX,endY);
 
                         const isStartLarger = startSemidiaAbs >= endSemidiaAbs;
                         const largerGlobal = isStartLarger ? startGlobal : endGlobal;

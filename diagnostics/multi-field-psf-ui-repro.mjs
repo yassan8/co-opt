@@ -6,19 +6,12 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const coherentSignalSource = await readFile(new URL('../src/app/CoherentSignalPage.tsx', import.meta.url), 'utf8');
-if (/setTimeout\(\(\) => void run\('(preview|full)'\)/u.test(coherentSignalSource)) {
-  throw new Error('Coherent Signal must not auto-run after Design Intent changes');
-}
-// Check the behaviour after a change independently of localized button labels.
-const onChange = coherentSignalSource.match(/subscribeActiveCoherentDesign\(\(next\) => \{([\s\S]*?)\n  \}\)/u)?.[1] || '';
-if (!onChange.includes('clearComputedResults()') || !onChange.includes('running: false') ||
-    !onChange.includes("setStatus(uiText('Ready'))") ||
-    !/<AnalysisRunButton\b[^]*?\brun=\{\(\) => run\('full'\)\}/u.test(coherentSignalSource)) {
-  throw new Error('Coherent Signal must clear stale results and wait for an explicit calculation');
-}
-if (!coherentSignalSource.includes('totalPowerW: detectorResult.integratedPowerW')) {
-  throw new Error('Coherent Signal does not suppress the sequential source-ray grid artifact');
+// Plane-wave synthesis must wait for an explicit run and invalidate stale results.
+const signal = await readFile(new URL('../src/app/PlaneSignalPanel.tsx', import.meta.url), 'utf8');
+if (!signal.includes('return () => stop.current?.(); }, [signature]') ||
+    !signal.includes('resetExecution(); setResult(null)') ||
+    !/<AnalysisRunButton\b[^>]*run=\{run\}/u.test(signal) || /setTimeout\(.*run\(/u.test(signal)) {
+  throw new Error('Plane-wave synthesis must clear stale results and wait for an explicit run');
 }
 
 const stubPlugin = {

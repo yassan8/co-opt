@@ -1,49 +1,33 @@
-<h1>干渉信号とマイケルソン干渉計</h1>
-<!-- analysis/port-routed-trace.ts, src/app/CoherentSignalPage.tsx -->
-<h2 id="command-example">コマンドで試す</h2>
-<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
-<p>［ファイル］の［サンプル］から <code>Michelson_Interferometer.json</code> を開き、［表示］→［システムコンソール］で実行します。</p>
-<pre><code>EVAL ROUTE_OPD param1=michelson-camera param4=25 param5=1
-ANALYSIS coherent-interferometer</code></pre>
-<p>光路差が約+0.561 µmであることを確認します。開いた画面で同じ光路の組を選んで［Run］を押し、検出器に表示される干渉縞を確認します。</p>
-<h2 id="s4-2">Coherent Signalを実行する</h2>
+<h1>干渉縞解析</h1>
+<!-- src/app/InterferogramPanel.tsx -->
+<h2 id="command-example">開き方</h2>
+<p>［解析］→［シミュレーション］→［干渉縞解析］を開き、左上で方式を選びます。システムコンソールからも開けます。</p>
+<pre><code>ANALYSIS coherent-interferometer</code></pre>
+<h2 id="single-wavefront">単一波面</h2>
+<p>逐次光学系で視野と波長を選び、［表示］を押します。入射瞳の各点で、結像系は基準球、像側アフォーカル系は視野ごとの基準平面に対する波面収差を使います。除去項の初期値はピストンと傾きです。波面の傾きを残すには［なし］または［ピストン］に変更します。</p>
+<p>［X方向の縞数］を4にすると、瞳の左端から右端までに4周期の位相傾斜が加わります。［OPD倍率］は波面収差だけに掛かります。CSVの光路差は指定した項を除去した後、倍率や追加の傾きを掛ける前の値です。</p>
 <figure>
-<img src="../images/cdb71aaaa87a.png" alt="図57 Coherent Signalを実行します" loading="lazy">
-<figcaption>
-<p>図57　Coherent Signalを実行します</p>
-</figcaption>
+<img src="../images/ja-interference-0-358ffba3675c.png" loading="lazy" alt="Afocal Telescopeの単一波面。X方向の縞数を4に設定し、視野の基準平面に対する波面を表示しています。">
+<figcaption>Afocal Telescopeの単一波面。X方向の縞数を4に設定し、視野の基準平面に対する波面を表示しています。</figcaption>
 </figure>
-<ol><li>AnalysisからCoherent Signalを開きます。FieldとDetectorを選びます。</li>
-<li>DisplayでADU、Electrons、W/pixelのいずれかを選びます。Scaleでは線形表示（Linear）と対数表示（Log）を切り替えます。</li>
-<li>Runを押してDetector signal readyまで待ちます。Statusが計算中の図を最終結果としません。</li>
+<h2 id="two-path">2光路（構成）</h2>
+<ol>
+<li>サンプルの <code>Interferogram Two Paths.json</code> を開き、［2光路（構成）］を選びます。Aは片面に弱い曲率のある試験片、Bは同じ厚みの平行平板です。分岐した光学系では、同じ構成内で異なる光路を選べます。</li>
+<li>両方を最終面、550 nm、129 × 129にして［表示］を押します。中心が明るい同心円が現れます。［初期位相］を180°にして再表示すると中心は暗くなります。</li>
+<li>［光路差］で元の位相分布を確認します。幅と高さは観測面の全幅と全高です。空欄なら両開口の小さい方を軸ごとに使います。開口外、片側しか届かない点、複数の光線が重なると判定した点は無効です。</li>
 </ol>
-<p>PSF pupil samplingは単独の逐次PSF用です。Port-routedの物理信号では無効表示となり、物理Sourceに設定した空間サンプル数を用います。無効な欄を変更しようとするのではなく、SourceのdetectorSpatialSamples等を調整します。</p>
-<p>Run後は受光数、launch数、hit rateと各経路のOPLを確認します。ポートを通った複素電場をCameraへ集計する経路では、独立したLens PSFをもう一度掛けません。右側のSingle-group PSF referenceは診断用です。</p>
-<h2 id="s4-3">Michelsonの干渉縞を読む</h2>
+<p>光路Aの角度視野と波長を共通の平面波として入射します。入射基準面と観測面は、光路間で原点と軸方向をそろえてください。観測面の各点に向けて両光路を逆照準し、絶対光路長の差を計算します。光路ごとにピストンを引くと、光路差による明暗の変化が失われます。</p>
+<p>平面、球面、対応するトーリック面、折り返し鏡と局所Y方向の反射格子を扱います。偏光、膜の位相、回折による振幅変化や焦線近傍の多重経路は計算しません。必要な一定の位相と強度比は入力してください。</p>
 <figure>
-<img src="../images/2263cde26cc4.png" alt="図58 Michelsonの干渉縞を読みます" loading="lazy">
-<figcaption>
-<p>図58　Michelsonの干渉縞を読みます</p>
-</figcaption>
+<img src="../images/ja-interference-1-4e1bb976f5d7.png" loading="lazy" alt="Interferogram Two Pathsの2光路。550 nm、129 × 129点、初期位相0°。観測面の中央で光路差は0 λ、相対強度は1です。">
+<figcaption>Interferogram Two Pathsの2光路。550 nm、129 × 129点、初期位相0°。観測面の中央で光路差は0 λ、相対強度は1です。</figcaption>
 </figure>
-<p>例題ではミケルソン干渉計の検出器上に明暗の縞が現れます。表示単位を W/pixel にして最大値を読み、総受光パワーの W と区別して記録します。</p>
-<p>各腕の光路長は経路別の OPL 欄に表示されます。Physical OPD は物理光路差、Calibrated OPD は経路の校正を反映した値です。使った基準を比較結果に添えます。</p>
-<p>明暗の縞は電場の干渉です。縞の本数は傾きや光路差分布、明るさはパワーとQE・露光等に依存します。ray-basedの波面再構成は追跡OPLを保持するが、未分解の不連続や開口回折まで含む全ベクトル波動解ではありません。</p>
-<h2 id="s5-16">Coherent Signalの計算</h2>
-<h3>光路差を位相に変える</h3>
-<p><span class="math display">\[\varphi(\lambda) = \frac{2\pi\text{OPL}}{\lambda} + \varphi_{\text{source}} + \varphi_{\text{component}}\]</span></p>
-<p><span class="math display">\[I = \left| E_{\text{measurement}} + E_{\text{reference}} \right|^{2}\]</span></p>
-<p>各光路の光路長と部品の複素応答から振幅と位相を求め、同じ干渉モードの電場を加算して強度に変えます。測定光と参照光の強度を単に足した値には干渉縞は現れません。位相の符号、λとOPLの単位をそろえる必要があります。</p>
-<p>計算では光源、周波数成分、coherence groupを区別します。同一の空間サンプルと光源モードを対応させることで、無関係な光線同士を干渉させることを防ぎます。広帯域光の成分や周波数コムの拍周波数を、単一波長の静的な干渉と混同しません。</p>
-<h3>操作</h3>
-<ol><li>active configに必要な物理ブロック、接続、Route、Route Setを用意します。</li>
-<li>AnalysisのCoherent Signalを開き、光源・検出器と解析する光路組を確認します。</li>
-<li>空間光線数と分光サンプルを設定して実行します。</li>
-<li>到達率、受光分布、W/pixel、位相・光路差、時間信号と警告を確認します。</li>
-</ol>
-<h3>可視度</h3>
-<p><span class="math display">\[V = \frac{I_{\text{max}} - I_{\text{min}}}{I_{\text{max}} + I_{\text{min}}}\]</span></p>
-<p>測定光と参照光のパワーに差があると、理想的な2光束でも干渉縞の可視度が下がります。像面での重なり、波長帯域、検出器での積分、位相の分散も影響します。ROUTE_VISの値とカメラ画像を比べるときは、画像表示の正規化を確認します。</p>
-<p>光源のスペクトル位相には、初期位相、相対位相、相対遅延、群遅延分散（GDD）が寄与します。</p>
-<p><span class="math display">\[\varphi_{\text{source}} = \varphi_{0} + \tau\Delta\omega + \frac{\text{GDD}}{2}(\Delta\omega)^{2}\]</span></p>
-<p>Δω は基準角周波数からのずれ、τ は相対遅延です。計算では、遅延の fs と GDD の fs² をそれぞれ s と s² に換算します。</p>
+<h2 id="s5-16">縞の明るさと光路差</h2>
+<p><span class="math display">\[ W = \frac{\mathrm{OPL}_A-\mathrm{OPL}_B}{\lambda} + g_A-g_B,\qquad \Phi = 2\pi\left(m W + F_x \frac{x}{L_x}+F_y\frac{y}{L_y}\right)+\phi_0 \]</span></p>
+<p><span class="math display">\[ V=\frac{2\sqrt{r}}{1+r},\qquad I=\frac{1+V\cos\Phi}{1+V}\]</span></p>
+<p>Wは波長単位の光路差です。2光路では格子が加える位相を周期数 g として含め、倍率 m は1です。単一波面では除去項を反映した波面を W に使います。F は全幅 L に加える縞数、φ₀ は初期位相、r は強度比です。強度は両光束が同位相のときに1です。</p>
+<p>隣接点間の位相差が半波長以上なら格子を細かくします。［PNG保存］は表示中のマップ、［CSV保存］は全格子点の座標・波長・光路差・強度・有効フラグと計算条件を出力します。Xは右、Yは上が正です。無効点の数値は空欄です。</p>
+<h2 id="s4-2">平面波の合成</h2>
+<p>光学系を使わず、検出面に来る波を直接指定する方式です。画素数とピッチ、単色・設計波長・読込済みスペクトルを選びます。光路ごとにグループ、相対強度、光路差（µm）、位相（°）、X・Y方向の角度（°）を指定します。同じグループの電場を合成してから、グループ間の強度を加算します。</p>
+<h3 id="s4-3">2光束の例</h3>
+<p>単色550 nm、2光束を同じグループ、同じ角度、相対強度1、位相0にします。光路差0で強め合い、片方を0.275 µmにすると打ち消し合います。角度差を付けると空間的な縞が生じます。</p>

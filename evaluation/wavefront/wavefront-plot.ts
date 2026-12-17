@@ -289,10 +289,40 @@ function computeFiniteGridRmsNativeLike(grid) {
     return Math.sqrt(variance);
 }
 
+type OpdMode = import('../../src/shared/contracts/optics').NativeOpdMapRequest['opdDisplayMode'];
+type OpdProgress = { percent: number; message: string; phase: string };
+type WavefrontOptions = {
+    afocalReferencePlane?: import('../../src/shared/contracts/optics').AfocalLocation;
+    pupilRadiusMm?: number;
+    cancelToken?: unknown; wasmFastOnly?: boolean; enableHeavyDiagnostics?: boolean;
+    wavelength?: number; opdDisplayMode?: OpdMode; skipZernikeFit?: boolean;
+    zernikeMaxNoll?: number; forceIdealParaxialZero?: boolean; updateSystemData?: boolean;
+    onProgress?: (progress: OpdProgress) => void;
+};
+type GridOptions = { rawMode?: boolean; fillHoles?: boolean };
+type UnavailablePlot = {
+    title?: string; message?: string; extra?: string; fieldSetting?: { displayName?: string; id?: number | string };
+    wavefrontMap?: { error?: { message?: string } };
+};
+type OpdStatistics = {
+    count: number; sampleCount: number; mean: number; rms: number; peakToPeak: number; min: number; max: number;
+    opdMode?: string; pupilSamplingMode?: string; opdDisplayMode?: OpdMode; chiefReferenceMode?: string; backend?: string;
+    wavelengthUm?: number; wavelengthNm?: number; gridSize?: number; targetSurface?: number; stopSurface?: number;
+    usedObjectX?: number; usedObjectY?: number; usedObjectPosition?: string; hitCount?: number;
+};
+type GridMap = ReturnType<WavefrontPlotter['_buildWavefrontMapFromOpdGrid']>;
+type NativeGrid = GridMap & {
+    gridSize: number; gridSizeRequested: number; pupilSamplingMode?: string;
+    nativeMeta?: Partial<import('../../src/shared/contracts/optics').NativeOpdMapResponse> & {gridSource: string};
+    fieldSetting?: unknown; opdMode: string; opdDisplayModeRequested: OpdMode; skipZernikeFit: boolean;
+    zernike?: unknown; error?: {message?: string}; invalidReasonCounts?: Record<string,number>;
+    bestEffortVignettedPupil?: boolean; referenceSphereReport?: NativeGrid;
+    display: GridMap['display'] & {mode?: OpdMode};
+    statistics: GridMap['statistics'] & { display: GridMap['statistics']['display'] & {opdDisplayMode?: OpdMode} };
+};
+
 export class WavefrontPlotter {
-    constructor(containerElementIdOrElement) {
-        this.containerElementIdOrElement = containerElementIdOrElement;
-    }
+    constructor(readonly containerElementIdOrElement: HTMLElement | string) {}
 
     _createWavefrontEngine(opticalSystemRows, wavelength = 0.5876) {
         const globalWindow = (typeof window !== 'undefined') ? window : null;
@@ -350,7 +380,7 @@ export class WavefrontPlotter {
             }
         }
 
-        const stats = (values, options = {}) => {
+        const stats = (values: number[], options: {removePiston?: boolean} = {}): OpdStatistics => {
             if (!Array.isArray(values) || values.length === 0) {
                 return { count: 0, sampleCount: 0, mean: 0, rms: 0, peakToPeak: 0, min: 0, max: 0 };
             }
@@ -364,7 +394,7 @@ export class WavefrontPlotter {
 
             for (const rawValue of values) {
                 const value = Number(rawValue);
-                if (value === 0) continue;
+
                 if (!Number.isFinite(value)) continue;
                 sum += value;
                 sumSq += value * value;
@@ -385,7 +415,7 @@ export class WavefrontPlotter {
                 max = -Infinity;
                 for (const rawValue of values) {
                     const value = Number(rawValue);
-                    if (value === 0) continue;
+
                     if (!Number.isFinite(value)) continue;
                     const centered = value - mean;
                     sum += centered;
@@ -472,7 +502,7 @@ export class WavefrontPlotter {
         return out;
     }
 
-    _applyNativeZernikePostProcess(wavefrontMap, analyzer, options = {}) {
+    _applyNativeZernikePostProcess(wavefrontMap, analyzer, options: WavefrontOptions = {}) {
         const wavelength = Number(options?.wavelength);
         const opdDisplayMode = String(options?.opdDisplayMode || 'pistonTiltRemoved');
         const skipZernikeFit = !!options?.skipZernikeFit;
@@ -665,11 +695,11 @@ export class WavefrontPlotter {
         }
     }
 
-    async _computeNativeOpdWavefrontMap(opticalSystemRows, fieldSetting, gridSize, options = {}) {
-        const emitProgress = (percent, message) => {
+    async _computeNativeOpdWavefrontMap(opticalSystemRows, fieldSetting, gridSize, options: WavefrontOptions = {}) {
+        const emitProgress = (percent: number, message: string, phase = 'opd-native') => {
             try {
                 if (typeof options?.onProgress === 'function') {
-                    options.onProgress({ percent, message, phase: 'opd-native' });
+                    options.onProgress({ percent, message, phase });
                 }
             } catch (_) {}
         };
@@ -741,11 +771,11 @@ export class WavefrontPlotter {
         let unlistenProgress = null;
         try {
             const { listen } = await import('@tauri-apps/api/event');
-            unlistenProgress = await listen('analysis-progress', (event) => {
+            unlistenProgress = await listen<OpdProgress & {jobId: string}>('analysis-progress', (event) => {
                 try {
-                    const data = event?.payload || {};
+                    const data = event?.payload;
                     if (!data || String(data.jobId || '') !== jobId) return;
-                    emitProgress(data.percent, data.phase || 'opd-native', data.message || 'Tracing rays in native Rust...');
+                    emitProgress(data.percent, data.message || 'Tracing rays in native Rust...', data.phase || 'opd-native');
                 } catch (_) {}
             });
         } catch (_) {
@@ -756,6 +786,11 @@ export class WavefrontPlotter {
             const reqWavelengthUm = Number(fieldSetting?.wavelength);
             response = await runNativeOpdMap({
                 jobId,
+                ...(options.afocalReferencePlane ? {
+                    referenceMode: 'afocal-image-space' as const,
+                    afocalReferencePlane: options.afocalReferencePlane,
+                    pupilRadiusMm: options.pupilRadiusMm,
+                } : {}),
                 opticalSystemRows: Array.isArray(opticalSystemRows) ? opticalSystemRows : [],
                 sourceRows: Array.isArray(sourceRows) ? sourceRows : [],
                 objectRows: Array.isArray(objectRows) ? objectRows : [],
@@ -784,7 +819,7 @@ export class WavefrontPlotter {
             for (const row of g) {
                 if (!Array.isArray(row)) continue;
                 for (const v of row) {
-                    if (Number.isFinite(Number(v))) return true;
+                    if (v != null && Number.isFinite(Number(v))) return true;
                 }
             }
             return false;
@@ -835,24 +870,26 @@ export class WavefrontPlotter {
         const rawMap = this._buildWavefrontMapFromOpdGrid(rawGridForMap, wavelength);
         const displayMap = this._buildWavefrontMapFromOpdGrid(grid, wavelength);
 
-        const map = {
+        const map: NativeGrid = {
             ...displayMap,
+            gridSize: grid.length,
+            gridSizeRequested: normalizedGridSize,
             raw: {
-                ...(rawMap?.raw || {}),
+                ...rawMap.raw,
                 opdGrid: rawGridForMap,
             },
             display: {
-                ...(displayMap?.display || {}),
+                ...displayMap.display,
                 mode: options?.opdDisplayMode || 'pistonTiltRemoved',
                 opdGrid: grid,
             },
             statistics: {
-                ...(displayMap?.statistics || {}),
+                ...displayMap.statistics,
                 raw: {
-                    ...(rawMap?.statistics?.raw || {}),
+                    ...rawMap.statistics.raw,
                 },
                 display: {
-                    ...(displayMap?.statistics?.display || {}),
+                    ...displayMap.statistics.display,
                     opdDisplayMode: options?.opdDisplayMode || 'pistonTiltRemoved',
                 },
             },
@@ -975,6 +1012,8 @@ export class WavefrontPlotter {
             }
             map.nativeMeta = {
                 backend: backend || 'run_native_opd_map',
+                afocalPlane: response.afocalPlane,
+                referenceMode: response.referenceMode,
                 rayonWorkersObserved: response?.rayonWorkersObserved,
                 message: response?.message || null,
                 gridSource: usingDisplayGrid ? 'displayOpdGrid' : 'rawOpdGrid',
@@ -1024,7 +1063,7 @@ export class WavefrontPlotter {
         wavefrontMap,
         fieldSetting,
         extra
-    } = {}) {
+    }: UnavailablePlot = {}) {
         try {
             if (!container) return;
 
@@ -1241,7 +1280,7 @@ export class WavefrontPlotter {
      * @param {number} gridSize - グリッドサイズ（デフォルト: 16）
      * @returns {Promise} プロット生成のPromise
      */
-    async plotOPDSurface(opticalSystemRows, fieldSetting, wavelength = 0.5876, gridSize = 16, options = {}) {
+    async plotOPDSurface(opticalSystemRows, fieldSetting, wavelength = 0.5876, gridSize = 16, options: WavefrontOptions = {}) {
         try {
             console.log('🌊 OPD 3Dサーフェスプロット生成開始...');
             const { analyzer } = this._createWavefrontEngine(opticalSystemRows, wavelength);
@@ -1255,6 +1294,7 @@ export class WavefrontPlotter {
             // Enable profiling automatically when progress UI is active.
             const displayMode = options?.opdDisplayMode || 'pistonTiltRemoved';
             const wavefrontMap = await this._computeNativeOpdWavefrontMap(opticalSystemRows, fieldSetting, gridSize, {
+                afocalReferencePlane: options.afocalReferencePlane, pupilRadiusMm: options.pupilRadiusMm,
                 opdDisplayMode: displayMode,
                 onProgress: options?.onProgress || null,
                 forceIdealParaxialZero: !!options?.forceIdealParaxialZero,
@@ -1416,7 +1456,7 @@ export class WavefrontPlotter {
                 y: axis,
                 z: zGrid,
                 connectgaps: false,
-                colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
+                mapRole: 'signed', colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
                 showscale: true,
                 colorbar: { title: 'OPD [λ]', x: 1.02, len: 0.9, thickness: 16, outlinewidth: 1 },
             };
@@ -1478,7 +1518,7 @@ export class WavefrontPlotter {
                 });
 
                 emitProgress(96, 'Rendering OPD surface...');
-                layout.autosize = true;
+                Object.assign(layout, {autosize: true});
                 await drawThemeAwarePlot(chartApi, container, [surfaceData], layout);
                 emitProgress(100, 'Completed');
                 console.log('✅ OPD 3Dサーフェス描画完了');
@@ -1495,7 +1535,7 @@ export class WavefrontPlotter {
                 const container = this.resolveContainer();
                 const chartApi = this.resolveOpticsChart(container);
                 if (container && chartApi) {
-                    layout.autosize = true;
+                    Object.assign(layout, {autosize: true});
                     await drawThemeAwarePlot(chartApi, container, [fallbackData], layout);
                 }
                 console.log('⚠️ フォールバックデータで描画しました');
@@ -1518,7 +1558,7 @@ export class WavefrontPlotter {
      * @param {number} gridSize - グリッドサイズ（デフォルト: 16）
      * @returns {Promise} プロット生成のPromise
      */
-    async plotWavefrontAberrationSurface(opticalSystemRows, fieldSetting, wavelength = 0.5876, gridSize = 16) {
+    async plotWavefrontAberrationSurface(opticalSystemRows, fieldSetting, wavelength = 0.5876, gridSize = 16, options: WavefrontOptions = {}) {
         try {
             console.log('🌊 波面収差（Wλ）3Dサーフェスプロット生成開始...');
             const profileEnabled = (typeof globalThis !== 'undefined' && globalThis.__WAVEFRONT_PROFILE === true);
@@ -1605,7 +1645,7 @@ export class WavefrontPlotter {
                         x: dense.x,
                         y: dense.y,
                         z: dense.z,
-                        colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
+                        mapRole: 'signed', colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
                         showscale: true,
                         colorbar: { title: 'Wλ [波長]', x: 1.02, len: 0.9, thickness: 16, outlinewidth: 1 },
                         flatshading: false,
@@ -1670,7 +1710,7 @@ export class WavefrontPlotter {
                     dataSize: `${surfaceData.z.length}x${surfaceData.z[0]?.length}`
                 });
 
-                layout.autosize = true;
+                Object.assign(layout, {autosize: true});
                 if (profileEnabled) console.time('⏱️ plotWavefrontSurface.OpticsChart.render');
                 await drawThemeAwarePlot(chartApi, container, [surfaceData], layout);
                 if (profileEnabled) console.timeEnd('⏱️ plotWavefrontSurface.OpticsChart.render');
@@ -1688,7 +1728,7 @@ export class WavefrontPlotter {
                 const container = this.resolveContainer();
                 const chartApi = this.resolveOpticsChart(container);
                 if (container && chartApi) {
-                    layout.autosize = true;
+                    Object.assign(layout, {autosize: true});
                     await drawThemeAwarePlot(chartApi, container, [fallbackData], layout);
                 }
                 console.log('⚠️ フォールバックデータで描画しました');
@@ -1714,7 +1754,7 @@ export class WavefrontPlotter {
      * @param {number} gridSize - グリッドサイズ（デフォルト: 31）
      * @returns {Promise} プロット生成のPromise
      */
-    async plotOPDHeatmap(opticalSystemRows, fieldSetting, wavelength = 0.5876, gridSize = 31, options = {}) {
+    async plotOPDHeatmap(opticalSystemRows, fieldSetting, wavelength = 0.5876, gridSize = 31, options: WavefrontOptions = {}) {
         try {
             console.log('🌊 OPD ヒートマップ生成開始...');
             const { analyzer } = this._createWavefrontEngine(opticalSystemRows, wavelength);
@@ -1727,6 +1767,7 @@ export class WavefrontPlotter {
             };
             const displayMode = options?.opdDisplayMode || 'pistonTiltRemoved';
             const wavefrontMap = await this._computeNativeOpdWavefrontMap(opticalSystemRows, fieldSetting, gridSize, {
+                afocalReferencePlane: options.afocalReferencePlane, pupilRadiusMm: options.pupilRadiusMm,
                 opdDisplayMode: displayMode,
                 onProgress: options?.onProgress || null,
                 forceIdealParaxialZero: !!options?.forceIdealParaxialZero,
@@ -1760,7 +1801,7 @@ export class WavefrontPlotter {
                 z: zGrid,
                 type: 'heatmap',
                 zsmooth: 'best',
-                colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
+                mapRole: 'signed', colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
                 showscale: true,
                 colorbar: { title: 'OPD [λ]', x: 1.02, len: 0.9, thickness: 16, outlinewidth: 1 },
             };
@@ -1808,7 +1849,7 @@ export class WavefrontPlotter {
             if (!container || !chartApi) {
                 throw new Error('OpticsChartライブラリが読み込まれていません');
             }
-            layout.autosize = true;
+            Object.assign(layout, {autosize: true});
             delete layout.width;
             delete layout.height;
             emitProgress(96, 'Rendering OPD heatmap...');
@@ -1880,7 +1921,7 @@ export class WavefrontPlotter {
             if (!container || !chartApi) {
                 throw new Error('OpticsChartライブラリが読み込まれていません');
             }
-            layout.autosize = true;
+            Object.assign(layout, {autosize: true});
             delete layout.width;
             delete layout.height;
             await drawThemeAwarePlot(chartApi, container, [heatmapData], layout);
@@ -1956,7 +1997,7 @@ export class WavefrontPlotter {
             if (!container || !chartApi) {
                 throw new Error('OpticsChartライブラリが読み込まれていません');
             }
-            layout.autosize = true;
+            Object.assign(layout, {autosize: true});
             await drawThemeAwarePlot(chartApi, container, traces, layout);
             
             console.log('✅ マルチフィールド比較プロット生成完了');
@@ -1967,17 +2008,20 @@ export class WavefrontPlotter {
         }
     }
 
-    async plotOPDMultiFieldComparisonRust(opticalSystemRows, fieldSettings, wavelength = 0.5876, gridSize = 16, options = {}) {
+    async plotOPDMultiFieldComparisonRust(opticalSystemRows, fieldSettings, wavelength = 0.5876, gridSize = 16, options: WavefrontOptions = {}) {
         try {
             console.log('🌊 マルチフィールド OPD 比較プロット生成開始... (Rust)');
 
             const traces = [];
+            const results = [];
             for (const fieldSetting of fieldSettings) {
                 const wavefrontMap = await this._computeNativeOpdWavefrontMap(opticalSystemRows, fieldSetting, gridSize, {
-                    opdDisplayMode: 'pistonTiltRemoved',
+                    afocalReferencePlane: options.afocalReferencePlane, pupilRadiusMm: options.pupilRadiusMm,
+                    opdDisplayMode: options.opdDisplayMode ?? 'pistonTiltRemoved',
                     forceIdealParaxialZero: !!options?.forceIdealParaxialZero,
                 });
 
+                results.push(wavefrontMap.nativeMeta);
                 const mapForPlot = wavefrontMap?.display?.opdsInWavelengths
                     ? {
                         ...wavefrontMap,
@@ -2012,10 +2056,10 @@ export class WavefrontPlotter {
             if (!container || !chartApi) {
                 throw new Error('OpticsChartライブラリが読み込まれていません');
             }
-            layout.autosize = true;
+            Object.assign(layout, {autosize: true});
             await drawThemeAwarePlot(chartApi, container, traces, layout);
 
-            console.log('✅ マルチフィールド OPD 比較プロット生成完了 (Rust)');
+            return {success:true, nativeMeta:results[0], fields:results};
         } catch (error) {
             console.error('❌ マルチフィールド OPD 比較プロット生成エラー:', error);
             throw error;
@@ -2091,7 +2135,7 @@ export class WavefrontPlotter {
      * @param {string} dataType - データタイプ ('opd' または 'wavefront')
      * @returns {Object} OpticsChart 3Dサーフェスデータ
      */
-    convertToOpticsChartSurfaceData(wavefrontMap, dataType = 'wavefront', options = {}) {
+    convertToOpticsChartSurfaceData(wavefrontMap, dataType = 'wavefront', options: GridOptions = {}) {
         const { pupilCoordinates, wavefrontAberrations, opdsInWavelengths } = wavefrontMap;
         const valuesRaw = dataType === 'opd' ? opdsInWavelengths : wavefrontAberrations;
 
@@ -2118,7 +2162,7 @@ export class WavefrontPlotter {
                 y: regular.y,
                 z: regular.z,
                 connectgaps: false,
-                colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
+                mapRole: 'signed', colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
                 showscale: true,
                 colorbar: {
                     title: dataType === 'opd' ? 'OPD [λ]' : 'Wλ [波長]'
@@ -2195,7 +2239,7 @@ export class WavefrontPlotter {
                 y: uniqueY,
                 z: zGrid,
                 connectgaps: false,
-                colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
+                mapRole: 'signed', colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
                 showscale: true,
                 colorbar: {
                     title: dataType === 'opd' ? 'OPD [λ]' : 'Wλ [波長]'
@@ -2299,7 +2343,7 @@ export class WavefrontPlotter {
             y: interpolatedY,
             z: zGrid,
             connectgaps: false,
-            colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
+            mapRole: 'signed', colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
             showscale: true,
             colorbar: {
                 title: dataType === 'opd' ? 'OPD [λ]' : 'Wλ [波長]'
@@ -2411,7 +2455,7 @@ export class WavefrontPlotter {
             x: x,
             y: y,
             z: z,
-            colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
+            mapRole: 'signed', colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
             showscale: true,
             colorbar: {
                 title: dataType === 'opd' ? 'OPD [λ]' : 'Wλ [波長]'
@@ -2426,7 +2470,7 @@ export class WavefrontPlotter {
      * @param {number} gridSize - グリッドサイズ
      * @returns {Object} OpticsChartヒートマップデータ
      */
-    convertToOpticsChartHeatmapData(wavefrontMap, dataType = 'opd', gridSize = 31, options = {}) {
+    convertToOpticsChartHeatmapData(wavefrontMap, dataType = 'opd', gridSize = 31, options: GridOptions = {}) {
         const { pupilCoordinates, wavefrontAberrations, opdsInWavelengths, rayData } = wavefrontMap;
         const valuesRaw = dataType === 'opd' ? opdsInWavelengths : wavefrontAberrations;
 
@@ -2466,7 +2510,7 @@ export class WavefrontPlotter {
                 z: regular.z,
                 zsmooth: rawMode ? false : (allowConnectGaps ? 'best' : false),
                 connectgaps: rawMode ? false : allowConnectGaps,
-                colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
+                mapRole: 'signed', colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
                 showscale: true,
                 colorbar: {
                     title: dataType === 'opd' ? 'OPD [λ]' : 'Wλ [波長]'
@@ -2527,7 +2571,7 @@ export class WavefrontPlotter {
                 z: zGrid,
                 zsmooth: false,
                 connectgaps: false,
-                colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
+                mapRole: 'signed', colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
                 showscale: true,
                 colorbar: {
                     title: dataType === 'opd' ? 'OPD [λ]' : 'Wλ [波長]'
@@ -2571,7 +2615,7 @@ export class WavefrontPlotter {
             z: zGrid,
             zsmooth: allowConnectGaps ? 'best' : false,
             connectgaps: allowConnectGaps,
-            colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
+            mapRole: 'signed', colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
             showscale: true,
             colorbar: {
                 title: dataType === 'opd' ? 'OPD [λ]' : 'Wλ [λ]'
@@ -2776,7 +2820,7 @@ export class WavefrontPlotter {
         return totalWeight > 0 ? (weightedSum / totalWeight) : null;
     }
 
-    _tryBuildRegularGrid(wavefrontMap, values, gridSizeOverride = null, options = {}) {
+    _tryBuildRegularGrid(wavefrontMap, values, gridSizeOverride = null, options: GridOptions = {}) {
         try {
             const pupilRange = Number(wavefrontMap?.pupilRange);
             const gridSize = Number.isFinite(gridSizeOverride)
@@ -3113,6 +3157,7 @@ export async function showWavefrontDiagram(plotType = 'surface', dataType = 'wav
                         opdDisplayMode,
                         wasmFastOnly: options?.wasmFastOnly,
                         enableHeavyDiagnostics: options?.enableHeavyDiagnostics,
+                        afocalReferencePlane: options.afocalReferencePlane, pupilRadiusMm: options.pupilRadiusMm,
                         forceIdealParaxialZero
                     });
                     storeLast(wavefrontMap);
@@ -3132,6 +3177,7 @@ export async function showWavefrontDiagram(plotType = 'surface', dataType = 'wav
                         opdDisplayMode,
                         wasmFastOnly: options?.wasmFastOnly,
                         enableHeavyDiagnostics: options?.enableHeavyDiagnostics,
+                        afocalReferencePlane: options.afocalReferencePlane, pupilRadiusMm: options.pupilRadiusMm,
                         forceIdealParaxialZero
                     });
                     storeLast(wavefrontMap);
@@ -3146,13 +3192,15 @@ export async function showWavefrontDiagram(plotType = 'surface', dataType = 'wav
             case 'multifield':
                 // マルチフィールド比較では全Objectを使用
                 if (dataType === 'opd') {
-                    await plotter.plotOPDMultiFieldComparisonRust(opticalSystemRows, fieldSettings, wavelength, gridSize, {
+                    plotResult = await plotter.plotOPDMultiFieldComparisonRust(opticalSystemRows, fieldSettings, wavelength, gridSize, {
+                        opdDisplayMode,
+                        afocalReferencePlane: options.afocalReferencePlane, pupilRadiusMm: options.pupilRadiusMm,
                         forceIdealParaxialZero
                     });
                 } else {
                     await plotter.plotMultiFieldComparison(opticalSystemRows, fieldSettings, wavelength, gridSize);
                 }
-                plotResult = { success: true };
+                plotResult ??= { success: true };
                 break;
                 
             default:

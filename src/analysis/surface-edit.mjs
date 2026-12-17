@@ -2,7 +2,7 @@ import {termKeys} from './surface-variables.mjs';
 import {defaultRule,surfaceKey,surfaceTag,newShape} from './surface-contract.mjs';
 import {primaryWavelengthNm,projectSurfaceShape} from './surface-model.mjs';
 
-export const baseKinds=['plane','conic','biconic','toroidalY','nurbsPatch'];
+export const baseKinds=['plane','conic','biconic','toroidalY','multiZone','nurbsPatch'];
 export const componentKinds=['radial','xy','chebyshev','zernikeRMS','qcon','qbfs','q2d','nurbsHeight'];
 const originalKey=/^(surfType|conic|radiusX|radiusY|axis|higherOdd|higherEven|coef\d+|qcon.+)$/i;
 export function setShape(row,shape) {
@@ -35,8 +35,14 @@ export function restoreShape(row) {
 }
 export function setBase(shape,kind,r) {
   if (kind==='nurbsPatch') return controlNet(kind,r);
-  const old=shape.base??{},x=old.cx??old.c??old.a??0,y=old.cy??old.c??old.b??0;
+  const old=shape.base?.zones?.[0]??shape.base??{},x=old.cx??old.c??old.a??0,y=old.cy??old.c??old.b??0;
   const kx=old.kx??old.k??0,ky=old.ky??old.k??0;
+  if (kind==='multiZone') {
+    if (!(r>0&&Number.isFinite(r)))throw Error('Specify a finite clear radius');
+    const zone={c:y,k:ky,a2:0,a4:0,a6:0,a8:0,a10:0,a12:0};
+    const zones=[{id:'z1',innerMm:0,...zone},{id:'z2',innerMm:r/2,...zone}];
+    return {version:1,kind:'graph',base:{kind,zones},deformations:shape.deformations??[]};
+  }
   const base=kind==='plane'?{kind}:kind==='biconic'?{kind,cx:x,cy:y,kx,ky}:
     kind==='toroidalY'?{kind,a:x,b:y,k:ky,terms:[]}:{kind,c:y,k:ky};
   return {version:1,kind:'graph',base,deformations:shape.deformations??[]};

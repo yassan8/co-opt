@@ -55,7 +55,7 @@ for(const anisotropic of [false,true]) {
     }
     const navigator=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
     if(await navigator.count())await navigator.first().click();
-    const render=page.locator('.win-tree-leaf').filter({hasText:/^光路図$/});
+    const render=page.locator('.win-tree-leaf').filter({hasText:/^光学配置$/});
     if(!await render.count()) await page.locator('.win-tree-subgroup-label').filter({hasText:'光学系'}).click();
     await render.click();
     const host=page.locator('iframe[data-coopt-window="render"]');
@@ -69,7 +69,7 @@ for(const anisotropic of [false,true]) {
       return frame?.evaluate(({axis, lastField})=>{
         const scene=window.scene??window.getScene?.();
         if(!scene)return null;
-        const report={mode:scene.userData.renderSectionAxis??'3D',layoutAxis:scene.getObjectByName('coopt-optical-subsystems')?.userData.sectionAxis,
+        const report={mode:scene.userData.renderSectionAxis??'3D',separateAssembly:!!scene.getObjectByName('coopt-optical-subsystems'),chevrons:0,
           entranceZ:[] as number[],edge7:[] as number[],meshFlat:false,fieldChief:null as number|null,rays:0,profiles:0,solid:0,offPlane:0,wrongAxis:0,stop:0,edge:0,profile:0,sag:0,stopTips:[] as number[]};
         scene.traverseVisible(object=>{
           if(!object.layers.test((window.camera??window.getCamera?.()).layers))return;
@@ -107,7 +107,7 @@ for(const anisotropic of [false,true]) {
             const across=Math.abs(axis==='XZ'?point.x:point.y);
             if(Math.abs(axis==='XZ'?point.y:point.x)>1e-5)report.offPlane++;
             if(type==='apertureStopChevron')report.stop=Math.max(report.stop,across);
-            if(type==='apertureStopChevron'&&surfaceIndex===4&&i===1)report.stopTips.push(across);
+            if(type==='apertureStopChevron'&&i===1){ report.chevrons++;report.stopTips.push(across); }
             if(type==='connectionLine')report.edge=Math.max(report.edge,across);
             if(type==='surfaceProfile'&&surfaceIndex===2){
               report.profile=Math.max(report.profile,across);
@@ -122,7 +122,7 @@ for(const anisotropic of [false,true]) {
     const sections=[];
     for(const [axis,label] of [['XZ','X-Z'],['YZ','Y-Z']] as const){
       await renderUi.getByRole('button',{name:label,exact:true}).click();
-      await expect.poll(()=>read(axis),{timeout:45_000}).toMatchObject({mode:axis,layoutAxis:axis,offPlane:0,wrongAxis:0,solid:0});
+      await expect.poll(()=>read(axis),{timeout:45_000}).toMatchObject({mode:axis,separateAssembly:false,chevrons:2,offPlane:0,wrongAxis:0,solid:0});
       await expect.poll(async()=>((await read(axis))?.profiles??0)>0).toBe(true);
       await expect.poll(async()=>((await read(axis))?.rays??0)>0,{timeout:30_000}).toBe(true);
       await expect.poll(async()=>((await read(axis))?.stop??0)>0).toBe(true);
@@ -142,8 +142,8 @@ for(const anisotropic of [false,true]) {
       expect(sections[0].profile).toBeCloseTo(12);
       expect(sections[1].profile).toBeCloseTo(5);
       expect(sections[0].sag).toBeGreaterThan(sections[1].sag*4);
-      expect(sections[0].stopTips).toEqual([expect.closeTo(10),expect.closeTo(10)]);
-      expect(sections[1].stopTips).toEqual([expect.closeTo(4),expect.closeTo(4)]);
+      expect(sections[0].stopTips).toEqual([expect.closeTo(10,5),expect.closeTo(10,5)]);
+      expect(sections[1].stopTips).toEqual([expect.closeTo(4,5),expect.closeTo(4,5)]);
       expect(sections[0].edge).toBeGreaterThan(sections[1].edge*2);
     }
     if(!anisotropic){
@@ -279,7 +279,7 @@ test('Wide S6 flat clips real rays without blocking image-height layout or furth
   await page.waitForFunction(() => typeof window.__loadAllDataObjectIntoApp === 'function' && window.getWASMSystem?.()?.isWASMReady);
   await page.evaluate(project => window.__loadAllDataObjectIntoApp(project, {filename:'wide-flat.json'}), fixture());
   await page.getByRole('menubar').getByRole('button', {name:'表示', exact:true}).click();
-  await page.getByRole('menu').getByRole('button', {name:'光路図', exact:true}).click();
+  await page.getByRole('menu').getByRole('button', {name:'光学配置', exact:true}).click();
   const host = page.locator('iframe[data-coopt-window="render"]');
   const frame = (await (await host.elementHandle())!.contentFrame())!;
   await frame.getByRole('button', {name:'Y-Z', exact:true}).click();

@@ -22,6 +22,12 @@ function expectSameMtf(actual:MtfRecord[], expected:MtfRecord[]) {
 
 test('Through-Focus MTF uses Web Workers when Rayon is unavailable and preserves both curves', async ({ page }) => {
   const design = JSON.parse(readFileSync(resolve('Examples/20260802_optimize_qcon_surf.json'), 'utf8'));
+  // Unknown device memory with many logical cores used to exhaust WebKit
+  // during repeated batches. Check actual worker launches, plus both curves.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'hardwareConcurrency', { value: 8 });
+    Object.defineProperty(navigator, 'deviceMemory', { value: undefined });
+  });
   const mtfWorkers: string[] = [];
   page.on('worker', worker => {
     if (worker.url().includes('tfmtf-wasm-worker')) mtfWorkers.push(worker.url());
@@ -52,7 +58,8 @@ test('Through-Focus MTF uses Web Workers when Rayon is unavailable and preserves
     return { parallel, hardware: navigator.hardwareConcurrency };
   }, input);
 
-  expect(mtfWorkers.length).toBeGreaterThanOrEqual(Math.min(2, hardware || 1));
+  expect(hardware).toBe(8);
+  expect(mtfWorkers).toHaveLength(2);
   expect(parallel.xAxis).toEqual(serial.xAxis);
   expect(parallel.xAxis).toHaveLength(5);
   expect(parallel.series.map((s: any) => s.wavelengthUm)).toEqual([0.475, 0.55, 0.625]);

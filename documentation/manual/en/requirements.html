@@ -1,6 +1,6 @@
 <h1>Requirements and evaluation conditions</h1>
-<h2 id="touch-requirements">Add a target on an aberration diagram</h2>
-<p>Select Target on diagram, choose an aberration, wavelength and field where applicable, and tap or drag. The blue point shows the current value and the cross marks the target. You can also enter the coordinate and target numerically. Add requirement creates an objective for equality or a hard limit for an inequality.</p>
+<h2 id="touch-requirements">Constraints and the merit function</h2>
+<p>Add a constraint, then open Details to select a quantity. Rows with the objective role contribute weighted deviations to the merit function. Hard constraints specify equalities or bounds for solvers that support them. Choose the role per row.</p>
 <p>Use µm for spherical aberration, meridional and sagittal field curvature, astigmatism (M − S) and the transverse ray fan. Use percent for distortion. A normalized field of 1 is the maximum. Coma is the average meridional transverse error at opposite pupil coordinates relative to the chief ray. It includes higher orders. Use TOT3_COMA for the third-order coefficient.</p>
 <p>In Phone layout, Focal length sets lower and upper limits in mm for the active configuration at its primary wavelength. Tap a row to edit the comparison, weight, role, wavelength and field.</p>
 <!-- data/table-system-requirements.ts, ui/editors/merit-function-inspector.ts -->
@@ -9,20 +9,16 @@
 <p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
 <pre><code>EVAL EFL param1=1</code></pre>
 <p>Evaluate the effective focal length in mm at wavelength row 1. The singlet gives about 49.213 mm. In Requirements, add an EFL row with the same wavelength, equality, a 50 mm target and a 1 mm tolerance. The difference of about 0.787 mm is within tolerance. EVAL prints the value. The saved row holds the target and tolerance.</p>
-<h2 id="s1-17">Create a Requirement.</h2>
+<h2 id="s1-17">Constrain the focal length</h2>
+<p>For the <a href="sensitivity.html">sensitivity</a> and <a href="tolerance.html">tolerance</a> examples, change the target from the preceding example to 49.213 mm.</p>
+<ol><li>Add a constraint and choose the effective focal length between surfaces (EFFL).</li>
+<li>In Details select BK7 singlet, the primary wavelength (0.5875618 µm) and the surfaces S1 through S2.</li>
+<li>Set equality, target 49.213 mm, tolerance 1 mm and weight 1. Inspect the current value and status.</li></ol>
 <figure>
-<img src="../images/7ccbd45f9f5c.png" alt="Figure 13. A focal-length requirement" loading="lazy">
-<figcaption>
-<p>Figure 13. A focal-length requirement</p>
-</figcaption>
+<img src="../images/en-requirements-0-2bdf921d689d.png" loading="lazy" alt="Figure 13. The primary-wavelength focal length of 49.212996 mm lies within tolerance.">
+<figcaption>Figure 13. The primary-wavelength focal length of 49.212996 mm lies within tolerance.</figcaption>
 </figure>
-<ol><li>In Requirements, press “Add requirement” and select the evaluation criteria.</li>
-<li>In “Details”, specify the Config, Wavelength, Field, target surface, and axis.</li>
-<li>Set the equal sign or upper/lower limits, Target, Tolerance, and Weight.</li>
-<li>Read the Current and Status, and check if the conditions are met.</li>
-</ol>
-<p>In the example, the effective focal length target is 50 mm with a tolerance of 1 mm. The paraxial value is about 49.21 mm, approximately 0.79 mm from the target.</p>
-<p>Lines where Weight is set to 0 or lower are considered invalid. Mixing items with different units with the same weight value can lead to unintended prioritization. First, determine the specification values and allowable tolerances, then adjust the weights according to the design objectives.</p>
+<p>A nonpositive weight disables the row. Choose the units and tolerance for each constraint before adjusting its weight.</p>
 <h2 id="s5-12">Define Requirements</h2>
 <h3>Evaluate every field and wavelength in one row</h3>
 <p>Select a spot or transverse aberration requirement and choose “All fields × all wavelengths”. If the row already covers all combinations, “Condition breakdown” shows the field and wavelength counts. Use “Details” to fix either dimension. For MTF, “All wavelengths” evaluates each wavelength separately. “Weighted spectrum” combines them using the source weights.</p>
@@ -43,3 +39,7 @@
 <h3>Small numerical examples</h3>
 <p>If EFL is set to 100 mm and tol to 1 mm, the violation amount will be 0 for 100.6 mm, and 1.5 mm for 102.5 mm. If weight is set to 2, the usual representation of contribution would be 3. When mixing units with different priorities, the weight determines the design priority.</p>
 <p>Rows with weight less than 0 are excluded from optimization. Do not confuse calculation failures or unrated results with a status where the numerical value has reached 0. The actual status display includes OK, NG, OFF, etc.</p>
+<h2 id="zones">Control annular power</h2>
+<p>Open Details. Choose the wavelength, surface or system power, surface number, and inner and outer radii in mm. Use zone radii copies the current boundaries. Repeat the selection if you move a boundary.</p>
+<ul><li><code>ZONE_POWER</code> gives the area mean in diopters.</li><li><code>ZONE_ADD</code> gives the mean minus the paraxial power in diopters.</li><li><code>ZONE_SPREAD</code> gives the area-weighted standard deviation in diopters.</li></ul>
+<p>For example, target 2 D of added power in the outer zone and bound its standard deviation separately. If integration samples are blocked, check the apertures and interval. The editor, operands and <a href="spherical.html#power">profiles</a> use the same power definitions.</p>

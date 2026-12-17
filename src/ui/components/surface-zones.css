@@ -1,0 +1,16 @@
+.sv-zones { container-type:inline-size }
+.sv-zones .sv-zone-edit { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; align-items:start }
+.sv-zones .sv-zone-edit .sv-scroll { min-width:0; overflow:auto }
+.sv-zones .sv-zone-edit tr[aria-selected] { cursor:pointer }
+.sv-zones .sv-zone-edit tr[aria-selected=true] { background:var(--analysis-tint,#125bb414); box-shadow:inset 2px 0 var(--ui-link,#125bb4) }
+.sv-zones .sv-zone-edit button[aria-pressed] { padding:0 8px; width:100% }
+.sv-zones .sv-zone-edit button[aria-pressed=true] { background:var(--ui-link,#125bb4); color:white }
+.sv-zones .sv-zone-edit tr[aria-selected] td:last-child { max-width:11em; white-space:normal; overflow-wrap:anywhere }
+.sv-zones p[role=alert] { color:var(--analysis-bad,#a51c30) }
+@container (min-width:840px) {
+  .sv-zones .sv-zone-edit { grid-template-columns:minmax(0,4fr) minmax(0,5fr) }
+}
+
+.sv-zones .sv-power { border-top:1px solid var(--sv-line); margin-top:7px }
+.sv-zones .sv-power input[type=number] { width:6.6em }
+.sv-zones .sv-power-result { display:block; padding:5px; color:var(--ui-link,#125bb4); font-variant-numeric:tabular-nums }

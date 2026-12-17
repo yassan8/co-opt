@@ -1,35 +1,25 @@
 <h1>反射型回折格子とRCWA</h1>
-<!-- analysis/grating-response.ts, analysis/rcwa-grating.ts, src/app/BroadbandSettingsPanel.tsx -->
-<h2 id="s4-5">反射格子の設計とモデルを選ぶ（開発版）</h2>
+<!-- analysis/grating-response.ts, analysis/rcwa-grating.ts -->
+<p>ここでは保存設計の計算モデルを説明します。平面波の合成画面で使う入力は<a href="interference.html">干渉縞解析</a>を参照してください。</p>
+<h2 id="s4-5">反射格子の面を探す</h2>
+<p>刻線密度と回折次数を保存した反射面の例です。［光学系編集］で媒質と［面の作用］を確認します。普通の球面にはこの二つの格子項目は表示されません。</p>
 <figure>
-<img src="../images/c13b4d742316.png" alt="図60 開発版の光学系編集で反射格子を含む光路を確認した例。" loading="lazy">
-<figcaption>
-<p>図60　開発版の光学系編集で反射格子を含む光路を確認した例。</p>
-</figcaption>
+<img src="../images/ja-gratings-0-54b0e052edc2.png" loading="lazy" alt="図60　レンズデータエディタのS1が反射格子です。">
+<figcaption>図60　レンズデータエディタのS1が反射格子です。</figcaption>
 </figure>
-<p>格子では、回折方向を決める幾何学と、次数別の効率・位相を決める応答モデルを分けて設定します。線密度、次数、入射方向、反射先Cameraの配置を確認します。単位はlines/mmとnmまたはµmの対応を揃えます。</p>
-<p>固定効率は簡単な仮定、分光表は特定条件で測定または計算した応答、scalar-profileは溝形状の位相スクリーン、RCWAは周期構造の電磁場計算です。モデルを変えると結果の意味も変わります。</p>
-<p>Reflection_Grating_RCWAの例題は受光パワーと分散を確認するものです。単一経路のためSystem Checkに「Only one arm reaches the Detector」が出ます。これは二光束の干渉信号を得る条件がないことを示し、反射回折の計算自体が無効という意味ではありません。</p>
-<h2 id="s4-6">RCWAの形状と偏光を入力する（開発版）</h2>
+<h2 id="s4-6">刻線密度と回折次数を読む</h2>
+<p>［拡張データエディタ］→［面ごと］で S1 を選びます。ここでは刻線密度 300 本/mm、回折次数 +1 です。格子周期は 1/300 mm、約 3.33 µm です。次数の符号は面の局所座標で確認します。</p>
 <figure>
-<img src="../images/f524a2ef32f2.png" alt="図61 開発版の反射格子設定を表示した例。" loading="lazy">
-<figcaption>
-<p>図61　開発版の反射格子設定を表示した例。</p>
-</figcaption>
+<img src="../images/ja-gratings-1-66fff92cda17.png" loading="lazy" alt="図61　S1の面の式と、格子に固有の2項目。">
+<figcaption>図61　S1の面の式と、格子に固有の2項目。</figcaption>
 </figure>
-<p>Profileで矩形またはブレーズを選び、溝深さ、膜厚、dutyを指定します。Grooved filmとSemi-infinite substrateの複素屈折率を区別します。図はAl膜を掘った矩形であり、凹凸表面を一様に覆った膜とは異なります。</p>
-<p>TEは電場が溝に平行、TMは対応する直交偏光です。全光学系のJones計算ではなく、格子の局所的な偏光基底に関する仮定です。conical incidenceや基底の不整合を無理に単一のTE/TMへ置き換えません。</p>
-<p>Half-orders Nは2N+1のフーリエ次数を使います。収束検査ではN+2、ブレーズではslice数を2倍にした値も比較します。Toleranceは複素振幅差の許容値であり、製品効率の実験誤差を保証する値ではありません。</p>
-<h2 id="s4-7">RCWAの収束を確認する（開発版）</h2>
+<h2 id="s4-7">面を比較する</h2>
+<p>［面比較］の横線はその面に適用しない項目です。回折次数 0 は鏡面反射を表す有効な値です。</p>
 <figure>
-<img src="../images/6a62737f9799.png" alt="図62 開発版で偏光別の効率と収束を調べます。" loading="lazy">
-<figcaption>
-<p>図62　開発版で偏光別の効率と収束を調べます。</p>
-</figcaption>
+<img src="../images/ja-gratings-2-2a2bca36a869.png" loading="lazy" alt="図62　格子のあるS1だけに刻線密度と次数が表示されます。">
+<figcaption>図62　格子のあるS1だけに刻線密度と次数が表示されます。</figcaption>
 </figure>
-<p>Check TE / TM efficiency &amp; convergenceを押し、偏光別の反射、透過、吸収残差と対象次数の効率・位相を確認します。Nを増やして複素振幅が安定することを確かめます。特に干渉計ではパワーだけが一致しても位相が不安定なら採用しません。</p>
-<p><span class="math inline">\(A = 1 - R - T\)</span>は残差から定義した吸収であり、金属内部の損失を独立に体積積分した値ではありません。伝搬次数とエバネッセント次数、Rayleighの境界を区別します。未収束の結果はCamera伝搬に使用しない経路があります。</p>
-<p>この例では17の波長と9点の空間サンプルを使っています。最終評価では波長数と空間サンプル数を増やし、受光パワー、位相、画素上の分布がそれぞれ収束することを確認します。</p>
+<p>この表の値から回折方向を計算できます。各次数の効率と位相には、別途応答モデルが必要です。以下は保存データと計算モデルの解説です。公開版の拡張データエディタにはRCWAの断面設定や偏光別の収束試験はありません。</p>
 <h2 id="s5-18">反射回折格子の近似モデル</h2>
 <h3>回折方向と応答モデル</h3>
 <p><span class="math display">\[\frac{m\lambda}{d} = \text{sin}(\alpha) + \text{sin}(\beta)\]</span></p>

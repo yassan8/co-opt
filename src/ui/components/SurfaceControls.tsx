@@ -8,6 +8,9 @@ export type Controls={
   index:number;id:string;radius:number;shape:Data;settings:Data;
   update:(fn:(d:SurfaceDraft)=>void)=>void;
   edit:(fn:(s:Data)=>void)=>void;
+  sources?:Data[];
+  previewPower?:Data;
+  setPower?:(conditions:Data)=>void;
 };
 export const useLabel=()=>{
   const lang=useUiLanguage();

@@ -4,7 +4,8 @@ import { opticsReport, typeReport } from './summary.mjs';
 import { waveCases, rmsLimits } from './references.mjs';
 
 test('the Actions summary distinguishes old diagnostics, partial tests and measured differences', () => {
-  assert.match(typeReport(473, 0, 0), /473 \| 0 \| 0 \| 新規なし/);
+  assert.match(typeReport(0, 0, 0), /0 \| 0 \| 0 \| 合格/);
+  assert.match(typeReport(473, 0, 0), /不合格/);
   assert.match(typeReport(473, 1, 1), /不合格/);
   const wavefront = waveCases.map(c => ({ ...c, ...c.conditions, expectedRms:c.rmsWaves, difference:0, rawDifference:0 }));
   const partial = opticsReport({ wavefront:wavefront.slice(0,1), phase:'波面RMS・構成1・Field 2' }, rmsLimits);

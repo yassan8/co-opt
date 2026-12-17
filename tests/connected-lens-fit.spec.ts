@@ -142,7 +142,7 @@ test('connected LDE and console optimize both lenses against the same Requiremen
   await expect(options).toHaveCount(3);
   expect(await options.evaluateAll(items=>items.map(item=>(item as HTMLOptionElement).value))).toEqual(['',b.id,a.id]);
   await component.getByRole('combobox').press('Escape');
-  const operand=requirements.getByRole('gridcell',{name:'1 要件',exact:true});
+  const operand=requirements.getByRole('gridcell',{name:'1 制約',exact:true});
   await operand.dblclick();
   await operand.getByRole('combobox').selectOption('FRINGE_RMS_DN');
   const gap=detail.getByRole('gridcell',{name:'谷幅 (µm) 値',exact:true});

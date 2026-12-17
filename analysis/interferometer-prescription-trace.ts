@@ -21,7 +21,7 @@ export function interferometerIndex(air?: AirIndexTable): InterferometerIndex {
     : catalogInterferometerIndex(material, wavelengthNm);
 }
 
-function surfaceData(surface: Layout[number], wavelengthNm: number, index: InterferometerIndex) {
+export function interferometerFace(surface: Layout[number]) {
   if (surface.asphere && surface.asphere.mode !== 'none') {
     throw new Error(`S${surface.id} (${surface.label}) is aspheric. The connected broadband scan does not support this surface.`);
   }
@@ -33,13 +33,19 @@ function surfaceData(surface: Layout[number], wavelengthNm: number, index: Inter
   const semix = Number(fields.get('REX')?.[0] ?? fields.get('CIR')?.[0] ?? aperture?.[1] ?? Infinity);
   const semiy = Number(fields.get('REY')?.[0] ?? fields.get('CIR')?.[0] ?? aperture?.[2] ?? Infinity);
   const rectangular = fields.get('APT')?.[0] === 'REC' || (!fields.has('APT') && !fields.has('CIR') && aperture?.[6] === '2');
-  const refractiveIndex = index(fields.get('GLA')?.[0] ?? 'AIR', wavelengthNm);
-  if (!Number.isFinite(refractiveIndex) || refractiveIndex <= 0) throw new Error(`Invalid refractive index at S${surface.id} and ${wavelengthNm} nm.`);
+  const material = fields.get('GLA')?.[0] ?? 'AIR';
   return {
     ...surface, inverse: new Matrix4().copy(surface.frame).invert(), curvatureX, curvatureY, semix, semiy, rectangular,
-    mirror: type.includes('M'), index: refractiveIndex,
+    mirror: type.includes('M'), material,
     grooveDensity: Number(fields.get('GRY')?.[0] ?? 0), order: Number(fields.get('HOR')?.[0] ?? 0),
   };
+}
+
+function surfaceData(surface: Layout[number], wavelengthNm: number, index: InterferometerIndex) {
+  const face=interferometerFace(surface);
+  const value=index(face.material,wavelengthNm);
+  if(!Number.isFinite(value)||value<=0)throw Error('Invalid refractive index at S'+surface.id+' and '+wavelengthNm+' nm.');
+  return {...face,index:value};
 }
 
 type Surface = ReturnType<typeof surfaceData>;
@@ -107,12 +113,13 @@ export function buildInterferometerTrace(route: Prescription, wavelengthNm: numb
         if (surface.mirror && surface.order && surface.grooveDensity) {
           const local = direction.clone().transformDirection(surface.inverse);
           const shift = surface.order * surface.grooveDensity;
-          local.y -= Math.sign(local.y) * shift * wavelengthNm * 1e-6;
+          const spatialFrequency = (local.y > 0 ? -1 : 1) * shift;
+          local.y += spatialFrequency * wavelengthNm * 1e-6;
           const remaining = 1 - local.x * local.x - local.y * local.y;
           if (remaining < 0) return null;
           local.z = -Math.sign(local.z) * Math.sqrt(remaining);
           direction.copy(local.transformDirection(surface.frame));
-          gratingPhaseCycles += shift * y;
+          gratingPhaseCycles += spatialFrequency * y;
         } else if (surface.mirror) {
           direction.reflect(normal);
         } else {

@@ -49,7 +49,7 @@ for (const part of [site].flat()) {
     add('engine/workspace/' + chunk.fileName,chunk.type === 'asset' ? chunk.source : chunk.code);
   }
 }
-for (const name of ['themes/dark.css','manual/co-opt-logo.svg']) {
+for (const name of ['themes/dark.css','manual/co-opt-logo.svg','manual/co-opt-tab.svg']) {
   add('engine/workspace/' + name,readFileSync('public/' + name));
 }
 for (const name of ['index.html','vendor/tabulator.min.js','vendor/lz-string.min.js']) {

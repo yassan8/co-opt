@@ -4,12 +4,20 @@ import { type OpticalSubsystem, subsystemColors } from '../../data/optical-subsy
 import { drawOpticalSystemSurfaces } from '../../optical/system-renderer';
 import { apertureOutlineColor } from '../../optical/surface';
 import { subsystemGeometry } from '../../data/subsystem-geometry';
+import { addSubsystemSolids, lightSubsystemSolids, type SubsystemOptions } from './subsystem-solids';
+import { connectRouteFaces, type RouteFace } from './route-prescription-layout';
 
-export function buildSubsystemLayout(config: Configuration, groups: OpticalSubsystem[], links: boolean) {
+import { labelRoute } from './subsystem-labels';
+import { layoutRayInputs } from './subsystem-layout-rays';
+
+export function buildSubsystemLayout(config: Configuration, groups: OpticalSubsystem[], links: boolean, options: SubsystemOptions = {}) {
   const assembly = new THREE.Group();
   assembly.name = 'coopt-optical-subsystems';
   assembly.userData.independentOpticalLayout = true;
   const { connections, routeFaces, rowOrigins, resolveFrames } = subsystemGeometry(config,groups);
+  const seen = new Set<string>();
+  const labels: THREE.Sprite[] = [];
+  const wavelengthUm = layoutRayInputs(config).wavelengthNm / 1000;
   groups.forEach((group, index) => {
     if (!group.visible) return;
     const part = new THREE.Group();
@@ -17,7 +25,9 @@ export function buildSubsystemLayout(config: Configuration, groups: OpticalSubsy
     part.userData.type = 'opticalSubsystem';
     if (group.source === 'rows') {
       const scene = new THREE.Scene();
-      drawOpticalSystemSurfaces({ scene, opticalSystemData: group.rows, surfaceOrigins: rowOrigins.get(group.id), prescribedLayout: true, showSemidiaRing: true, showSurfaceOrigins: false });
+      drawOpticalSystemSurfaces({ scene, opticalSystemData: group.rows, surfaceOrigins: rowOrigins.get(group.id), prescribedLayout: true, showSemidiaRing: true, showSurfaceOrigins: false,
+        showDesignIntentLabels:!!options.labels, showSurfaceNumberLabels:!!options.numbers,
+        showPrincipalPointLabels:!!options.principal });
       for (const child of [...scene.children]) {
         const type = child.userData.type;
         const material = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
@@ -31,9 +41,11 @@ export function buildSubsystemLayout(config: Configuration, groups: OpticalSubsy
         }
         part.add(child);
       }
+      addSubsystemSolids(part, group.rows, options);
       part.applyMatrix4(resolveFrames(group)!.pose);
     } else {
       const surfaces = routeFaces.get(group.id)!;
+      const faces = new Map<number,RouteFace>();
       const faceMaterial = new THREE.MeshBasicMaterial({ color: 0x00ccff, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false });
       const outline = new THREE.LineBasicMaterial({ color: apertureOutlineColor });
       const profile = new THREE.LineBasicMaterial({ color: 0x558398, transparent: true, opacity: 0.55 });
@@ -64,7 +76,7 @@ export function buildSubsystemLayout(config: Configuration, groups: OpticalSubsy
         if (!rim.every(p => Number.isFinite(p.x + p.y + p.z))) continue;
         const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(rim), outline);
         ring.name = surface.label;
-        ring.userData.layoutFeature = 'apertures';
+        ring.userData = {type:rect?'apertureRect':'semidiaRing', surfaceIndex0:i, layoutFeature:'apertures'};
         part.add(ring);
         const role = f.get('ROLE')?.[0];
         const glass = (fields?: typeof f) => fields?.get('GLA')?.[0] || 'AIR';
@@ -84,17 +96,22 @@ export function buildSubsystemLayout(config: Configuration, groups: OpticalSubsy
         const geometry = new THREE.BufferGeometry().setFromPoints(vertices);
         geometry.setIndex(indices);
         const face = new THREE.Mesh(geometry, faceMaterial);
-        face.userData.layoutFeature = 'surfaces';
+        face.userData = {type:'lensSurface', isLensSurface:true, surfaceIndex0:i, layoutFeature:'surfaces'};
+        const objects: THREE.Object3D[] = [ring,face];
+        faces.set(i,{surface,index:i,rim,rx,ry,rect,cx,cy,objects});
         part.add(face);
         for (const [x, y] of [[rx, 0], [0, ry]]) {
           const curve = Array.from({ length: 25 }, (_, i) => point(x * (i / 12 - 1), y * (i / 12 - 1)));
           if (curve.every(p => Number.isFinite(p.x + p.y + p.z))) {
             const section = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve), profile);
-            section.userData.layoutFeature = 'surfaces';
+            section.userData = {type:'surfaceProfile',surfaceIndex0:i, layoutFeature:'surfaces'};
+            objects.push(section);
             part.add(section);
           }
         }
       }
+      connectRouteFaces(part,surfaces,faces,seen,options);
+      labelRoute(part,faces,options,wavelengthUm,labels);
     }
     assembly.add(part);
   });
@@ -108,5 +125,18 @@ export function buildSubsystemLayout(config: Configuration, groups: OpticalSubsy
     line.name = from.name + ' → ' + to.name;
     assembly.add(line);
   }
+  lightSubsystemSolids(assembly);
   return assembly;
+}
+
+// Respect the same numerical live-sync switch as the sequential editor.
+// New projects, path assignments and changes of surface type always replace
+// the frozen prescription, even if automatic numerical updates are off.
+export function drawingTopology(config: Configuration, groups: OpticalSubsystem[]) {
+  return JSON.stringify([config.id,config.name,config.metadata?.created,config.subsystemConnections,
+    groups.map(group=>group.source==='rows'
+      ? [group.id,group.visible,group.rows.map(row=>[row.configurationSurfaceId ?? row.id,row.surfType,row['object type']])]
+      : [group.id,group.visible,group.setting,group.first,group.last]),
+    config.interferometerPrescription?.design.routes.map(r=>[r.setting,r.surfaces.map(s=>
+      [s.id,s.asphere?.mode,s.prescription.find(p=>p.startsWith('SUT ')),s.overrides.find(p=>p.startsWith('SUT '))])])]);
 }

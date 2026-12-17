@@ -40,7 +40,7 @@ export function useImageViewport(image: { width:number; height:number } | null, 
 
   function anchor(view:HTMLElement, at?:Point):Anchor {
     const screen=view.getBoundingClientRect();
-    const raster=view.querySelector('canvas')?.getBoundingClientRect();
+    const raster=view.querySelector('canvas, .image-target-svg')?.getBoundingClientRect();
     const x=at?.x ?? screen.left+view.clientWidth/2;
     const y=at?.y ?? screen.top+view.clientHeight/2;
     return {

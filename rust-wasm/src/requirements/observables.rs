@@ -38,6 +38,31 @@ pub fn requirement_endpoints(data: &[f64], mode: u32) -> Vec<f64> {
     ]
 }
 
+/// Largest object-space angle from the axis, in degrees. Each pair is a
+/// pair of meridional field angles, not a vector of two rotations.
+#[wasm_bindgen]
+pub fn requirement_hfov(angles: &[f64]) -> f64 {
+    if angles.is_empty() || angles.len() % 2 != 0 {
+        return f64::NAN;
+    }
+    let mut largest: f64 = 0.;
+    for field in angles.chunks_exact(2) {
+        let (x, y) = (field[0].abs(), field[1].abs());
+        if !x.is_finite() || !y.is_finite() || x > 90. || y > 90. || (x == 90. && y == 90.) {
+            return f64::NAN;
+        }
+        let angle = if x == 0. || y == 0. || x == 90. || y == 90. {
+            x.max(y)
+        } else {
+            let (sx, cx) = x.to_radians().sin_cos();
+            let (sy, cy) = y.to_radians().sin_cos();
+            (sx * cy).hypot(sy * cx).atan2(cx * cy).to_degrees()
+        };
+        largest = largest.max(angle);
+    }
+    largest
+}
+
 #[wasm_bindgen]
 pub fn requirement_chief_angle(dx: f64, dy: f64, dz: f64) -> f64 {
     let r = dx.hypot(dy);
@@ -134,6 +159,20 @@ pub fn requirement_mtf(t: f64, s: f64, axis: u32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hfov_uses_the_most_oblique_object_direction() {
+        assert_eq!(requirement_hfov(&[0., 0., 0., -7.4, 3., 0.]), 7.4);
+        assert_eq!(requirement_hfov(&[0., 0.]), 0.);
+        assert_eq!(requirement_hfov(&[-90., 0.]), 90.);
+        // An incoming direction proportional to (-3,4,5) is 45° off axis.
+        let x = (-3_f64).atan2(5.).to_degrees();
+        let y = 4_f64.atan2(5.).to_degrees();
+        assert!((requirement_hfov(&[x, y, 44., 0.]) - 45.).abs() < 1e-12);
+        for bad in [&[][..], &[0.], &[0., f64::NAN], &[91., 0.], &[90., 90.]] {
+            assert!(requirement_hfov(bad).is_nan());
+        }
+    }
+
     #[test]
     fn ends_spots_and_chief_angles() {
         let p = [1., -0.01, 0., 0.002, 0.2, 0.4, 2., f64::NAN];

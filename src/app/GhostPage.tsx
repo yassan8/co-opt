@@ -1,3 +1,5 @@
+import {mapPixel,mapGradient,mapRamp,type MapRamp} from '../shared/map-palette';
+import {useMapPalette} from '../shared/use-map-palette';
 import {checkAnalysisRows} from '../../raytracing/core/versioned-trace.ts';
 import {newShape} from '../analysis/surface-contract.mjs';
 import {desktopKernels} from '../desktop/ipc/kernel-runtime';
@@ -73,17 +75,14 @@ function prepare(s:Settings, grid:number) {
 }
 
 // Linear, per-pixel means are converted to dB only at display time.
-function draw(canvas:HTMLCanvasElement, flux:Float32Array, range:number) {
+function draw(canvas:HTMLCanvasElement, flux:Float32Array, range:number,ramp:MapRamp) {
   const w=canvas.width, h=canvas.height, ctx=canvas.getContext('2d')!;
   const image=ctx.createImageData(w,h);
   let peak=0;
   for (const v of flux) peak=Math.max(peak,v);
-  const stops=[[7,15,34],[23,60,123],[7,164,183],[247,193,69],[255,253,225]];
   for (let i=0;i<flux.length;i++) {
-    const level=flux[i]>0 ? Math.max(0,1+10*Math.log10(flux[i]/peak)/range)*4 : 0;
-    const j=Math.min(3,Math.floor(level)), f=level-j;
-    for (let k=0;k<3;k++) image.data[4*i+k]=stops[j][k]*(1-f)+stops[j+1][k]*f;
-    image.data[4*i+3]=255;
+    const level=flux[i]>0 ? 1+10*Math.log10(flux[i]/peak)/range : 0;
+    mapPixel(ramp.bytes,image.data,4*i,level);
   }
   ctx.putImageData(image,0,0);
 }
@@ -91,11 +90,12 @@ function draw(canvas:HTMLCanvasElement, flux:Float32Array, range:number) {
 function MapPanel({info,report,label,pending}:{pending?:boolean;info:Snapshot['info'];report:Report;label:string}) {
   const canvas=useRef<HTMLCanvasElement>(null);
   const [range,setRange]=useState(36);
+  const ramp=mapRamp(useMapPalette(),'intensity');
   const [mark,setMark]=useState(true);
   const [cursor,setCursor]=useState('');
   const [w,h]=info.pixels, [sx,sy]=info.sizeMm;
   const direct=report.direct;
-  useEffect(()=>{draw(canvas.current!,report.map,range);setCursor('');},[report,range]);
+  useEffect(()=>{draw(canvas.current!,report.map,range,ramp);setCursor('');},[report,range,ramp]);
   return <section className="ghost-plot">
     <header><b>{t('Ghost irradiance')}</b><span>{!pending && label+'　·　'}{t('Pass count')} <b data-ghost-passes={pending?0:report.passes}>{pending?0:report.passes}</b></span></header>
     <div className="ghost-frame" style={{width:Math.min(100,85*sx/sy)+'%',visibility:pending?'hidden':'visible'}}>
@@ -110,7 +110,7 @@ function MapPanel({info,report,label,pending}:{pending?:boolean;info:Snapshot['i
         left:100*(0.5+direct.x/sx)+'%',top:100*(0.5-direct.y/sy)+'%'}}>+</span>}
     </div>
     <output>{pending ? t('Calculating…') : cursor || sx.toFixed(2)+' × '+sy.toFixed(2)+' mm　·　'+ppm(report.total)+' ppm'}</output>
-    <div className="ghost-scale"><span>−{range} dB</span><i/><span>{t('Peak')} 0 dB</span></div>
+    <div className="ghost-scale"><span>−{range} dB</span><i style={{background:mapGradient(ramp)}}/><span>{t('Peak')} 0 dB</span></div>
     <div className="ghost-options"><label><input type="checkbox" checked={mark}
       onChange={e=>setMark(e.target.checked)}/>{t('Show direct centroid')}</label>
       <label>{t('Map range (dB)')}<input type="range" min="10" max="80" step="2" value={range}

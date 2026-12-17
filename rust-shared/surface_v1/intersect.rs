@@ -361,10 +361,20 @@ pub fn exit<const N: usize>(
     n_in: D<N>,
     n_out: D<N>,
 ) -> Result<V<N>> {
+    exit_direction(d, event.n, action, n_in, n_out, &mut event.singular)
+}
+
+pub(super) fn exit_direction<const N: usize>(
+    d: V<N>,
+    mut n: V<N>,
+    action: Action,
+    n_in: D<N>,
+    n_out: D<N>,
+    singular: &mut Option<Issue>,
+) -> Result<V<N>> {
     if action == Action::Pass {
         return Ok(d);
     }
-    let mut n = event.n;
     if dot(n, d).x > 0. {
         n = n.map(|v| -v)
     }
@@ -385,7 +395,7 @@ pub fn exit<const N: usize>(
             .at("discriminant", disc.x));
         }
         let g = if disc.x <= 1e-12 {
-            event.singular = Some(issue("SINGULAR_DERIVATIVE", "Critical angle"));
+            *singular = Some(issue("SINGULAR_DERIVATIVE", "Critical angle"));
             D::constant(disc.x.sqrt())
         } else {
             disc.sqrt()

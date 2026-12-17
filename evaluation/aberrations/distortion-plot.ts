@@ -153,7 +153,13 @@ function resolvePlotTarget(target) {
   return { element: el, chartApi, isElement: true };
 }
 
-function resolveEnlargementFactor(options = {}) {
+type DistortionPlotOptions = {
+    enlargementFactor?: number;
+    objectRows?: unknown[];
+    distortionRangeAbs?: number;
+};
+
+function resolveEnlargementFactor(options: DistortionPlotOptions = {}) {
   const explicit = Number(options?.enlargementFactor);
   if (Number.isFinite(explicit)) return explicit;
   try {
@@ -215,7 +221,7 @@ function estimateGridHorizontalOffset(idealGrid, realGrid) {
   return nearest[Math.floor(nearest.length / 2)];
 }
 
-export function plotDistortionPercent(dataArray, targetDivId = 'distortion-percent', options = {}) {
+export function plotDistortionPercent(dataArray, targetDivId = 'distortion-percent', options: DistortionPlotOptions = {}) {
   // Handle both single data object and array of data objects
   const dataList = Array.isArray(dataArray) ? dataArray : [dataArray];
   const enlargementFactor = resolveEnlargementFactor(options);
@@ -275,7 +281,7 @@ export function plotDistortionPercent(dataArray, targetDivId = 'distortion-perce
 
   const rangeAbs = Number(options?.distortionRangeAbs);
   if (Number.isFinite(rangeAbs) && rangeAbs > 0) {
-    layout.xaxis.range = [-rangeAbs, rangeAbs];
+    Object.assign(layout.xaxis, { range: [-rangeAbs, rangeAbs] });
   }
 
   const { element, chartApi, isElement } = resolvePlotTarget(targetDivId);
@@ -286,7 +292,7 @@ export function plotDistortionPercent(dataArray, targetDivId = 'distortion-perce
 
   const config = { responsive: true, displayModeBar: true, displaylogo: false };
   if (isElement && element) {
-    layout.autosize = true;
+    Object.assign(layout, { autosize: true });
     delete layout.width;
     delete layout.height;
     chartApi.render(element, traces, layout, config);
@@ -325,7 +331,7 @@ export async function generateDistortionPlots({
   }
 
   // Get wavelengths from Source table
-  const sources = getSourceRows();
+  const sources = getSourceRows(undefined);
   let wavelengths = [];
   
   // Use all wavelengths from Source table
@@ -357,7 +363,7 @@ export async function generateDistortionPlots({
         ? (evt) => {
             try {
               const p = Number(evt?.percent);
-              const msg = evt?.message || evt?.phase || 'Working...';
+              const msg = evt?.message || 'Working...';
               const mapped = Number.isFinite(p) ? (base + (span * p) / 100) : base;
               progress({ percent: mapped, message: `Distortion (λ=${wl.toFixed(4)} μm): ${msg}` });
             } catch (_) {}
@@ -383,8 +389,7 @@ export async function generateDistortionPlots({
  * @param {Object} data - grid distortion data from calculateGridDistortion.
  * @param {string} targetDivId - target div ID for OpticsChart.
  */
-export async function plotGridDistortion(data, targetDivId = 'distortion-grid', onProgress = null) {
-  const options = arguments.length > 3 ? (arguments[3] || {}) : {};
+export async function plotGridDistortion(data, targetDivId: string | HTMLElement = 'distortion-grid', onProgress = null, options: DistortionPlotOptions = {}) {
   if (!data || !data.idealGrid || !data.realGrid) {
     console.warn('Invalid data for grid distortion plot');
     return;
@@ -635,7 +640,7 @@ export async function plotGridDistortion(data, targetDivId = 'distortion-grid', 
 
   const config = { responsive: true, displayModeBar: true, displaylogo: false };
   if (isElement && element) {
-    layout.autosize = true;
+    Object.assign(layout, { autosize: true });
     delete layout.width;
     delete layout.height;
     chartApi.render(element, traces, layout, config);
@@ -668,7 +673,7 @@ export async function generateGridDistortionPlot({
     onProgress: progress
       ? (evt) => {
           const p = Number(evt?.percent);
-          const msg = evt?.message || evt?.phase || 'Grid distortion raytrace...';
+          const msg = evt?.message || 'Grid distortion raytrace...';
           const mapped = Number.isFinite(p) ? Math.max(0, Math.min(20, p * 0.2)) : 5;
           reportProgress(mapped, msg);
         }

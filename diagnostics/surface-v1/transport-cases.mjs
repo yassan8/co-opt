@@ -26,6 +26,9 @@ export function transportCases(e1,n1) {
   off.pupilRule={...off.pupilRule,innerRatio:.21,phaseRad:.06};
   const q={version:1,kind:'graph',base:{kind:'conic',c:.04,k:0},deformations:[
     {kind:'q2d',id:'d',L:5,terms:[{n:2,m:2,component:'sin',a:.003}]}]};
+  const annulus=(id,innerMm,c)=>({id,innerMm,c,k:0,a2:0,a4:0,a6:0,a8:0,a10:0,a12:0});
+  const zones=custom({version:1,kind:'graph',deformations:[],base:{kind:'multiZone',
+    zones:[annulus('i',0,.04),annulus('o',1,.044)]}},'S1.base.zone.o.c');
   const member={...e1};
   delete member.gradient;
   const joint={version:1,op:'traceWithJacobian',configurationSet:[
@@ -45,6 +48,9 @@ export function transportCases(e1,n1) {
       reference:{kind:'fitSphere',variables:['c','vertexMm'],initialC:.04},extrema:false,
       gradient:gradient('S1.base.cx','S1.f.xy.2.1')}),
     job('zoom',joint),
+    job('zone',zones,{op:'zonePower',surfaceIndex:1,powerMode:'surface',outerMm:2,
+      gradient:gradient('S1.base.zone.i.c','S1.base.zone.o.c')}),
+    job('vertex',zones,{op:'zonePower',surfaceIndex:1,powerMode:'system',outerMm:2,profileSamples:11}),
     job('SQP',e1,{op:'optimize',optimization:{iterations:5,minimumThroughput:.98,
       variables:[{id:'S1.base.c',lower:.039,upper:.055,scale:.01}],
       targets:[{id:'spotRmsUm',target:0,scale:100}]}}),

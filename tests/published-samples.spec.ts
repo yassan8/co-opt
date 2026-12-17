@@ -6,6 +6,7 @@ test.use({locale:'ja-JP'});
 const samples = [
   {name:'JPA1981042208_ex1.json', count:3, max:21.633},
   {name:'Cooke Triplet Start.json', count:1, max:21.633},
+  {name:'Double Gauss Start.json', count:1, max:14},
   {name:'WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json', count:3, max:21.633},
   {name:'US3834556_RETROFUCUS WIDE-ANGLE LENS SYSTEM_1／3.5.json', count:1, max:1.0037071704864502},
 ];
@@ -19,7 +20,12 @@ test('published samples load sequentially, retain eight image heights and round-
   for(const {name,count,max} of samples){
     await bar.getByRole('button',{name:'ファイル',exact:true}).click();
     await menu.getByRole('button',{name:/^サンプル/}).click();
-    if(!development) await expect(menu.getByRole('button',{name:/\.json$/})).toHaveCount(4);
+    if(!development) {
+      const published=[...samples.map(s=>s.name),'Afocal Telescope.json','Interferogram Two Paths.json'].sort();
+      const entries=menu.getByRole('button',{name:/\.json$/});
+      await expect(entries).toHaveCount(published.length);
+      expect((await entries.allTextContents()).map(s=>s.trim()).sort()).toEqual(published);
+    }
     await menu.getByRole('button',{name,exact:true}).click();
     await page.locator('dialog.win-mdi-prompt[open] button[type=submit]').click();
     await expect.poll(()=>page.evaluate(()=>window.loadSystemConfigurations()?.configurations?.length)).toBe(count);
@@ -48,7 +54,7 @@ test('published samples load sequentially, retain eight image heights and round-
   expect(c.object).toEqual(c.fieldSets[0].rows);
   expect(await page.evaluate(model=>window.__loadAllDataObjectIntoApp(model,{filename:'round-trip.json'}),saved)).toBeTruthy();
   await bar.getByRole('button',{name:'表示',exact:true}).click();
-  await menu.getByRole('button',{name:'光路図',exact:true}).click();
+  await menu.getByRole('button',{name:'光学配置',exact:true}).click();
   const frame=(await (await page.locator('iframe[data-coopt-window="render"]').elementHandle())!.contentFrame())!;
   await frame.getByRole('button',{name:'Y-Z',exact:true}).click();
   const read=()=>frame.evaluate(()=>{

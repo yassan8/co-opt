@@ -96,6 +96,8 @@
 // =============================================================================
 
 // Core modules
+import { normalizeOpdDisplayMode } from './src/shared/opd-display';
+import { isTauriRuntime } from './src/desktop/runtime.ts';
 import { APP_CONFIG, initializeReferences, setIsGeneratingSpotDiagram, setIsGeneratingTransverseAberration, getScene, getCamera, getRenderer, getControls } from './core/app-config.ts';
 import { initializeThreeJS, initializeLighting, renderScene, observeLayout } from './core/scene-setup.ts';
 
@@ -795,7 +797,7 @@ async function initializeApplication() {
             const sourceRows = getSourceRows(tableSource);
             const objectIndex = Number.isFinite(Number(options?.objectIndex)) ? Number(options.objectIndex) : 0;
             const gridSize = Number.isFinite(Number(options?.gridSize)) ? Math.max(17, Math.min(513, Math.floor(Number(options.gridSize)))) : 129;
-            const displayMode = String(options?.opdDisplayMode || 'pistonTiltRemoved');
+            const displayMode = normalizeOpdDisplayMode(options?.opdDisplayMode);
             const wasmOpdMode = String(options?.wasmOpdMode || 'simple');
             const wavelength = (() => {
                 try {
@@ -1040,7 +1042,7 @@ async function initializeApplication() {
             const samplingSize = Number.isFinite(Number(options?.samplingSize)) ? Math.max(32, Math.min(1024, Math.floor(Number(options.samplingSize)))) : 128;
             const zeroPadToRaw = options?.zeroPadTo;
             const zeroPadTo = Number.isFinite(Number(zeroPadToRaw)) ? Math.max(0, Math.min(4096, Math.floor(Number(zeroPadToRaw)))) : 0;
-            const opdDisplayMode = String(options?.opdDisplayMode || 'pistonTiltRemoved');
+            const opdDisplayMode = normalizeOpdDisplayMode(options?.opdDisplayMode);
             const removeTilt = options?.removeTilt === undefined ? false : !!options.removeTilt;
             const recenterIfWrapped = options?.recenterIfWrapped === undefined ? undefined : !!options.recenterIfWrapped;
             const wavelength = (() => {
@@ -1556,7 +1558,7 @@ async function initializeApplication() {
             const objIndex = Number.isFinite(Number(options?.objectIndex)) ? Number(options.objectIndex) : 0;
             const samplingSize = Number.isFinite(Number(options?.samplingSize)) ? Number(options.samplingSize) : 32;
             const zeroPadTo = Number.isFinite(Number(options?.zeroPadTo)) ? Number(options.zeroPadTo) : 0;
-            const opdDisplayMode = String(options?.opdDisplayMode || 'pistonTiltRemoved');
+            const opdDisplayMode = normalizeOpdDisplayMode(options?.opdDisplayMode);
 
             const interpolateAtFrequency = (trace: any, targetFreq: number) => {
                 const x = Array.isArray(trace?.x) ? trace.x : [];
@@ -1674,7 +1676,7 @@ async function initializeApplication() {
             const axisMode = (options?.fieldAxisMode === 'height' || options?.fieldAxisMode === 'angle')
                 ? options.fieldAxisMode
                 : 'angle';
-            const opdDisplayMode = String(options?.opdDisplayMode || 'pistonTiltRemoved');
+            const opdDisplayMode = normalizeOpdDisplayMode(options?.opdDisplayMode);
 
             const hiddenContainer = document.createElement('div');
             hiddenContainer.id = `field-mtf-compare-${Date.now()}`;
@@ -4108,60 +4110,8 @@ function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, p
     const entranceZ = detectConjugateType(rows) === 'infinite'
         ? resolveInfiniteObjectInitialZ(rows, Number(rows[0].objectRenderDistance), stopCenter)
         : null;
-    if (stopSurfaceIndex >= 0) {
-        const stopHitsByObject = new Map<number, any[]>();
-        tracedRays.forEach((rayData) => {
-                const path = Array.isArray(rayData?.rayPath) ? rayData.rayPath : rayData?.rayPathToTarget;
-                const point = __cooptGetRayPointAtSurfaceIndex(path, rows, stopSurfaceIndex);
-                if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) return;
-                const rawObjectIndex = Number(rayData?.objectIndex ?? rayData?.originalRay?.objectIndex ?? 0);
-                const objectIndex = Number.isFinite(rawObjectIndex) ? rawObjectIndex : 0;
-                if (!stopHitsByObject.has(objectIndex)) stopHitsByObject.set(objectIndex, []);
-                stopHitsByObject.get(objectIndex)!.push(point);
-            });
-        const referenceObjectIndex = stopHitsByObject.has(0)
-            ? 0
-            : Math.min(...stopHitsByObject.keys());
-        const stopHits = stopHitsByObject.get(referenceObjectIndex) || [];
-
-        if (stopCenter && stopHits.length > 0) {
-            scene.traverse((object: any) => {
-                if (object?.userData?.type !== 'apertureStopChevron' || object?.userData?.surfaceIndex !== stopSurfaceIndex + 1) return;
-                const position = object.geometry?.attributes?.position;
-                if (!position || position.count !== 3) return;
-                const tip = { x: position.getX(1), y: position.getY(1), z: position.getZ(1) };
-                const tipDelta = { x: tip.x - stopCenter.x, y: tip.y - stopCenter.y, z: tip.z - stopCenter.z };
-                const tipRadius = Math.hypot(tipDelta.x, tipDelta.y, tipDelta.z);
-                if (!(tipRadius > 1e-12)) return;
-                const axis = { x: tipDelta.x / tipRadius, y: tipDelta.y / tipRadius, z: tipDelta.z / tipRadius };
-                const projections = stopHits.map((point) =>
-                    (point.x - stopCenter.x) * axis.x + (point.y - stopCenter.y) * axis.y + (point.z - stopCenter.z) * axis.z
-                );
-                const desiredTip = Math.max(...projections.filter(value => value > 0));
-                if (!Number.isFinite(desiredTip) || desiredTip <= 0) return;
-                const scale = desiredTip / tipRadius;
-
-                for (let index = 0; index < position.count; index++) {
-                    const delta = {
-                        x: position.getX(index) - stopCenter.x,
-                        y: position.getY(index) - stopCenter.y,
-                        z: position.getZ(index) - stopCenter.z
-                    };
-                    const along = delta.x * axis.x + delta.y * axis.y + delta.z * axis.z;
-                    const scaledAlong = along * scale;
-                    position.setXYZ(
-                        index,
-                        stopCenter.x + delta.x + (scaledAlong - along) * axis.x,
-                        stopCenter.y + delta.y + (scaledAlong - along) * axis.y,
-                        stopCenter.z + delta.z + (scaledAlong - along) * axis.z
-                    );
-                }
-                position.needsUpdate = true;
-                object.geometry.computeBoundingSphere();
-            });
-        }
-    }
-    
+    // The prescribed aperture fixes the stop. A clipped or sparsely sampled
+    // bundle need not reach the rim and cannot be used to size the drawing.
     // Clear existing crossBeam rays from scene before drawing new ones
     const toRemoveBeforeNewDraw: any[] = [];
     scene.traverse((child: any) => {

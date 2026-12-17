@@ -73,7 +73,19 @@ function summarizeProfile(stats, totalMs) {
   };
 }
 
-function buildTraceOptions(traceMode = 'js', options = {}) {
+type ProfileOptions = {
+    gridSizes?: number[];
+    fields?: Array<{fieldAngle: {x: number; y: number}}>;
+    wavelength?: number;
+    warmup?: boolean;
+    traceMode?: string;
+    traceModes?: string[];
+    rustMaxIter?: number;
+    rustTol?: number;
+    downloadCsv?: boolean;
+};
+
+function buildTraceOptions(traceMode = 'js', options: ProfileOptions = {}) {
   if (traceMode === 'wasm-strict') {
     return { requireWasmRayTracing: true, allowNonStrict: false };
   }
@@ -122,7 +134,7 @@ async function runOneCase({ gridSize, fieldSetting, wavelength = 0.5876, warmup 
   return { gridSize, totalPoints: points.length, validCount, fieldSetting, traceMode, summary, raw: stats };
 }
 
-export async function runOPDProfiling(options = {}) {
+export async function runOPDProfiling(options: ProfileOptions = {}) {
   const {
     gridSizes = [64, 128],
     fields = [ { fieldAngle: { x: 0, y: 0 } }, { fieldAngle: { x: 10, y: 0 } } ],
@@ -221,7 +233,7 @@ export async function runOPDProfiling(options = {}) {
   return out;
 }
 
-export async function runOPDProfilingCompareModes(options = {}) {
+export async function runOPDProfilingCompareModes(options: ProfileOptions = {}) {
   const modes = Array.isArray(options?.traceModes) && options.traceModes.length
     ? options.traceModes
     : ['js', 'wasm-strict'];

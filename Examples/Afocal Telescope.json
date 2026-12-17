@@ -1,0 +1,263 @@
+{
+  "source": [
+    {
+      "id": 1,
+      "wavelength": 0.45,
+      "weight": 1,
+      "primary": "",
+      "angle": 0
+    },
+    {
+      "id": 2,
+      "wavelength": 0.55,
+      "weight": 2,
+      "primary": "Primary Wavelength",
+      "angle": 0
+    },
+    {
+      "id": 3,
+      "wavelength": 0.65,
+      "weight": 1,
+      "primary": "",
+      "angle": 0
+    }
+  ],
+  "object": [
+    {
+      "id": 1,
+      "enabled": true,
+      "position": "Angle",
+      "xHeightAngle": 0,
+      "yHeightAngle": 0,
+      "angle": 0
+    },
+    {
+      "id": 2,
+      "enabled": true,
+      "position": "Angle",
+      "xHeightAngle": 0,
+      "yHeightAngle": 2,
+      "angle": 0
+    }
+  ],
+  "meritFunction": [],
+  "systemRequirements": [],
+  "systemData": {
+    "referenceFocalLength": "",
+    "entrancePupilDiameterMm": 8,
+    "imageSpace": "afocal",
+    "afocalReferencePlane": "exit-pupil"
+  },
+  "configurations": {
+    "activeConfigId": 1,
+    "configurations": [
+      {
+        "id": 1,
+        "name": "Afocal telescope · 2×",
+        "schemaVersion": "0.1",
+        "object": [
+          {
+            "id": 1,
+            "enabled": true,
+            "position": "Angle",
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "angle": 0
+          },
+          {
+            "id": 2,
+            "enabled": true,
+            "position": "Angle",
+            "xHeightAngle": 0,
+            "yHeightAngle": 2,
+            "angle": 0
+          }
+        ],
+        "systemData": {
+          "referenceFocalLength": "",
+          "entrancePupilDiameterMm": 8,
+          "imageSpace": "afocal",
+          "afocalReferencePlane": "exit-pupil"
+        },
+        "meritFunction": [],
+        "opticalSurfaces": [],
+        "opticalSubsystems": [
+          {
+            "id": "sequential",
+            "name": "Kepler · 100 / 50 mm",
+            "source": "rows",
+            "pathId": "main",
+            "visible": true,
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ],
+            "rows": [
+              {
+                "id": 0,
+                "object type": "Object",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": "INF",
+                "material": "AIR",
+                "semidia": 10,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "kepler-s0",
+                "conic": 0,
+                "comment": "Infinity"
+              },
+              {
+                "id": 1,
+                "object type": "Stop",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 2,
+                "material": "AIR",
+                "semidia": 4,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "kepler-s1",
+                "conic": 0,
+                "comment": "Ø 8 mm"
+              },
+              {
+                "id": 2,
+                "object type": "",
+                "surfType": "Spherical",
+                "radius": 50,
+                "thickness": 3,
+                "material": "1.5",
+                "semidia": 10,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "kepler-s2",
+                "conic": 0,
+                "comment": "Objective"
+              },
+              {
+                "id": 3,
+                "object type": "",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 146,
+                "material": "AIR",
+                "semidia": 10,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "kepler-s3",
+                "conic": 0,
+                "comment": ""
+              },
+              {
+                "id": 4,
+                "object type": "",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 3,
+                "material": "1.5",
+                "semidia": 11,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "kepler-s4",
+                "conic": 0,
+                "comment": "Eyepiece"
+              },
+              {
+                "id": 5,
+                "object type": "",
+                "surfType": "Spherical",
+                "radius": -25,
+                "thickness": 20,
+                "material": "AIR",
+                "semidia": 11,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "kepler-s5",
+                "conic": 0,
+                "comment": ""
+              },
+              {
+                "id": 6,
+                "object type": "Image",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 0,
+                "material": "AIR",
+                "semidia": 30,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "kepler-s6",
+                "conic": 0,
+                "comment": "Observation plane"
+              }
+            ]
+          }
+        ],
+        "designConnections": [],
+        "metadata": {
+          "locked": false,
+          "created": "2026-12-17T13:27:10.000Z",
+          "modified": "2026-12-17T13:27:10.000Z"
+        },
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {
+                "id": 1,
+                "wavelength": 0.45,
+                "weight": 1,
+                "primary": "",
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "wavelength": 0.55,
+                "weight": 2,
+                "primary": "Primary Wavelength",
+                "angle": 0
+              },
+              {
+                "id": 3,
+                "wavelength": 0.65,
+                "weight": 1,
+                "primary": "",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "enabled": true,
+                "position": "Angle",
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "enabled": true,
+                "position": "Angle",
+                "xHeightAngle": 0,
+                "yHeightAngle": 2,
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "lensSectionInputs": [],
+        "portRoutes": [],
+        "routeSets": []
+      }
+    ],
+    "optimizationRules": [],
+    "toleranceStudies": []
+  }
+}

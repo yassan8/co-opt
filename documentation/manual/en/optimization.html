@@ -2,7 +2,7 @@
 <!-- src/app/App.tsx -->
 <h2 id="s3-1">Preparation for Optimization</h2>
 <figure>
-<img src="../images/920423b5cacd.png" alt="Figure 51. The optimization window" loading="lazy">
+<img src="../images/en-optimization-0-c3424d3dea90.png" alt="Figure 51. The optimization window" loading="lazy">
 <figcaption>
 <p>Figure 51. The optimization window</p>
 </figcaption>
@@ -14,6 +14,8 @@
 <li>Choose the Method and Max iterations, then press Run. Read Iteration, Score, Best, Accept/Reject, and Issue.</li>
 </ol>
 <p>Just having the initial Score displayed does not mean the optimization is complete. Apply the best values to recheck the optical system and Requirements. Increasing the number of design variables does not always improve the solution; local minima or failure to find a solution may occur.</p>
+<h3>Run the reference design</h3>
+<p>Double Gauss Start has six elements in four groups and 22 variables. Run KKT-SQP for 10 iterations with a 32 × 32 grid, automatic differentiation and hard constraints enabled. The initial RMS spot radius across eight image heights from 0 to 14 mm and three wavelengths is 71.44 µm. Check the effective focal length (49.95–50.05 mm) and image-space f-number (4.6) after the run. Varying the spacings before the stop also moves the stop.</p>
 <h3>Compute device and optical layout</h3>
 <p>Click Compact monitor to watch optimization beside other analyses. You can switch views during a run. The counter shows completed iterations and the limit. The percentage tracks the run, not the improvement in the score.</p>
 <p>Stop stays at the top. Click Show settings to restore the previous position and size. Open Run details to inspect derivatives or export snapshots.</p>

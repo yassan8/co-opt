@@ -113,6 +113,12 @@ pub fn calculate_point(spec: &Value, req: &Value) -> Result<Value, String> {
     let mut sum = 0.;
     let mut centre = None;
     let section = spec["section"].is_object();
+    let method = match spec.get("method").and_then(Value::as_str) {
+        None | Some("diffraction") => "diffraction",
+        Some("geometric") if !section && spec["removeDefocus"] != true => "geometric",
+        Some("geometric") => return Err("Geometric MTF uses the actual image surface".into()),
+        _ => return Err("Unknown MTF method".into()),
+    };
     let mut config = spec["section"].clone();
     for line in spec["lines"].as_array().ok_or("Missing spectrum")? {
         let wavelength = number(&line["wavelength"])?;
@@ -127,7 +133,7 @@ pub fn calculate_point(spec: &Value, req: &Value) -> Result<Value, String> {
         let input = json!({"objectRows":[field],"objectIndex":0,"surfaceIndex":image,
             "gridSize":spec["grid"],"wavelengthUm":wavelength,"aimPupilSamplesToStop":true,
             "pupilSamplingMode":"stop","resolveImageHeightChiefRayInRuntime":true,
-            "pupilTransfer":{"method":"diffraction","frequencies":frequencies,"direction":dir,
+            "pupilTransfer":{"method":method,"frequencies":frequencies,"direction":dir,
                 "removeDefocus":spec["removeDefocus"],"section":config,"validateCoverage":true}});
         let part = run_native_opd_map_value_with_rows(&input, Some(&optics), None, None)?;
         let chief = [number(&part["chief"][0])?, number(&part["chief"][1])?];
@@ -184,7 +190,7 @@ pub fn calculate_point(spec: &Value, req: &Value) -> Result<Value, String> {
         *v /= sum;
     }
     Ok(
-        json!({"backend":"rust-physical-pupil","field":target,"object":point,
+        json!({"backend":"rust-physical-pupil","method":method,"field":target,"object":point,
         "referenceHit":reference_hit,"lines":lines,"tangential":curves[0],"sagittal":curves[1],
         "idealTangential":limits[0],"idealSagittal":limits[1]}),
     )

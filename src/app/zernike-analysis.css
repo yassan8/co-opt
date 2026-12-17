@@ -1,0 +1,79 @@
+.zf .analysis-window-field select { max-width:164px }
+.zf-placeholder { color:var(--analysis-secondary); padding:18px }
+.zf-results { min-height:0; flex:1; display:flex; flex-direction:column; background:var(--analysis-sheet) }
+.zf-summary,.zf-detail,.zf-legend { display:flex; align-items:center; gap:5px 18px; padding:6px 12px; flex-wrap:wrap; border-bottom:1px solid var(--analysis-rule) }
+.zf-summary,.zf-note,.zf-legend { font-size:12px; color:var(--analysis-secondary) }
+.zf-summary b,.zf-legend strong { color:var(--analysis-ink) }
+.zf-detail { background:var(--analysis-tint); overflow-wrap:anywhere; min-height:24px }
+.zf-detail b { color:var(--analysis-accent) }
+.zf-detail .zf-formula { font:17px Cambria, "Times New Roman", serif }
+.zf-results button { height:auto; min-height:0; line-height:1.35; border:0; border-radius:0; margin:0; padding:2px 6px; background:none; box-shadow:none; color:inherit; font:inherit; cursor:pointer }
+.zf-results button:focus-visible { outline:2px solid var(--analysis-accent); outline-offset:-2px }
+.zf-tabs button[aria-pressed=true] { color:var(--analysis-accent); box-shadow:inset 0 -2px var(--analysis-accent) }
+.zf-columns { min-height:0; flex:1; display:grid; grid-template-columns: 47% 53% }
+.zf-map { display:flex; flex-direction:column; min-width:0; min-height:0 }
+.zf-scroll,.zf-grid { overflow:auto; scrollbar-width:thin; overscroll-behavior:contain }
+.zf-scroll { border-right:1px solid var(--analysis-rule); scroll-padding-top:30px }
+.zf-scroll table { width:100%; border-collapse:separate; border-spacing:0; text-align:right; font-size:12px; white-space:nowrap }
+.zf-scroll :is(th,td) { border-bottom:1px solid var(--analysis-rule); padding:3px 6px }
+.zf-scroll th { position:sticky; top:0; background:var(--analysis-sheet); color:var(--analysis-secondary); font-weight:550 }
+.zf-scroll td:last-child,.zf-scroll th:last-child { text-align:left }
+.zf-scroll td.zf-formula { font:15px Cambria,"Times New Roman",serif }
+.zf-scroll td:first-child { padding:0 }
+.zf-scroll td:nth-child(4) { font-family:Consolas,monospace }
+.zf-scroll tr { cursor:pointer }
+.zf-scroll tbody tr:is(:hover,[aria-selected=true]),.zf-level button:hover { background:var(--analysis-tint) }
+.zf-scroll tr[aria-selected=true] td:first-child { color:var(--analysis-accent); box-shadow:inset 3px 0 var(--analysis-accent) }
+.zf-legend { gap:4px 12px; padding:6px 10px }
+.zf-legend span { display:flex; align-items:center; gap:5px; margin-left:auto }
+.zf-legend i { width:68px; height:9px }
+.zf-legend input { vertical-align:middle }
+.zf-grid { flex:1; padding:5px; container-type:inline-size }
+.zf-level { position:relative; display:flex; justify-content:center; padding-left:26px; min-width:280px }
+.zf-level > span { position:absolute; left:0; top:40%; font:11px Consolas,monospace; color:var(--analysis-secondary) }
+.zf-level button { display:grid; justify-items:center; align-content:center; padding:2px; gap:1px; width:10%; max-width:72px; min-width:28px; font-size:10px; line-height:1.1 }
+.zf-level button[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--analysis-accent); color:var(--analysis-accent); background:var(--analysis-tint) }
+.zf-level canvas { width:clamp(22px,min(9cqw,calc(11.11vh - 47px)),64px); height:auto; aspect-ratio:1; border-radius:50%; outline:1px solid #71809655 }
+.zf-note { padding:4px 10px; border-top:1px solid var(--analysis-rule) }
+@media(max-width:790px) {
+  .zf-columns { grid-template-columns:100% }
+  .zf-results[data-pane=list] .zf-map,.zf-results[data-pane=pyramid] .zf-scroll { display:none }
+}
+@media(max-height:470px) {
+  .zf-note { display:none }
+  .zf-summary,.zf-detail { gap:4px 8px; padding:3px 8px }
+}
+
+.zf-tabs { display:flex; align-items:center; margin-left:auto }
+.zf-tabs button { white-space:nowrap; padding:3px 6px; font-weight:600 }
+.zf-tabs .zf-narrow { display:none }
+@media(max-width:790px) {
+  .zf-tabs .zf-narrow { display:block }
+  .zf-tabs .zf-wide { display:none }
+}
+.zf-compare { flex:1; min-height:0; overflow:auto; font-size:12px; font-variant-numeric:tabular-nums }
+.zf-compare .zf-legend > span { margin-left:0 }
+.zf-compare .zf-legend { background:var(--analysis-tint) }
+.zf-compare .zf-legend button { margin-left:auto; border:1px solid var(--analysis-rule); border-radius:3px; background:var(--analysis-sheet); color:var(--analysis-accent); padding:3px 8px }
+.zf-compare .zf-legend button:hover { border-color:currentColor }
+.zf-triad { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:10px clamp(3px,1vw,16px) 2px; gap:clamp(5px,2vw,22px); text-align:center }
+.zf-triad figure { margin:0; min-width:0; display:flex; flex-direction:column; align-items:center; gap:7px }
+.zf-triad figcaption { font-size:13px; font-weight:600; color:var(--analysis-ink) }
+.zf-pupil { position:relative; width:min(100%,max(120px,calc(100vh - 386px))); outline:1px solid var(--analysis-rule); background:var(--analysis-tint); cursor:crosshair }
+.zf-pupil canvas { display:block; width:100%; height:auto; aspect-ratio:1; image-rendering:pixelated }
+.zf-pupil i { position:absolute; width:9px; height:9px; border:1px solid white; box-shadow:0 0 0 1px #1c2533,inset 0 0 0 1px #1c2533; border-radius:50%; transform:translate(-50%,-50%); pointer-events:none }
+.zf-scale { width:min(100%,200px); display:flex; align-items:center; justify-content:center; gap:4px 8px; flex-wrap:wrap; color:var(--analysis-secondary) }
+.zf-scale span:first-child { flex:1 1 54px; max-width:142px; height:7px; outline:1px solid var(--analysis-rule) }
+.zf-triad dl { display:grid; grid-template-columns:auto auto; gap:3px 10px; text-align:left; margin:0 }
+.zf-triad dt,.zf-compare p { color:var(--analysis-secondary) }
+.zf-triad dd { margin:0; text-align:right }
+.zf-triad output { min-height:1.4em; color:var(--analysis-accent); font-weight:600 }
+.zf-readout { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 14px; padding:6px 12px; border-block:1px solid var(--analysis-rule); background:var(--analysis-tint) }
+.zf-compare p { margin:6px 12px }
+@media(max-width:500px) {
+  .zf-triad { font-size:11px }
+  .zf-triad figcaption { font-size:11px; overflow-wrap:anywhere }
+  .zf-triad dl { column-gap:4px }
+  .zf-scale { flex-direction:column; align-items:center }
+  .zf-scale span:first-child { flex:none; width:90% }
+}

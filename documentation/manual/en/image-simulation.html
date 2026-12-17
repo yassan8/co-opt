@@ -2,6 +2,11 @@
 <h2 id="touch-image-simulation">Zoom and compare</h2>
 <p>Select Fit image or a magnification. The plus and minus buttons, Ctrl + mouse wheel and two-finger pinch control the zoom. Comparison panes share a position and magnification. The calculated pixel spacing and exported PNG dimensions stay unchanged.</p>
 <!-- src/app/ImageSimulationPage.tsx, src/app/image-simulation-model.ts -->
+<h2 id="iso-edge">ISO 12233 resolution and slanted edges</h2>
+<p>Choose ISO 12233 · e-SFR under Source. This original comparison target has nine four-cycle stars tilted by 5°, with approximately 4:1 linear luminance contrast. Wedges use line widths per picture height (LW/PH). The diagonal wedges span 200–2000 LW/PH. One line pair is two line widths.</p>
+<p>Save SVG exports the vector target. Save PNG exports the detector raster. The original remains vector at any zoom. Measurements compare the source sampled at Raster output with the resulting image. To measure finer detail, increase Raster output and simulate again.</p>
+<p>Expand Central slanted edges. X is normal to the near-vertical edge of the central star, Y to its near-horizontal edge. Dashed curves represent the sampled source and solid curves the simulated image. SFR50 and SFR10 are the first crossings of 50% and 10% of the DC response. LW/PH equals twice the picture height in pixels times cycles per pixel. A dash means no crossing by Nyquist. Weak or displaced edges can be unavailable. The CSV includes cycles/pixel, LW/PH, lp/mm when dimensions are known, SFR and fit residuals.</p>
+<p>The method linearizes sRGB, fits a fifth-degree polynomial to row derivative centroids, bins luminance at four samples per pixel along the local normal, then uses a central difference, Hann window, Fourier transform and derivative correction. Results include chart sampling and any geometric interpolation. For lens MTF use the MTF analysis. Formal ISO 12233 tests require the specified target and capture conditions.</p>
 <h2 id="command-example">Command example</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
 <p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
@@ -9,7 +14,7 @@
 <p>Select the input image and image scale, then press Simulate. In the comparison view, inspect the same edge in the source and simulated images to see how much contrast the optics retain.</p>
 <h2 id="s2-33">Test chart image simulation — setup and procedure</h2>
 <figure>
-<img src="../images/d0704c4f4793.png" alt="Figure 49. Image simulation settings" loading="lazy">
+<img src="../images/en-image-simulation-setup-b8f214d5db02.png" alt="Figure 49. Image simulation settings" loading="lazy">
 <figcaption>
 <p>Figure 49. Image simulation settings</p>
 </figcaption>
@@ -23,7 +28,7 @@
 <p>The image resolution is separate from the physical sensor dimensions. The result of the 1536-pixel practice shows a preview sampling warning. Do not conclude on the performance limits without considering the warning message.</p>
 <h2 id="s2-34">Test chart image simulation — interpreting the results</h2>
 <figure>
-<img src="../images/326611fbd2b4.png" alt="Figure 50. Image simulation results" loading="lazy">
+<img src="../images/en-image-simulation-1-78690fc2fca2.png" alt="Figure 50. Image simulation results" loading="lazy">
 <figcaption>
 <p>Figure 50. Image simulation results</p>
 </figcaption>

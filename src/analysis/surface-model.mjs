@@ -257,12 +257,27 @@ function rawThickness(raw,q) {
 // performed by the shared Rust entry point, including during UI previews.
 export async function resolveSurfaceRequest(source,conditions) {
   const {config,raw,saved,rows}=source;
+  if (conditions.op==='zonePower') {
+    const controls=['op','version','surfaceId','surfaceIndex','powerMode','powerReference','innerMm','outerMm',
+      'rings','profileSamples','launchZMm','fit','wavelengthNm','gradient','configurationId'];
+    if(Object.keys(conditions).some(k=>!controls.includes(k)))throw Error('zonePower requires an axial, monochromatic input.');
+    const {configurationId,...request}=conditions;
+    if(request.surfaceId!=null && request.surfaceIndex!=null)throw Error('Specify a single power surface.');
+    const q={version:1,...request};
+    if(raw) {
+      if(conditions.wavelengthNm!=null && conditions.wavelengthNm!==raw.wavelengthNm)throw Error('The fixed indices belong to another wavelength.');
+      return {...q,surfaces:raw.surfaces,nIn:raw.nIn,wavelengthNm:raw.wavelengthNm};
+    }
+    const {getRefractiveIndex}=await import('../../raytracing/core/ray-paraxial.ts');
+    return resolveSequentialRequest(source,q,getRefractiveIndex);
+  }
   const q=expand(saved,conditions);
   if (['capabilities','reduceMetrics'].includes(q.op)) return q;
   if (q.op==='sagMap') {
-    if (!raw) return sagFromRows(rows,q);
+    const section=q.sectionYMm===undefined?{}:{sectionYMm:q.sectionYMm};
+    if (!raw) return {...sagFromRows(rows,q),...section};
     const {surfaceId,shape,aperture,radiusMm,gridSize}=pickLocal(raw,q);
-    return {op:q.op,version:1,surfaceId,shape,aperture,radiusMm,gridSize};
+    return {op:q.op,version:1,surfaceId,shape,aperture,radiusMm,gridSize,...section};
   }
   if (q.op==='samplePupil') {
     if(q.radiusMm==null) q.radiusMm=q.pupilRadiusMm;
@@ -312,6 +327,7 @@ export function resolveSequentialRequest({config,rows},q,getRefractiveIndex) {
       interaction,...(interaction==='refract'?{nOut:media[surfaceId]}:{}),gapMm:gap(r,surfaceId),
       aperture:aperture(r,surfaceId),transmission:r.transmission,range:r.range};
   });
+  if (q.op==='zonePower')return {...q,nIn:media.nIn,wavelengthNm,surfaces};
   if (q.op==='intersect') return pickLocal({surfaces,nIn:media.nIn},q);
   if (q.pupilRule.domain==='stop') {
     const i=rows.findIndex(isStopRow);

@@ -1,43 +1,15 @@
+import { mapRamp, palette, readMapPalette, type MapRole } from './map-palette';
+export { palette };
 // Pixel cells are centred on their sample coordinates. Row zero may be at
 // either end of the vertical axis. The caller applies the signed transform.
 export type Series = {
+  mapRole?: MapRole;
   type?: string; mode?: string; x?: any; y?: any; z?: any; xaxis?: string; yaxis?: string;
   name?: string; legendgroup?: string; showlegend?: boolean; visible?: boolean|'legendonly';
   marker?: any; line?: any; opacity?: number; customdata?: any; [key: string]: any;
 };
 export type MapXY = (x:number, y:number) => [number,number];
 type Ctx = CanvasRenderingContext2D;
-export function palette(scale: any, reverse = false) {
-  const defaults: Record<string,string[]> = {
-    gray:['#000000','#ffffff'], greys:['#ffffff','#000000'],
-    jet:['#000080','#007afa','#22fcde','#fcf345','#fa4210','#700000'],
-    hot:['#000000','#ea1900','#ffed00','#ffffff'],
-    rdbu:['#a32132','#fcfcfc','#215ba4'], plasma:['#0c0786','#920f9f','#ec7953','#f0f921'],
-    turbo:['#30123b','#436cda','#20d6cf','#9cf957','#feb72e','#de3b08','#7a0403'],
-    viridis:['#440154','#414487','#2a788e','#22a884','#7ad151','#fde725']
-  };
-  const ramp = defaults[String(scale).toLowerCase()] || defaults.viridis;
-  const stops: [number,string][] = Array.isArray(scale) && scale.length >= 2 ? scale : ramp.map((c,i)=>[i/(ramp.length-1), c]);
-  const rgb = stops.map(([p,s])=>{
-    const c=String(s);
-    const val=c.startsWith('#') ? (c.length===4 ? c.slice(1).split('').map(v=>parseInt(v+v,16)) : [1,3,5].map(i=>parseInt(c.slice(i,i+2),16))) :
-      (c.match(/[\d.]+/g)||[]).map(Number);
-    return {p,val};
-  });
-  const bytes = new Uint8ClampedArray(1024);
-  const colors:string[]=[];
-  for(let j=0;j<256;j++){
-    const u=(reverse?255-j:j)/255;
-    let i=1;
-    while(i+1<rgb.length && u>rgb[i].p)i++;
-    const a=rgb[i-1],b=rgb[i], t=Math.min(1,Math.max(0,(u-a.p)/(b.p-a.p||1)));
-    for(let k=0;k<3;k++)bytes[4*j+k]=a.val[k]+(b.val[k]-a.val[k])*t;
-    bytes[j*4+3]=255;
-    colors.push('rgb('+bytes[4*j]+','+bytes[4*j+1]+','+bytes[4*j+2]+')');
-  }
-  return {bytes,colors};
-}
-
 export function rasterData(doc:Document,s:Series) {
   const rows=s.z.length, cols=s.z[0]?.length || 0, image=s.type==='image';
   if(!rows||!cols)throw Error('Missing optical raster');
@@ -47,7 +19,7 @@ export function rasterData(doc:Document,s:Series) {
   let min=Infinity,max=-Infinity;
   if(!image)for(const row of s.z)for(const v of row)if(Number.isFinite(v)){min=Math.min(min,v);max=Math.max(max,v);}
   const lo=s.cmin??s.zmin??(isFinite(min)?min:0),hi=s.cmax??s.zmax??(isFinite(max)?max:1);
-  const scale=palette(s.colorscale,s.reversescale);
+  const scale=s.mapRole && !image ? mapRamp(readMapPalette(),s.mapRole,lo,hi) : palette(s.colorscale,s.reversescale);
   const bin=(v:number)=>Math.max(0,Math.min(255,Math.round(255*(v-lo)/(hi-lo||1))));
   const buffer=doc.createElement('canvas');buffer.width=cols;buffer.height=rows;
   const ctx=buffer.getContext('2d')!;

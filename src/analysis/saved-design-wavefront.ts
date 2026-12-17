@@ -27,7 +27,8 @@ export async function prescriptionIdentity(config:any) {
   const metadata=surfaceMetadata(primaryPrescriptionRows(config)??opticalSystemRows,settings);
   const prescriptionSha256=await sha256Text(canonical({
     opticalSystemRows,sourceRows:config.source,objectRows:config.object,
-    systemData:{entrancePupilDiameterMm:config.systemData?.entrancePupilDiameterMm},...metadata,
+    systemData:{entrancePupilDiameterMm:config.systemData?.entrancePupilDiameterMm,
+      imageSpace:config.systemData?.imageSpace, afocalReferencePlane:config.systemData?.afocalReferencePlane},...metadata,
   }));
   return {metadata,prescriptionSha256,opticalSystemRows};
 }
@@ -38,6 +39,8 @@ export async function inspectSavedDesign(document: any, identity: DesignIdentity
     return { ...metadata, configurationId: config.id, configurationName: config.name, prescriptionSha256, surfaceCount: opticalSystemRows?.length ?? 0,
       fieldCount: config.object?.length ?? 0, wavelengthsNm: (config.source ?? []).map((row: any) => Number(row.wavelength) * 1000),
       entrancePupilDiameterMm: config.systemData?.entrancePupilDiameterMm ?? null,
+      imageSpace:config.systemData?.imageSpace === 'afocal' ? 'afocal' : 'focal',
+      afocalReferencePlane:config.systemData?.imageSpace === 'afocal' ? (config.systemData.afocalReferencePlane ?? 'exit-pupil') : null,
       savedReferenceSphereRadiusMm: config.systemData?.optalixReferenceSphereRadiusMm ?? null };
   })) };
 }
@@ -52,8 +55,17 @@ export async function analyzeSavedDesignWavefront(document: any, condition: Wave
   const pupilRadiusMm = condition.pupilRadiusMm ?? Number(config.systemData?.entrancePupilDiameterMm) / 2;
   const radiusMm = condition.referenceSphereRadiusMm ?? Number(config.systemData?.optalixReferenceSphereRadiusMm);
   if (condition.pupilRadiusMm !== undefined && (!Number.isFinite(pupilRadiusMm) || pupilRadiusMm <= 0)) throw new Error('pupilRadiusMm must be positive.');
-  const referenceMode = condition.referenceMode ?? (Number.isFinite(radiusMm) && radiusMm > 0 ? 'optalix-direct' : 'exit-pupil');
-  if (!['exit-pupil','image-sphere','optalix-direct'].includes(referenceMode)) throw new Error('Unsupported reference mode.');
+  const referenceMode = condition.referenceMode ?? (config.systemData?.imageSpace === 'afocal' ? 'afocal-image-space'
+    : Number.isFinite(radiusMm) && radiusMm > 0 ? 'optalix-direct' : 'exit-pupil');
+  const afocal = referenceMode === 'afocal-image-space';
+  if (!afocal && (condition.afocalReferencePlane != null || condition.exitPupilPositionFromLastSurfaceMm != null)) {
+    throw new Error('Afocal plane settings require afocal-image-space mode.');
+  }
+  const afocalReferencePlane = afocal ? condition.afocalReferencePlane ?? config.systemData?.afocalReferencePlane ?? 'exit-pupil' : undefined;
+  if (condition.exitPupilPositionFromLastSurfaceMm != null && afocalReferencePlane !== 'exit-pupil') {
+    throw new Error('An explicit exit pupil position requires the exit-pupil reference plane.');
+  }
+  if (!['exit-pupil','image-sphere','optalix-direct','afocal-image-space'].includes(referenceMode)) throw new Error('Unsupported reference mode.');
   if (referenceMode !== 'optalix-direct' && condition.referenceSphereRadiusMm !== undefined) {
     throw new Error('referenceSphereRadiusMm requires optalix-direct mode.');
   }
@@ -71,15 +83,17 @@ export async function analyzeSavedDesignWavefront(document: any, condition: Wave
     objectIndex: field - 1, wavelengthUm, opdReferenceWavelengthUm: wavelengthUm, surfaceIndex,
     pupilRadiusMm: Number.isFinite(pupilRadiusMm) && pupilRadiusMm > 0 ? pupilRadiusMm : undefined,
     pupilSamplingMode, pupilNormalizationMode: 'fixed-entrance-pupil' as const,
-    referenceMode, opdDisplayMode: 'raw' as const,
+    referenceMode, afocalReferencePlane, exitPupilPositionFromLastSurfaceMm:condition.exitPupilPositionFromLastSurfaceMm,
+    opdDisplayMode: 'raw' as const,
     referenceSphereOptions: { referenceSphereWavelengthMode: 'per-wavelength' as const } };
-  const initial = await runNativeOpdMap({ ...request, gridSize: 17 });
+  const afocalResult = afocal ? await runNativeOpdRmsWaves({...request, gridSize}) : undefined;
+  const initial = afocalResult ?? await runNativeOpdMap({ ...request, gridSize: 17 });
   const center = initial.chiefImagePoint;
   const incident = initial.chiefSurfaceTrace?.find(entry => entry.surfaceIndex === initial.targetSurface)?.direction;
-  if (!center || !incident) throw new Error('The chief ray did not reach the saved image surface.');
-  const direction = { x: -incident.x, y: -incident.y, z: -incident.z };
+  if (!center || (!afocal && !incident)) throw new Error('The chief ray did not reach the saved image surface.');
+  const direction = incident && { x: -incident.x, y: -incident.y, z: -incident.z };
   const geometry = { center, direction, radiusMm };
-  const result = await runNativeOpdRmsWaves({ ...request, gridSize, referenceSphereGeometry: explicitSphere ? geometry : undefined });
+  const result = afocalResult ?? await runNativeOpdRmsWaves({ ...request, gridSize, referenceSphereGeometry: explicitSphere ? geometry : undefined });
   if (!Number.isFinite(result.rmsWaves) || result.sampleCount <= 0 || result.hitCount <= 0) throw new Error('The calculation returned no valid wavefront samples.');
   if (result.usedObjectIndex !== field - 1 || result.targetSurface !== surfaceIndex ||
       Math.abs(result.wavelengthUm - wavelengthUm) > 1e-12) {
@@ -97,7 +111,8 @@ export async function analyzeSavedDesignWavefront(document: any, condition: Wave
       gridSize, pupilRadiusMm: initial.effectivePupilRadiusMm ?? request.pupilRadiusMm ?? null, pupilSampling: pupilSamplingMode, pupilNormalization: 'fixed-entrance-pupil', pupilGrid: 'circular, uniform Cartesian grid',
       imageSurface: result.targetSurface, imageSurfaceId: opticalSystemRows[result.targetSurface]?.id,
       imagePlane: 'saved image surface, no refocus', chiefImagePoint: center,
-      referenceSphere: explicitSphere
+      ...(afocal ? {referenceMode, afocalPlane:result.afocalPlane, imageSpaceIndex:result.imageSpaceIndex} : {}),
+      referenceSphere: afocal ? null : explicitSphere
         ? { mode: referenceMode, wavelengthMode: 'per-wavelength', ...geometry, radiusSource: condition.referenceSphereRadiusMm === undefined ? 'saved configuration' : 'explicit request' }
         : { mode: referenceMode, wavelengthMode: 'per-wavelength', radiusMm: result.currentReferenceSphereRadiusMm ?? initial.currentReferenceSphereRadiusMm ?? null, selectedImagePoint: result.selectedImagePoint ?? initial.selectedImagePoint ?? null, radiusSource: 'co-opt automatic reference' },
       removedTerms: explicitSphere ? ['piston (mean of valid OPD samples)'] : [], retainedTerms: ['tilt','defocus','astigmatism','higher orders'],

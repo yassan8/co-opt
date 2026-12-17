@@ -62,7 +62,17 @@ function resolveFieldAxisLabel(objects) {
  * @param {Object} distortionData - 歪曲収差データ
  * @param {Object} options - 表示オプション
  */
-export function plotIntegratedAberrationDiagram(longitudinalData, astigmatismData, distortionData, lcaData, options = {}) {
+export function plotIntegratedAberrationDiagram(longitudinalData, astigmatismData, distortionData, lcaData, options: {
+    containerElement?: HTMLElement;
+    infoElement?: HTMLElement;
+    transverse?: unknown;
+    missingDistortionScale?: boolean;
+    width?: number;
+    height?: number;
+    mainTitle?: string;
+    configName?: string;
+    objectRows?: unknown[];
+} = {}) {
     console.log('📊 統合収差図作成開始');
 
     const containerElement = options?.containerElement || null;
@@ -284,7 +294,12 @@ function createIntegratedPlot(target, longitudinalData, astigmatismData, distort
     // ===========================================
     if (astigmatismData && astigmatismData.data && astigmatismData.data.length > 0) {
         // 波長ごとにデータをグループ化
-        const wavelengthGroups = {};
+        const wavelengthGroups: Record<string, Array<{
+            meridionalDeviation?: number;
+            sagittalDeviation?: number;
+            fieldValue?: number;
+            fieldAngle?: number;
+        }>> = {};
         astigmatismData.data.forEach(point => {
             const wl = point.wavelength;
             if (!wavelengthGroups[wl]) {

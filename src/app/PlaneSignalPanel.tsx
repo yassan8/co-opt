@@ -1,3 +1,5 @@
+import {mapPixel,mapGradient,mapRamp} from '../shared/map-palette';
+import {useMapPalette} from '../shared/use-map-palette';
 import {desktopKernels} from '../desktop/ipc/kernel-runtime';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { computationFailed, currentExecution, resetExecution } from '../shared/execution';
@@ -27,6 +29,7 @@ function sourceData(config: Configuration) {
 
 function SignalImage({ result }: { result: PlaneSignalResult }) {
   const [cross, setCross] = useState(false);
+  const ramp=mapRamp(useMapPalette(),cross?'signed':'intensity');
   const [point, setPoint] = useState({ x: Math.floor(result.width/2), y: Math.floor(result.height/2) });
   const canvas = useRef<HTMLCanvasElement>(null);
   const { width, height, minimum, maximum, mean, dc, image } = result;
@@ -40,16 +43,10 @@ function SignalImage({ result }: { result: PlaneSignalResult }) {
     const rgba = ctx.createImageData(width, height);
     for (let i = 0; i < image.length; i++) {
       const value = limit ? (image[i] - (cross ? dc : 0)) / limit : 0;
-      const j = 4*i;
-      if (cross) {
-        rgba.data[j] = 255 * (1 + Math.min(0, value));
-        rgba.data[j+1] = 255 * (1 - Math.abs(value));
-        rgba.data[j+2] = 255 * (1 - Math.max(0, value));
-      } else rgba.data[j] = rgba.data[j+1] = rgba.data[j+2] = 255 * value;
-      rgba.data[j+3] = 255;
+      mapPixel(ramp.bytes,rgba.data,4*i,cross?(1+value)/2:value);
     }
     ctx.putImageData(rgba, 0, 0);
-  }, [result, cross, limit]);
+  }, [result, cross, limit, ramp]);
   const offset = cross ? dc : 0;
   return <section className="plane-image">
     <div className="scan-bar">
@@ -69,11 +66,11 @@ function SignalImage({ result }: { result: PlaneSignalResult }) {
           y: Math.max(0,Math.min(height-1, Math.floor((event.clientY-r.top)*height/r.height))) });
       }} />
     <div className="plane-scale"><span>{cross ? format(-limit) : '0'}</span>
-      <i className={cross ? 'signed' : ''} /><span>{format(limit)}</span></div>
+      <i style={{background:mapGradient(ramp)}} /><span>{format(limit)}</span></div>
   </section>;
 }
 
-export function PlaneSignalPanel({ config, active }: { config: Configuration; active: boolean }) {
+export function PlaneSignalPanel({ config }: { config: Configuration }) {
   const { lines, density } = sourceData(config);
   const [source, setSource] = useState(density.length ? 'spectrum' : lines.length ? 'table' : 'mono');
   const [mono,setMono] = useState('550');
@@ -85,8 +82,7 @@ export function PlaneSignalPanel({ config, active }: { config: Configuration; ac
   const [result,setResult] = useState<PlaneSignalResult | null>(null);
   const stop = useRef<(() => void) | null>(null);
   const signature = JSON.stringify([lines, density]);
-  useEffect(() => { setResult(null); setError(''); return () => stop.current?.(); }, [signature]);
-  useEffect(() => { if (!active) stop.current?.(); }, [active]);
+  useEffect(() => { resetExecution(); setResult(null); setError(''); return () => stop.current?.(); }, [signature]);
   const reset = () => { resetExecution(); setResult(null); setError(''); };
   const run = async () => {
     if (busy) return;
@@ -135,7 +131,7 @@ export function PlaneSignalPanel({ config, active }: { config: Configuration; ac
   const update = (i: number, patch: Partial<ReturnType<typeof path>>) => setBeams(beams.map((b,j)=>i===j?{...b,...patch}:b));
   const samples = source === 'spectrum' ? density : lines;
   const bounds = samples.map(s=>s.wavelengthNm);
-  return <section className="plane-signal" hidden={!active}>
+  return <section className="plane-signal">
     <fieldset disabled={busy} onChange={reset}>
       <div className="scan-bar">
         <label>{t('Source')} <select value={source} onChange={e=>setSource(e.target.value)}>
@@ -149,7 +145,7 @@ export function PlaneSignalPanel({ config, active }: { config: Configuration; ac
           {['128x1','256x1','512x1','128x128','256x256','512x256','512x512','1024x1024'].map(s=><option key={s} value={s}>{s.replace('x',' × ')}</option>)}
         </select></label>
         <label>{t('Pixel pitch')} <input type="number" min="0" step="any" value={pitch} onChange={e=>setPitch(e.target.value)} /> µm</label>
-        <AnalysisRunButton active={active} busy={busy} run={run} />
+        <AnalysisRunButton active busy={busy} run={run} />
       </div>
       <div className="plane-paths"><table><thead><tr><th>{t('On')}</th><th>{t('Optical paths')}</th>
         {columns.map(([key,title])=><th key={key}>{t(title)}</th>)}<th /></tr></thead>

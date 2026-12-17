@@ -109,5 +109,5 @@ export async function runSavedSurface(model,conditions,identity={},signal,execut
   return {apiVersion:ANALYSIS_API_VERSION,model:{...identity,documentSha256,...source,
       id:'sha256:'+source.prescriptionSha256+'/configuration:'+source.configurationId},
     conditions:{version:1,op:requested.op,requested,resolved,requestSha256,backend,precision:'FP64',
-      units:{length:'mm',angle:'rad',wavelength:'nm',spot:'µm',opd:'waves'}},result};
+      units:{length:'mm',angle:'rad',wavelength:'nm',spot:'µm',opd:'waves',...(requested.op==='zonePower'?{power:'D'}:{})}},result};
 }

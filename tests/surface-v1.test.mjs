@@ -9,6 +9,7 @@ import {invokeSurface} from '../src/analysis/surface-v1.mjs';
 import {surfaceOperations,openSurfaceProject,saveSurfaceProject,requireLegacy} from '../src/analysis/surface-contract.mjs';
 import {setShape,restoreShape,localGradient,editorSettings,defaultEditorState} from '../src/analysis/surface-edit.mjs';
 import {projectSurfaceShape,surfaceSource} from '../src/analysis/surface-model.mjs';
+import {zoneLens,nd} from './fixtures/zone-lens.mjs';
 import {commonXY,cookeXY} from './fixtures/cooke-xy.mjs';
 import {serializePrescriptionProject,isCurrentProject} from '../data/project-format.ts';
 
@@ -1085,6 +1086,60 @@ test('SAG of the Cooke NURBS height correction includes its base, aperture and c
   close(r.sagMm[32*65+64],0.025+23-Math.sqrt(529-81));
   close(r.sagMm[32],r.sagMm[32*65+64]);
   assert.ok(r.sagMm[32*65+16]>r.sagMm[32*65+48]);
+  const request={op:'sagMap',surfaceId:r.surfaceId,sectionYMm:[-9,0,9]};
+  const section=await run(model,request);
+  const {surfaceRows}=await import('../src/analysis/surface-csv.mjs');
+  const csv=[...surfaceRows({...section,conditions:{},model:{}})];
+  assert.deepEqual(csv.map(k=>k.xMm),[0,0,0]);
+  assert.deepEqual(csv.map(k=>k.yMm),request.sectionYMm);
+  [32,32*65+32,64*65+32].forEach((j,i)=>close(csv[i].sagMm,r.sagMm[j]));
   const same=await run(model,{op:'sagMap',surfaceId:r.surfaceId});
   assert.deepEqual(r,same.result);
+});
+
+test('zonePower uses the selected surface and wavelength, splits area at joins and exports valid samples',async()=>{
+  const model=zoneLens();
+  const q={op:'zonePower',powerMode:'surface',surfaceIndex:1,wavelengthNm:587.5618};
+  const data=await run(model,{...q,gradient:{mode:'adRequired',
+    variables:['demo-s1.base.zone.z1.c','demo-s1.base.zone.z2.c']}});
+  const mean=row(data.result,'meanDptr');
+  assert.equal(data.conditions.units.power,'D');
+  assert.deepEqual(data.result.joinsMm,[1.5]);
+  close(mean.value,21.5);
+  close(mean.derivatives[0],250*(nd-1));
+  close(mean.derivatives[1],750*(nd-1));
+  close(row(data.result,'spreadDptr').value,Math.sqrt(.75));
+  const height=await run(model,{...q,powerMode:'system',innerMm:1.5,rings:32});
+  // Independent Snell calculation in the meridional plane. Simpson quadrature
+  // in r² checks the mean without using the Rust ray or quadrature routines.
+  const inner=(nd-1)*1000/20,outer=(nd-1)*1000/22;
+  const sag=(R,r)=>R-Math.sqrt(R*R-r*r);
+  const offset=sag(inner,1.5)-sag(outer,1.5);
+  const snell=r=>{
+    const theta=Math.asin(r/(nd*outer))-Math.asin(r/outer);
+    const y=r+(2-offset-sag(outer,r))*Math.tan(theta);
+    return -1000*Math.tan(Math.asin(nd*Math.sin(theta)))/y;
+  };
+  let sum=0;
+  for(let i=0;i<=128;i++)sum+=(i===0||i===128?1:i%2===0?2:4)*snell(Math.sqrt(2.25+6.75*i/128));
+  close(sum/384,22.72833850476646,1e-10);
+  close(row(height.result,'meanDptr').value,sum/384,1e-8);
+  const shifted=await run(model,{...q,powerReference:'paraxial',innerMm:1.5});
+  close(row(shifted.result,'meanDptr').value,2);
+  const c=await run(model,{...q,innerMm:1.5,fit:{targetDptr:23}});
+  close(c.result.curvature,23/(1000*(nd-1)));
+  const profile=await run(model,{...q,profileSamples:5});
+  const lines=[...surfaceRows(profile)];
+  assert.equal(lines.length,6);
+  close(lines[0].powerDptr,20);
+  close(lines[5].powerDptr,22);
+  assert.match(asCsv('surface',profile),/^surfaceId,powerMode,powerReference,wavelengthNm,radiusMm,powerDptr,status,/);
+  assert.equal(lines[5].status,'ok');
+  const blue=await run(model,{...q,wavelengthNm:486.1327});
+  assert.ok(row(blue.result,'meanDptr').value>mean.value);
+  await assert.rejects(run(model,{...q,powerMode:undefined}),/powerMode/);
+  await assert.rejects(run(model,{...q,fieldNumber:1}),/monochromatic/);
+  await assert.rejects(run(model,{...q,outerMm:3.1}),/clear radius/);
+  await assert.rejects(run(model,{...q,fit:{targetDptr:22}}),/one zone/);
+  await assert.rejects(run(model,{...q,profileSamples:30,fit:{targetDptr:22}}),/separately/);
 });

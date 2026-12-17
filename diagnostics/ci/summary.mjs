@@ -12,9 +12,9 @@ export function typeReport(total, added, fixed) {
     '',
     '| 診断の合計 | 新規 | 解消 | 判定 |',
     '| ---: | ---: | ---: | --- |',
-    '| ' + [total, added, fixed, added ? '不合格' : '新規なし'].join(' | ') + ' |',
+    '| ' + [total, added, fixed, total ? '不合格' : '合格'].join(' | ') + ' |',
     '',
-    '既存の診断は基準に記録済み。新しい診断が1件でもあれば停止します。',
+    'TypeScriptのエラーが1件でもあれば停止します。',
   ].join('\n');
 }
 

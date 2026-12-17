@@ -63,6 +63,7 @@ export function restrictOpticalGroupToSection(group: THREE.Group, axis: SectionA
   const cuts: Array<{parent:THREE.Object3D;line:THREE.LineSegments}>=[];
   group.traverseVisible(object=>{
     if(object===group)return;
+    if (object.userData.annotation) return;
     const drawable=object as THREE.Mesh|THREE.Line;
     const position=drawable.geometry?.getAttribute('position');
     if(!position){

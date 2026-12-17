@@ -6,6 +6,7 @@ export const calculators = Object.freeze({
   'spot':'runNativeSpotRaytrace', 'spherical-aberration':'runNativeSphericalAberration',
   'chief-ray-angle':'runNativeChiefRayAngle', 'paraxial':'runNativeParaxialMetrics', 'seidel':'runNativeSeidel',
   'astigmatism':'runNativeAstigmatism', 'transverse':'runNativeTransverseAberration',
+  'angular-psf':'runAngularPsf', 'angular-mtf':'runAngularMtf',
   'opd-map':'runNativeOpdMap', 'opd-rms':'runNativeOpdRmsWaves', 'psf':'runNativePsfMap',
   'mtf':'runNativeMtfMap', 'field-mtf':'runNativeFieldMtfMap','through-focus-mtf':'runNativeThroughFocusMtfMap',
   'distortion':'runNativeDistortion', 'grid-distortion':'runNativeGridDistortion',
@@ -28,11 +29,19 @@ const field = {objectIndex:index};
 const chief = z.enum(['stop-center','entrance-pupil-center','transmitted-pupil-center']);
 const display = z.enum(['raw','pistonRemoved','pistonTiltRemoved','pistonDefocusRemoved','pistonTiltDefocusRemoved']);
 const sampling = z.enum(['entrance','stop']);
+const planes = {afocalReferencePlane:z.enum(['exit-pupil','image-plane']), exitPupilPositionFromLastSurfaceMm:num};
+const angular = {
+  ...optional({...planes, ...surface,...field, defocusDiopters:num, pupilRadiusMm:positive, chiefRayMode:chief,
+    pupilSamplingMode:sampling, gridSize:z.int().min(17).max(512), fftSize:z.int().min(64).max(1024),
+    weights:arr(num.nonnegative()).max(64)}),
+  wavelengths:arr(um).max(64),
+};
 const wave = z.strictObject({
+  ...optional(planes),
   ...optional({...surface,...field,pupilRadiusMm:positive,chiefRayMode:chief,pupilSamplingMode:sampling,
     pupilNormalizationMode:z.enum(['fixed-entrance-pupil','effective-transmitted-pupil']),
     aimPupilSamplesToStop:z.boolean()}),
-  referenceMode:z.enum(['exit-pupil','image-sphere','image-plane','absolute','absolute2','afocal-image-space']).default('exit-pupil'),
+  referenceMode:z.enum(['exit-pupil','image-sphere','image-plane','absolute','absolute2','afocal-image-space']).optional(),
   opdDisplayMode:display.default('raw'), gridSize:z.int().min(17).max(2049).default(33), wavelengthUm:um,
 });
 const method=z.enum(['legacy-otf-axis','hopkins-tcc','malacara-wasm-required']);
@@ -48,6 +57,9 @@ const parameters={
   'chief-ray-angle':opt({}), paraxial:opt({}), seidel:opt({afocal:z.boolean(),referenceWavelengthUm:um}),
   astigmatism:opt({...aberrations,pointCount:length,chiefRayMode:chief}),
   transverse:opt(trans),'transverse-rms':opt({...trans,component:z.enum(['total','meridional','sagittal'])}),
+  'angular-psf':z.strictObject(angular),
+  'angular-mtf':z.strictObject({...angular, frequenciesCyclesPerMrad:arr(num.nonnegative()).max(2049),
+    method:z.enum(['diffraction','geometric']).optional()}),
   'opd-map':wave,'opd-rms':wave,
   'psf':z.strictObject({gridOpd:values.describe('Square OPD array in micrometres'),pupilMask:arr(arr(z.boolean())),wavelengthUm:um,
     ...optional({pixelSizeUm:positive,zeroPadTo:length,removeTilt:z.boolean(),gridAmplitude:values,recenterIfWrapped:z.boolean(),

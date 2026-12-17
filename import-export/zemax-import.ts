@@ -933,12 +933,12 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
         xHeightAngle: x,
         yHeightAngle: y,
         position: fieldPosition,
-        angle: 0
+        angle: 0,
+        ...(fieldPosition === 'ImageHeight' ? {
+          __cooptOriginalPosition: 'ImageHeight',
+          __cooptImageHeightTarget: { x, y },
+        } : {}),
       };
-      if (fieldPosition === 'ImageHeight') {
-        objectRow.__cooptOriginalPosition = 'ImageHeight';
-        objectRow.__cooptImageHeightTarget = { x, y };
-      }
       objectRows.push(objectRow);
     }
   }

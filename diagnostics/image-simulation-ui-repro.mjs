@@ -53,6 +53,9 @@ assert.match(files.page, /Difference/);
 assert.match(files.page, /<option value="optical-showcase">\{uiText\("USAF 1951 Radial Grid"\)\}<\/option>/);
 assert.match(files.page, /useState<ImageSimulationTargetKind \| 'upload'>\('optical-showcase'\)/);
 assert.match(files.page, /Calibrated Camera Resolution Chart/);
+assert.match(files.page, /value="iso-12233"/);
+assert.match(files.model, /return iso12233TargetSvg\(\)/);
+assert.match(files.page, /const reference = vector\s*\? <img src=\{vector\}[\s\S]*?: <CanvasImage image=\{original\}/);
 assert.match(files.page, /USAF 1951 Field Array/);
 assert.match(files.page, /central Group −2\/−1 pair is surrounded by eight radial and sixteen orthogonal Group 0\/1 pairs/);
 assert.match(files.page, /Grid & Point Sources/);
@@ -130,7 +133,7 @@ const wipeMarkup = files.page.match(/<div className="image-simulation-wipe"[\s\S
 assert.ok(wipeMarkup, 'wipe comparison markup must exist');
 assert.match(
   wipeMarkup,
-  /<CanvasImage image=\{simulated \|\| original\}[\s\S]*?image-simulation-wipe__result[\s\S]*?<CanvasImage image=\{original\}/,
+  /<CanvasImage image=\{simulated \|\| original\}[\s\S]*?image-simulation-wipe__result[\s\S]*?\{reference\}/,
   'wipe must show simulated underneath and reveal original from the left',
 );
 assert.doesNotMatch(wipeMarkup, /image-simulation-wipe__label/, 'wipe image labels must be removed');
@@ -184,7 +187,7 @@ console.log(JSON.stringify({
   ok: true,
   modes: ['full', 'distortion-only', 'psf-only'],
   comparisons: ['wipe', 'side-by-side', 'difference'],
-  sources: ['optical-showcase', 'calibrated-camera-chart', 'usaf-array', 'grid-points', 'upload'],
+  sources: ['optical-showcase', 'calibrated-camera-chart', 'iso-12233', 'usaf-array', 'grid-points', 'upload'],
   realGridDistortion: true,
   realMultiFieldPsf: true,
   wavelengthSpecificDistortion: true,

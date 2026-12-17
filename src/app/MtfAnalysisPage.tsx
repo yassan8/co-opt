@@ -30,7 +30,7 @@ const formatAnalysisProgress = (label: 'Through-Focus MTF' | 'Field MTF', messag
 
 interface WlOption { value: string; label: string; }
 interface ObjOption { value: string; label: string; }
-type MtfMethodOption = 'hopkins-tcc' | 'legacy-otf-axis';
+type MtfMethodOption = 'hopkins-tcc' | 'legacy-otf-axis' | 'geometric';
 
 function sanitizeForceInfinitePupilMode(value: unknown): 'stop' | 'entrance' | '' {
   const mode = typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -402,7 +402,8 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
   // ── MTF-specific ──
     const [maxFreq, setMaxFreq] = useState('100');
     const [showDiffLimit, setShowDiffLimit] = useState(true);
-    const [mtfMethod, setMtfMethod] = useState<MtfMethodOption>('hopkins-tcc');
+  const [mtfMethod, setMtfMethod] = useState<MtfMethodOption>('hopkins-tcc');
+  const geometric = mtfMethod === 'geometric';
 
   // ── Through-Focus specific ──
   const [targetFreq, setTargetFreq] = useState('10');
@@ -412,8 +413,8 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
 
   // ── Field MTF specific ──
   const [freq1, setFreq1] = useState('10');
-  const [freq2, setFreq2] = useState('20');
-  const [freq3, setFreq3] = useState('40');
+  const [freq2, setFreq2] = useState('30');
+  const [freq3, setFreq3] = useState('60');
   const [fieldMin, setFieldMin] = useState('0');
   const [fieldMax, setFieldMax] = useState('10');
   const [fieldSteps, setFieldSteps] = useState('21');
@@ -431,7 +432,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     const titleMap: Record<string, string> = {
       'mtf': 'Modulation Transfer Function',
       'through-focus-mtf': 'Through-Focus MTF',
-      'field-mtf': 'Field MTF (Test)',
+      'field-mtf': 'Field MTF',
     };
     document.title = titleMap[type] ?? 'Analysis';
   }, [type]);
@@ -1329,8 +1330,8 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     const fieldMaxN = Number(fieldMax) || 10;
     const stepsN = Number(fieldSteps) || 21;
     const freq1N = Number(freq1) || 10;
-    const freq2N = Number(freq2) || 20;
-    const freq3N = Number(freq3) || 40;
+    const freq2N = Number(freq2) || 30;
+    const freq3N = Number(freq3) || 60;
     try {
       setProgress(0, formatAnalysisProgress('Field MTF', 'Starting...'));
       await new Promise(r => setTimeout(r, 0));
@@ -1378,8 +1379,8 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       const series: any[] = Array.isArray((nativeResp as any)?.series) ? (nativeResp as any).series : [];
       if (!xAxis.length || !series.length) throw new Error('Field MTF did not produce valid data');
       const firstFreqText = String(Number.isFinite(freq1N) ? freq1N.toFixed(1) : '10.0');
-      const secondFreqText = String(Number.isFinite(freq2N) ? freq2N.toFixed(1) : '20.0');
-      const thirdFreqText = String(Number.isFinite(freq3N) ? freq3N.toFixed(1) : '40.0');
+      const secondFreqText = String(Number.isFinite(freq2N) ? freq2N.toFixed(1) : '30.0');
+      const thirdFreqText = String(Number.isFinite(freq3N) ? freq3N.toFixed(1) : '60.0');
       const freq1Color = '#1d4ed8';
       const freq2Color = '#d97706';
       const freq3Color = '#059669';
@@ -1549,7 +1550,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
   const handleCompute = async () => {
     if (type === 'through-focus-mtf') return handleComputeThroughFocusMtf();
     const { opticalSystemRows, sourceRows, objectRows } = getRowsFromWindow(getBestAnalysisWindow());
-    if (mtfMethod !== 'hopkins-tcc' || isIdealParaxialOnlySystem(opticalSystemRows)) {
+    if (!geometric && (mtfMethod !== 'hopkins-tcc' || isIdealParaxialOnlySystem(opticalSystemRows))) {
       return type === 'mtf' ? handleComputeMtf() : handleComputeFieldMtf();
     }
     const container = chartRef.current;
@@ -1559,6 +1560,8 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     setProgress(5, 'Computing via Rust...');
     try {
       const spectrum = buildWeightedWavelengthEntries(wavelength, sourceRows, getPrimaryWavelength());
+      const transfer = geometric ? 'geometric' : 'diffraction';
+      const removeDefocus = !geometric && removePtd;
       const label = spectrum.length > 1 ? 'Weighted Composite' : spectrum[0].label;
       const grid = Number(sampling);
       const fieldSweep = type === 'field-mtf';
@@ -1579,7 +1582,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
           wavelengths: spectrum.map(s => s.wavelength), weights: spectrum.map(s => s.weight),
           firstFrequencyLpmm: frequencies[0], secondFrequencyLpmm: frequencies[1],
           thirdFrequencyLpmm: frequencies[2],
-          opdDisplayMode: removePtd ? 'pistonTiltDefocusRemoved' : 'pistonTiltRemoved',
+          opdDisplayMode: removeDefocus ? 'pistonTiltDefocusRemoved' : 'pistonTiltRemoved',
         });
         const { xAxis, points } = result;
         if (!points?.length) throw new Error('Field MTF did not produce valid data');
@@ -1592,10 +1595,10 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
         output = result;
       } else {
         const [p] = await runPhysicalMtf(opticalSystemRows, sourceRows,
-          [objectRows[Number(objectIdx)]], spectrum, frequencies, grid, removePtd);
+          [objectRows[Number(objectIdx)]], spectrum, frequencies, grid, removeDefocus, transfer);
         line(frequencies, p.tangential, `Meridional (${label})`, '#1d4ed8', true, 0);
         line(frequencies, p.sagittal, `Sagittal (${label})`, '#dc2626', false, 1);
-        if (showDiffLimit) {
+        if (!geometric && showDiffLimit) {
           line(frequencies, p.idealTangential, 'Meridional (Diffraction Limit)', '#64748b', true);
           line(frequencies, p.idealSagittal, 'Sagittal (Diffraction Limit)', '#64748b');
         }
@@ -1603,12 +1606,12 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       }
       setProgress(90, 'Rendering...');
       await (window as any).OpticsChart.render(container, traces, {
-        title: fieldSweep ? frequencies.join(' / ') + ' lp/mm' : '',
+        title: uiText(geometric ? 'Geometric MTF' : 'Diffraction MTF') + (fieldSweep ? ' · ' + frequencies.join(' / ') + ' lp/mm' : ''),
         xaxis: { title: fieldSweep ? axis.label : 'Spatial frequency (lp/mm)' },
         yaxis: { title: 'MTF', range: [0, 1.05] },
         margin: { l: 60, r: 20, t: 40, b: 50 }, showlegend: true,
       }, { responsive: true, displayModeBar: 'hover' });
-      recordAnalysisResult(type, { ...output, frequencies, spectrum, grid, removeDefocus: removePtd });
+      recordAnalysisResult(type, { ...output, frequencies, spectrum, grid, removeDefocus, method:transfer });
     } catch (err: any) {
       computationFailed(err);
       const reason = String(err?.message ?? err);
@@ -1628,6 +1631,14 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
         {wlOptions.map(o => <option key={o.value} value={o.value}>{analysisChoice(o.label)}</option>)}
       </select></label>
   );
+  const methodSelect = (<label className="analysis-window-field"><span>{uiText("Method")}</span>
+      <select id="analysis-mtf-method" value={mtfMethod} disabled={progressVisible}
+        onChange={e=>{setMtfMethod(e.target.value as MtfMethodOption);setErrorMsg('');chartRef.current?.replaceChildren();}}>
+        <option value="hopkins-tcc">{uiText("Diffraction MTF")}</option>
+        {type !== 'through-focus-mtf' && <option value="geometric">{uiText("Geometric MTF")}</option>}
+        <option value="legacy-otf-axis">{uiText("Legacy OTF Axis")}</option>
+      </select>
+    </label>);
   const samplingSelect = (
     <AnalysisGridSamplingField
       value={sampling}
@@ -1669,6 +1680,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
           <input type="number" min="0" step="1" value={freq3} onChange={e => setFreq3(e.target.value)} />
           </label>
         </>)}
+        {type !== 'through-focus-mtf' && methodSelect}
         <AnalysisOptions>
             {samplingSelect}
             {type === 'through-focus-mtf' && (<>
@@ -1681,14 +1693,9 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
               <label className="analysis-window-field"><span>{uiText("Object max")}</span><input type="number" step="0.001" value={fieldMax} onChange={e => setFieldMax(e.target.value)} /></label>
               <label className="analysis-window-field"><span>{uiText("Steps")}</span><input type="number" min="3" max="201" step="1" value={fieldSteps} onChange={e => setFieldSteps(e.target.value)} /></label>
             </>)}
-            <label className="analysis-window-field"><span>{uiText("Method")}</span>
-              <select value={mtfMethod} onChange={e => setMtfMethod(e.target.value as MtfMethodOption)}>
-                <option value="hopkins-tcc">Hopkins-TCC</option>
-                <option value="legacy-otf-axis">{uiText("Legacy OTF Axis")}</option>
-              </select>
-            </label>
-            {removePtdChk}
-            {type === 'mtf' && (
+            {type === 'through-focus-mtf' && methodSelect}
+            {!geometric && removePtdChk}
+            {type === 'mtf' && !geometric && (
               <label className="analysis-window-toggle"><input type="checkbox" checked={showDiffLimit} onChange={e => setShowDiffLimit(e.target.checked)} />{uiText("Diffraction limit")}</label>
             )}
           </AnalysisOptions>

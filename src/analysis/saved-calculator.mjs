@@ -1,3 +1,4 @@
+import { imageSpaceInput } from './image-space.mjs';
 import { primaryTraceRows } from '../../data/optical-subsystems.ts';
 import { preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { captureValue } from '../commands/workflow-capture.mjs';
@@ -18,7 +19,8 @@ export async function runSavedCalculator(model, conditions, identity, signal) {
   const client=await import('../desktop/ipc/client.ts');
   await preloadRustRayTracingWasm();
   signal?.throwIfAborted();
-  const request={...input.parameters,opticalSystemRows,objectRows:config.object,sourceRows:config.source};
+  const parameters=imageSpaceInput(config.systemData,input.name,input.parameters);
+  const request={...parameters,opticalSystemRows,objectRows:config.object,sourceRows:config.source};
   if (input.name==='spot') {
     const { prepareSpotSeries }=await import('../../evaluation/spot-input.ts');
     request.raySeries=await prepareSpotSeries(request);
@@ -29,6 +31,6 @@ export async function runSavedCalculator(model, conditions, identity, signal) {
   if (output==null) throw new Error('Calculator returned no data.');
   return {
     apiVersion:ANALYSIS_API_VERSION,model:{...identity,...selected},
-    conditions:{...input,configurationId:config.id},result:captureValue(output),
+    conditions:{...input,parameters,configurationId:config.id},result:captureValue(output),
   };
 }

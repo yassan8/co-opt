@@ -32,7 +32,7 @@ test('layout and analysis palettes recolour existing plots independently and per
   await page.waitForFunction(()=> (window as any).getActiveConfiguration?.()?.name?.startsWith('Wide'));
   const bar=page.getByRole('menubar'),menu=page.getByRole('menu');
   await bar.getByRole('button',{name:'表示',exact:true}).click();
-  await menu.getByRole('button',{name:'光路図',exact:true}).click();
+  await menu.getByRole('button',{name:'光学配置',exact:true}).click();
   const frame=(await (await page.locator('iframe[data-coopt-window="render"]').elementHandle())!.contentFrame())!;
   const colours=()=>frame.evaluate(()=>{
     const w=window as any, ids=new Set<number>();

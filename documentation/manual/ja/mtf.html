@@ -1,4 +1,5 @@
 <h1>変調伝達関数（MTF）</h1>
+<p>像側アフォーカルでは横軸を cycles/mrad で指定します。回折MTFは射出瞳の振幅と位相、幾何MTFは出射光線の角度分布を使います。Tは視野方向、Sはその直交方向です。 <a href="wavefront.html#afocal">基準平面の選び方</a></p>
 <!-- evaluation/mtf-plot.ts, src/app/MtfAnalysisPage.tsx -->
 <h2 id="command-example">コマンドで試す</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
@@ -8,10 +9,11 @@ EVAL MTFS param1=1 param2=2 param4=20 param5=32
 MTF</code></pre>
 <p>最初の2行で、5°の視野、20 lp/mmにおけるタンジェンシャル・サジタル方向のMTFを求めます。図で照合するときは、波長、視野、瞳サンプリング32を合わせ、周波数軸の20 lp/mmで両曲線を読みます。</p>
 <h2 id="methods">計算法を選んで比較する</h2>
-<p>［オプション］の［Method］で Hopkins-TCC または Legacy OTF Axis を選び、同じ波長・視野・瞳サンプリングで再計算します。横軸は空間周波数（lp/mm）、縦軸は正規化した変調度です。視野による変化は<a href="field-mtf.html">視野別MTF</a>、デフォーカスに対する変化は<a href="focus-mtf.html">スルーフォーカスMTF</a>で調べます。</p>
+<p>［計算法］で「回折MTF」または「幾何MTF」を選択します。回折MTFは複素瞳を用い、幾何MTFは幾何光線の像面到達位置から計算します。旧方式のOTF軸も選択できます。<a href="field-mtf.html">視野別MTF</a>と比較する場合は波長、視野、光線のサンプリングと周波数をそろえます。</p>
+<p>幾何MTFでは、各光線の像面位置を方向別に射影した x（mm）を使い、周波数 f（lp/mm）に対する exp(−2πifx) を瞳面積と波長の重みで合成し、絶対値を取ります。回折限界の補正は掛けません。幾何収差のない点像では周波数によらず1です。</p>
 <h2 id="s2-23">空間周波数伝達の設定と操作</h2>
 <figure>
-<img src="../images/311878c59206.png" alt="図39 空間周波数伝達の設定画面" loading="lazy">
+<img src="../images/ja-mtf-setup-74aeea210d23.png" alt="図39 空間周波数伝達の設定画面" loading="lazy">
 <figcaption>
 <p>図39　空間周波数伝達の設定画面</p>
 </figcaption>
@@ -23,7 +25,7 @@ MTF</code></pre>
 </ol>
 <h2 id="s2-24">空間周波数伝達の結果の読み方</h2>
 <figure>
-<img src="../images/79c5564bff45.png" alt="図40 空間周波数伝達の解析結果" loading="lazy">
+<img src="../images/ja-mtf-1-13203cf4275f.png" alt="図40 空間周波数伝達の解析結果" loading="lazy">
 <figcaption>
 <p>図40　空間周波数伝達の解析結果</p>
 </figcaption>

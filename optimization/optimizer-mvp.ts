@@ -1,4 +1,5 @@
 // @ts-nocheck
+import {zoneKeys} from '../data/zone-operands';
 import { storageGetItem } from '../utils/local-storage-gateway.ts';
 import { diagramMetrics } from '../data/curve-operand-definitions';
 import { optimizerCompute, reportOptimizerCompute } from './compute-report.ts';
@@ -54,6 +55,7 @@ import {
 import { hasOpticalHost } from '../src/desktop/ipc/optical-invoke.ts';
 import { rustScore, primaryMetricKeys, dimensionOperations } from '../rust-wasm/ts/requirement-kernels.ts';
 import { OptimizerSpotPool, rejectedSpotTrial } from './optimizer-spot-pool.ts';
+import { prepareTrialLimits } from './trial-limits';
 import { spotJacobian } from './spot-jacobian.ts';
 import { curvatureStart } from './sqp-curvature-start.ts';
 import { runOptimizerSpotKernel } from '../src/desktop/ipc/client.ts';
@@ -636,7 +638,7 @@ function findUnsupportedNativeRequirementOperands(requirementRows = []) {
 
 function hasAsyncPreferredRequirementOperands(requirementRows = []) {
   const asyncPreferredOperands = new Set([
-    ...diagramMetrics, 'DIST',
+    ...diagramMetrics, ...zoneKeys, 'DIST',
     'TOT3_SPH',
     'TOT3_COMA',
     'TOT3_ASTI',
@@ -832,7 +834,7 @@ async function prefetchOptimizerSpotRequirementGroups(editor, items, operandValu
 async function prefetchOptimizerAsyncRequirementGroups(editor, items, operandValueCache, taPool: OptimizerSpotPool | undefined, checkpoint) {
   if (!editor || typeof editor.calculateOperandValueAsync !== 'function') return;
   const asyncPrefetchOperands = new Set([
-    ...diagramMetrics, 'DIST',
+    ...diagramMetrics, ...zoneKeys, 'DIST',
     'TA_RMS_UM',
     'OPD_RMS_WAVES',
     'OPD_RMS_UM',
@@ -5579,7 +5581,7 @@ export async function runOptimizationMVP(options = {}) {
   if (hasFreeform) {
     // The shared solver calls the full surface kernel for each candidate.
     // Never pass a versioned row to an optimizer that only knows a radius.
-    const supported = new Set<string>([...primaryMetricKeys, 'SPOT_SIZE_ANNULAR',
+    const supported = new Set<string>([...primaryMetricKeys, ...zoneKeys, 'HFOV', 'REQMATH', 'SPOT_SIZE_ANNULAR',
       'SPOT_SIZE_RECT', 'SPOT_SIZE_CURRENT', 'THIC', 'SDIST', 'CTCT']);
     const unsupported = activeRequirementRows.filter(r => r?.enabled !== false && Number(r?.weight ?? 1)>0 &&
       (r.configId == null || r.configId === '' || surfaceConfigs.some(c => String(c.id)===String(r.configId)) ||
@@ -9455,7 +9457,12 @@ export async function runOptimizationMVP(options = {}) {
         ? Math.max(64, Math.floor(Number(opts.kktEvalCacheMax)))
         : 512;
       const kktEvalCache = new Map<string, any>();
-      const kktApproxEvalCacheEnabled = !enforceRequiredLimits && opts?.kktApproxEvalCache !== false;
+      // Coarse buckets can merge adjacent line-search trials and even the
+      // finite-difference pair. An expression must see its own candidate.
+      const hasArithmetic = expandedRequirements.some(r => r.operand === 'REQMATH');
+      const usesFieldTable = expandedRequirements.some(r => r.operand === 'HFOV');
+      const kktApproxEvalCacheEnabled = !enforceRequiredLimits && !hasArithmetic && !usesFieldTable
+        && opts?.kktApproxEvalCache === true;
       const kktApproxEvalCacheMax = Number.isFinite(Number(opts?.kktApproxEvalCacheMax))
         ? Math.max(64, Math.floor(Number(opts.kktApproxEvalCacheMax)))
         : 1024;
@@ -9466,8 +9473,7 @@ export async function runOptimizationMVP(options = {}) {
       const kktPriorityOperandTopK = Number.isFinite(Number(opts?.kktPriorityOperandTopK))
         ? Math.max(1, Math.floor(Number(opts.kktPriorityOperandTopK)))
         : 12;
-      const hasArithmetic = expandedRequirements.some(r => r.operand === 'REQMATH');
-      const kktNeighborOperandCacheEnabled = !hasArithmetic && opts?.kktNeighborOperandCache !== false;
+      const kktNeighborOperandCacheEnabled = !hasArithmetic && !usesFieldTable && opts?.kktNeighborOperandCache !== false;
       const kktNeighborOperandCacheMax = Number.isFinite(Number(opts?.kktNeighborOperandCacheMax))
         ? Math.max(64, Math.floor(Number(opts.kktNeighborOperandCacheMax)))
         : 2048;
@@ -9515,7 +9521,7 @@ export async function runOptimizationMVP(options = {}) {
       };
       const kktCachePrecision = Number.isFinite(Number(opts?.kktEvalCachePrecision))
         ? Math.max(6, Math.min(16, Math.floor(Number(opts.kktEvalCachePrecision))))
-        : ((spotFastMode || kktUseMatrixFreeCore) ? 9 : 12);
+        : 16;
       const kktTaCachePrecision = Number.isFinite(Number(opts?.kktTaCachePrecision))
         ? Math.max(3, Math.min(12, Math.floor(Number(opts.kktTaCachePrecision))))
         : ((spotFastMode || kktUseMatrixFreeCore) ? 4 : 6);
@@ -10087,6 +10093,44 @@ export async function runOptimizationMVP(options = {}) {
         && residualItems.every(({req}) => isRequirementLimit(req)
           ? primaryMetricKeys.includes(req.operand)
           : ['SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT'].includes(req.operand));
+      // Use a private copy only for a single, directly mapped prescription.
+      // Check the first projected point against the complete evaluator before
+      // enabling this path. All line search and final scores remain independent.
+      let trialLimits: ReturnType<typeof prepareTrialLimits> = null;
+      let canPrepareLimits = singlePassSpots && enforceRequiredLimits && !hasArithmetic
+        && groupsByConfigId[String(targetConfigIds[0])]?.length === 1 && opts?.kktDirectLimits !== false;
+      const projectLimits = async (candidate: number[]): Promise<number[]> => {
+        const full = async () => (await evalSQPAtXUncached(candidate,null,{
+          constraintsOnly:true, forceFullOperandEval:true,
+        })).constraints;
+        const verify = canPrepareLimits;
+        if (canPrepareLimits) {
+          canPrepareLimits = false;
+          trialLimits = prepareTrialLimits(candidate,{
+            variables:vars, config:String(targetConfigIds[0]), project:buildNativeCandidateRows,
+            limits:residualItems.filter(it=>isRequirementLimit(it.req)),
+            measure:(req,rows)=>window.meritFunctionEditor.surfaceFirstOrder(req,rows),
+          });
+        }
+        if (!trialLimits) return full();
+        await checkpoint();
+        const direct = trialLimits(candidate);
+        if (!direct) {
+          // A singular trial (e.g. a vanishing pupil) need not invalidate
+          // a cell mapping already verified at a regular point.
+          if (verify) trialLimits = null;
+          bumpOptimizerProfileCount('kktLimitProjectionFallbacks');
+          return full();
+        }
+        if (verify) {
+          const values = await full();
+          if (values.length!==direct.length || !direct.every((v,i)=>v===values[i])) trialLimits=null;
+          return values;
+        }
+        bumpOptimizerProfileCount('kktDirectLimitTrials');
+        return direct;
+      };
+
       const evalSQPAtX = async (x: number[]) => {
         const key = buildKktXKey(x);
         if (kktEvalCache.has(key)) {
@@ -11321,8 +11365,7 @@ export async function runOptimizationMVP(options = {}) {
           let selected: number[] | null = null;
           for (const seed of seeds) {
             await checkpoint();
-            const point = await restoreSqpFeasibility(seed,null,trustScales,varBounds,async candidate =>
-              (await evalSQPAtXUncached(candidate,null,{constraintsOnly:true,forceFullOperandEval:true})).constraints,
+            const point = await restoreSqpFeasibility(seed,null,trustScales,varBounds,projectLimits,
               exactEqualityStarts,32);
             if (!point) continue;
             const trial = await tryOpticalStep(() => evalSQPAtX(point));
@@ -13557,8 +13600,7 @@ export async function runOptimizationMVP(options = {}) {
         const feasibleTrial = async (x: number[]) => {
           const bounded = clampToBounds(x);
           if (!enforceRequiredLimits || !currentConstraints.length) return bounded;
-          return restoreSqpFeasibility(bounded, hardConstraintRows, trustScales, varBounds, async candidate =>
-            (await evalSQPAtXUncached(candidate, null, { constraintsOnly: true, forceFullOperandEval: true })).constraints,
+          return restoreSqpFeasibility(bounded, hardConstraintRows, trustScales, varBounds, projectLimits,
             exactEqualityStarts);
         };
         const respectsLimits = (base) => !enforceRequiredLimits || (base?.constraints?.length === currentConstraints.length

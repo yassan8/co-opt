@@ -15,7 +15,7 @@ test('Qcon keeps eleven fields and three wavelengths when another tab opens a tr
   const nav = page.getByRole('button', { name: 'ナビゲーターを開く', exact: true });
   if (await nav.isVisible()) await nav.click();
   await page.locator('.win-tree-leaf').filter({ hasText: /^評価・制約$/ }).click();
-  await page.getByRole('gridcell', { name: '1 要件', exact: true }).click();
+  await page.getByRole('gridcell', { name: '1 制約', exact: true }).click();
   await page.getByRole('button', { name: /内訳/ }).click();
   const labels = page.locator('.requirement-matrix tbody th');
   const values = page.locator('.requirement-matrix tbody td');
@@ -44,7 +44,7 @@ test('Qcon keeps eleven fields and three wavelengths when another tab opens a tr
   }
 });
 
-test('coherent edits reach the render frame but never replace a design in another tab', async ({ page, context }) => {
+test('coherent project messages reach the render frame but never replace a design in another tab', async ({ page, context }) => {
   // Observe real deliveries. The two projects intentionally have identical
   // configuration IDs, so matching IDs alone would not isolate their changes.
   await context.addInitScript(() => {
@@ -56,7 +56,7 @@ test('coherent edits reach the render frame but never replace a design in anothe
         if (!/^coopt-(coherent-design|nonsequential-trace)-/.test(name)) return;
         record.names.push(name);
         this.addEventListener('message', event => {
-          if (event.data?.reason === 'broadband-settings') record.updates.push(name);
+          if (event.data?.reason === 'project-isolation') record.updates.push(name);
         });
       }
     };
@@ -69,7 +69,7 @@ test('coherent edits reach the render frame but never replace a design in anothe
       if (await nav.isVisible()) await nav.click();
       await p.locator('.win-tree-leaf').filter({ hasText: label }).click();
     };
-    await activate(/^光路図$/);
+    await activate(/^光学配置$/);
     const view = p.frameLocator('iframe[data-coopt-window="render"]').locator('body');
     const channels = () => view.evaluate(() => (window as any).__projectMessages);
     await expect.poll(async () => (await channels()).names).toEqual(expect.arrayContaining([
@@ -83,14 +83,21 @@ test('coherent edits reach the render frame but never replace a design in anothe
     const other = await render(second);
     const ids = new Set((await first.channels()).names);
     expect((await other.channels()).names.some((key:string) => ids.has(key))).toBe(false);
-    await other.activate(/^コヒーレント信号/);
+    await other.activate(/^干渉縞解析/);
     const signal = second.frameLocator('iframe[src*="coherent-interferometer"]');
-    await signal.getByRole('button', { name: '光学系の検出器', exact: true }).click();
-    const settings = signal.locator('.broadband-settings');
-    await settings.locator('summary').click();
-    await settings.getByLabel('選択帯域のパワー（W）').fill('0.042');
-    await settings.getByRole('button', { name: '広帯域の設定を適用', exact: true }).click();
-    await expect(settings.getByRole('status').filter({ hasText: '保存しました' })).toBeVisible();
+    await expect(signal.locator('.plane-signal')).toBeVisible();
+    await expect(signal.getByRole('button', { name: '光学系の検出器', exact: true })).toHaveCount(0);
+    await expect(signal.getByRole('button', { name: '校正付き走査', exact: true })).toHaveCount(0);
+    await expect(signal.locator('.broadband-settings, .calibrated-scan')).toHaveCount(0);
+    // Post on the signal frame's actual project channel. The two independent tabs
+    // have the same configuration ID, but only sibling views can receive this.
+    await signal.locator('.plane-signal').evaluate(()=>{
+      const name=(window as any).__projectMessages.names.find((s:string)=>s.startsWith('coopt-coherent-design-'));
+      if (!name) throw Error('Missing coherent project channel');
+      const ch=new BroadcastChannel(name);
+      ch.postMessage({reason:'project-isolation'});
+      ch.close();
+    });
     await expect.poll(async () => (await other.channels()).updates.length).toBeGreaterThan(0);
     await expect.poll(async () => (await observe(second)).updates.length).toBeGreaterThan(0);
     expect((await first.channels()).updates).toEqual([]);

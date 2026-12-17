@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {mdiMessage} from '../../app/EditorDialog';
 import {addComponent,appendTerm,baseKinds,componentKinds,setBase,setShape,restoreShape,termKeys} from '../../analysis/surface-edit.mjs';
 import {NumberBox,Variable,VariableHead,useLabel,type Controls,type Data} from './SurfaceControls';
+import {SurfaceZones} from './SurfaceZones';
 import {SurfaceNet} from './SurfaceNet';
 import {typeLabel} from './SurfaceTypes';
 
@@ -53,7 +54,7 @@ export function SurfaceShape({ctx,row}:{ctx:Controls;row:Data}) {
   const {shape,id,settings}=ctx;
   const xyz=shape.kind==='nurbsPatch';
   const base=shape.base,kind=xyz?shape.kind:base.kind;
-  const old=kind==='legacyToric',params=base?Object.keys(base).filter(k=>!['kind','terms'].includes(k)):[];
+  const old=kind==='legacyToric',params=base?Object.keys(base).filter(k=>!['kind','terms','zones'].includes(k)):[];
   const hasForbes=shape.deformations?.some(d=>d.kind.startsWith('q'));
   const active=(p:string)=>settings.optimization.variables.some(v=>v.id.startsWith(id+p));
   return <div className="sv-shape">
@@ -92,6 +93,7 @@ export function SurfaceShape({ctx,row}:{ctx:Controls;row:Data}) {
         !settings.optimization.variables.some(v=>v.id===id+'.base.c') &&
         <div className="sv-eq-note">{t('基底面は平面で固定中です。曲率も最適化するには c の V をオンにします。',
           'The base is fixed at zero curvature. Check V for c to optimize curvature as well.')}</div>}
+      {kind==='multiZone'&&<SurfaceZones ctx={ctx}/>}
       {kind==='toroidalY'&&<Terms ctx={ctx} index={-1}/>}
       {(shape.deformations??[]).map((d:Data,i:number)=><section key={d.id} className="sv-component">
         <div className="sv-line">

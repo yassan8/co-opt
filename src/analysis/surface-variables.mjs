@@ -26,6 +26,7 @@ function* net(part,prefix,axes) {
     }
   }
 }
+export const zoneParameterKeys=Object.freeze(['c','k','a2','a4','a6','a8','a10','a12']);
 function* coefficients(shape,id) {
   if (shape.kind==='nurbsPatch') {
     yield* net(shape,id+'.patch',['x','y','z','logW']);
@@ -37,6 +38,9 @@ function* coefficients(shape,id) {
     if (!Object.hasOwn(base,key)) continue;
     if (key==='k' && deformations.some(d=>['qbfs','q2d'].includes(d.kind))) continue;
     yield {id:id+'.base.'+key,object:base,key};
+  }
+  if (base.kind==='multiZone') for (const z of base.zones) {
+    for(const key of zoneParameterKeys)yield {id:id+'.base.zone.'+z.id+'.'+key,object:z,key,zone:true};
   }
   if (base.kind==='toroidalY') yield* terms(base,id+'.base.profile');
   for (const d of deformations) {
@@ -90,7 +94,9 @@ export function* surfaceVariables(row,index,settings,{includeFixed=false}={}) {
       return true;
     };
     const name=binding.id.slice(surface.length+1);
-    const unit=logWeight || /^base\.k/.test(name) ? ''
+    const power=binding.zone && String(key).startsWith('a')?Number(key.slice(1)):0;
+    const unit=binding.zone?(key==='k'?'':key==='c'?'mm⁻¹':'mm^'+(1-power)):
+      logWeight || /^base\.k/.test(name) ? ''
       : /^base\.(c[xy]?|a|b)$/.test(name) ? 'mm⁻¹'
       : /\.(radial|profile)\.\d+$/.test(name) ? 'mm^'+(1-Number(name.split('.').at(-1))) : 'mm';
     // Zero is a useful starting value. Choose trust distances in the units
@@ -101,6 +107,10 @@ export function* surfaceVariables(row,index,settings,{includeFixed=false}={}) {
     if (/^base\.(c[xy]?|a|b)$/.test(name) && Number.isFinite(Number(row.semidia)) && row.semidia>0)
       distance=0.5/Number(row.semidia);
     if (name==='base.k') distance=1;
+    if (binding.zone) {
+      const radius=Number(row.semidia)>0&&Number.isFinite(+row.semidia)?Number(row.semidia):1;
+      distance=key==='k'?1:key==='c'?0.5/radius:0.01*radius**(1-power);
+    }
     yield {name:binding.id,value,set,unit,limits:{min:spec.lower,max:spec.upper,
       scale:spec.scale??Math.max(Math.abs(value),distance),scope:'perConfig'}};
   }

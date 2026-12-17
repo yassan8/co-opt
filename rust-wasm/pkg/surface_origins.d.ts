@@ -320,6 +320,12 @@ export function requirement_fringe(frame: Float64Array, total: number): number;
 
 export function requirement_geometry(rows: Float64Array, op: number, start: number, end: number, maximum: boolean, height: number): number;
 
+/**
+ * Largest object-space angle from the axis, in degrees. Each pair is a
+ * pair of meridional field angles, not a vector of two rotations.
+ */
+export function requirement_hfov(angles: Float64Array): number;
+
 export function requirement_limits(values: Float64Array, op: number, target: number, tolerance: number, weight: number): Float64Array;
 
 export function requirement_mtf(t: number, s: number, axis: number): number;
@@ -684,6 +690,7 @@ export interface InitOutput {
     readonly requirement_endpoints: (a: number, b: number, c: number) => [number, number];
     readonly requirement_fringe: (a: number, b: number, c: number) => number;
     readonly requirement_geometry: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly requirement_hfov: (a: number, b: number) => number;
     readonly requirement_limits: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly requirement_mtf: (a: number, b: number, c: number) => number;
     readonly requirement_paraxial: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];

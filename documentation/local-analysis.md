@@ -9,7 +9,7 @@
 | 波面RMSと有効サンプル数 | `wavefront-rms` | `coopt_wavefront_rms` |
 | 像高別のサジタル・タンジェンシャルMTF | `mtf` | `coopt_mtf` |
 | 入力仕様、コマンド、解析ID一覧 | `catalog` | `coopt_catalog` |
-| 17種類の計算器に直接入力 | `calculate` | `coopt_calculate` |
+| 19種類の計算器に直接入力 | `calculate` | `coopt_calculate` |
 | 保存した設計から23種類の解析 | `analyze` | `coopt_analyze` |
 | 保存した変数と要件で最適化 | `optimize` | `coopt_optimize` |
 | 編集や評価、解析を連続実行 | `workflow` | `coopt_workflow` |
@@ -44,6 +44,20 @@ node --import tsx tools/cli/main.mjs mtf --model "$example/model.json" --conditi
 ```
 
 `--conditions` にはファイル名かJSONを指定する。PowerShellから `.cmd` に直接JSONを渡すと引用符が消えることがあるため、Windowsの例では同梱のUTF-8の条件ファイルを使う。`--out` を省略すると標準出力へ書き出す。`--format csv` でCSVを選べる。結果ファイルの拡張子は `.json` か `.csv`。成功時は終了コード0、失敗時は1。既存ファイルの上書きは行わない。入力の識別にはJSONファイルのSHA-256を使う。計算条件やスペクトル、診断を保存するときはJSONを残す。
+
+## 像側アフォーカルを指定する
+
+[2倍望遠鏡](../Examples/Afocal%20Telescope.json)を例に、まず保存条件を確認する。次に視野2（2°）で像側空間の回折MTFを計算する。次のコマンドはPowerShell 7.3以降で実行できる。
+
+```powershell
+$model = 'Examples/Afocal Telescope.json'
+node --import tsx tools/cli/main.mjs inspect --model $model
+node --import tsx tools/cli/main.mjs wavefront-rms --model $model --conditions '[{"field":2,"wavelengthNm":550,"gridSize":33}]' --format csv
+node --import tsx tools/cli/main.mjs calculate --model $model --conditions '{"name":"angular-mtf","parameters":{"objectIndex":1,"wavelengths":[0.45,0.55,0.65],"weights":[1,2,1],"gridSize":128,"frequenciesCyclesPerMrad":[0,1,2,4,8]}}'
+```
+
+- `wavefront-rms` は構成の `imageSpace: "afocal"` に従い、各視野の基準主光線に垂直な平面を使う。明示指定は `referenceMode: "afocal-image-space"`。位置は `afocalReferencePlane: "exit-pupil"` または `"image-plane"`。CSVには原点、法線、基準波長を含む。
+- `calculate` とMCPの `coopt_calculate` は同じ条件を使う。視野の `objectIndex` は0始まり、波長はµm。角度PSFは名前を `angular-psf` に変え、周波数を省く。JSONの `pixelSizeMrad` は1画素当たりの角度。角度MTFは `method` に `diffraction` または `geometric` を指定する。収束度は `defocusDiopters`（D、正が収束）。[基準の定義と検算](architecture/afocal.md)。
 
 ## 開口による遮蔽を考慮してスポットと波面を求める
 
@@ -103,7 +117,7 @@ JSONに `result.pupilBoundary` として通過面積率、各方位の通過区�
 
 - 設計ファイルは50 MiBまでの通常のJSONファイル。編集中の変更は保存してから読み直す。Webでは[コンソール](web-commands.md)から編集中の設計を指定できる。
 - 波面の [条件例](../tests/fixtures/mtf-comparison/wavefront.json) は1始まりの `field`、nm単位の `wavelengthNm`、格子辺長 `gridSize` を指定する。格子の範囲は17～2049、省略時は1025。最大24条件。構成IDを省くと保存されたアクティブ構成を使う。保存像面を使用し、再合焦しない。
-- `exit-pupil` と `image-sphere` は生のOPDのRMS。`optalix-direct` は有効点の平均を除いたRMS。参照球半径は保存値または指定した `referenceSphereRadiusMm` を使い、不明なら計算を止める。波長別に異なる半径を推定で補わない。基準を省略した場合、有効な保存・指定半径があれば `optalix-direct`、それ以外は `exit-pupil` になる。
+- `exit-pupil` と `image-sphere` は生のOPDのRMS。`optalix-direct` は有効点の平均を除いたRMS。参照球半径は保存値または指定した `referenceSphereRadiusMm` を使い、不明なら計算を止める。波長別に異なる半径を推定で補わない。結像モードで基準を省略した場合、有効な保存・指定半径があれば `optalix-direct`、それ以外は `exit-pupil` になる。
 - [MTF条件例](../tests/fixtures/mtf-comparison/conditions.json) の焦点距離と像高はmm、周波数はlp/mm、単色波長はnm。`source` は保存した光源の重みを使用する。像高を `atan(像高 / 焦点距離)` でY方向の画角に換算する。別の設計を評価するときは焦点距離をその設計に合わせる。
 
 ## MCPで接続する

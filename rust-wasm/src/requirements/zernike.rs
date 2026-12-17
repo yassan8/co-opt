@@ -149,6 +149,56 @@ fn fit(points: &[[f64; 3]], count: usize) -> Option<Vec<f64>> {
     Some(c)
 }
 
+// Keep the ordinary seven-option operand response compact. The analysis view
+// requests an eighth flag (1) for diagnostics on the *same* input grid.
+// Append finite count, three (RMS, PV, maximum magnitude) tuples in waves
+// and the reconstructed, edge-inclusive grid. Report all measured points,
+// including any omitted by robust fitting, so a bad fit cannot hide a peak.
+fn pupil(i: usize, size: usize) -> Option<(f64, f64)> {
+    let x = 2. * (i % size) as f64 / (size - 1) as f64 - 1.;
+    let y = 2. * (i / size) as f64 / (size - 1) as f64 - 1.;
+    let r = x.hypot(y);
+    (r <= 1. + 1e-12).then(|| (r.min(1.), y.atan2(x)))
+}
+fn compare_wavefront(out: &mut Vec<f64>, grid: &[f64], size: usize) {
+    let terms: Vec<_> = out[3..]
+        .iter()
+        .enumerate()
+        .map(|(j, &c)| (Term::new(j), c))
+        .collect();
+    let offset = out.len();
+    out.resize(offset + 10 + grid.len(), f64::NAN);
+    let (head, map) = out.split_at_mut(offset + 10);
+    crate::parallel::records(map, size, 64, |row, line| {
+        for (col, w) in line.iter_mut().enumerate() {
+            let i = row * size + col;
+            if !grid[i].is_finite() {
+                continue;
+            }
+            if let Some((r, theta)) = pupil(i, size) {
+                *w = terms.iter().map(|(t, c)| c * t.at(r, theta)).sum();
+            }
+        }
+    });
+    let mut count = 0;
+    let mut stats = [(0.0_f64, f64::INFINITY, f64::NEG_INFINITY); 3];
+    for (&a, &b) in grid.iter().zip(map.iter()) {
+        if !b.is_finite() {
+            continue;
+        }
+        count += 1;
+        for ((ss, lo, hi), value) in stats.iter_mut().zip([a, b, a - b]) {
+            *ss += value * value;
+            *lo = lo.min(value);
+            *hi = hi.max(value);
+        }
+    }
+    head[offset] = count as f64;
+    for (dst, (ss, lo, hi)) in head[offset + 1..].chunks_exact_mut(3).zip(stats) {
+        dst.copy_from_slice(&[(ss / count as f64).sqrt(), hi - lo, lo.abs().max(hi.abs())]);
+    }
+}
+
 /// Options: coefficient number (0 = RSS, no piston/tilt), Noll flag,
 /// MAD multiplier (zero disables), absolute floor in waves, minimum samples,
 /// order safety factor and optional rotational symmetry. Outputs in λ, µm,
@@ -159,7 +209,7 @@ pub fn requirement_zernike(grid: &[f64], size: usize, wl: f64, options: &[f64]) 
         || grid.len() != size * size
         || !wl.is_finite()
         || wl <= 0.
-        || options.len() != 7
+        || (options.len() != 7 && !(options.len() == 8 && options[7] == 1.))
         || options.iter().any(|v| !v.is_finite())
         || !(0.0..=37.).contains(&options[0])
         || options[0].fract() != 0.
@@ -178,11 +228,8 @@ pub fn requirement_zernike(grid: &[f64], size: usize, wl: f64, options: &[f64]) 
         if !z.is_finite() {
             continue;
         }
-        let x = 2. * (i % size) as f64 / (size - 1) as f64 - 1.;
-        let y = 2. * (i / size) as f64 / (size - 1) as f64 - 1.;
-        let r = x.hypot(y);
-        if r <= 1. + 1e-12 {
-            pts.push([r.min(1.), y.atan2(x), z]);
+        if let Some((r, theta)) = pupil(i, size) {
+            pts.push([r, theta, z]);
         }
     }
     reject_outliers(&mut pts, options[2], options[3], options[4]);
@@ -207,13 +254,58 @@ pub fn requirement_zernike(grid: &[f64], size: usize, wl: f64, options: &[f64]) 
         c[j]
     };
     let mut out = vec![v, v * wl, pts.len() as f64];
+    drop(pts);
     out.extend(c);
+    if options.len() == 8 {
+        compare_wavefront(&mut out, grid, size);
+    }
     out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn comparison_reconstructs_each_sample_and_preserves_rejected_points() {
+        let n = 33;
+        let mut z = vec![f64::NAN; n * n];
+        for (i, v) in z.iter_mut().enumerate() {
+            let x = (i % n) as f64 / 16. - 1.;
+            let y = (i / n) as f64 / 16. - 1.;
+            // The clipped segment and nonzero odd component catch image flips.
+            if x > -0.65 && i % 19 != 0 {
+                *v = 0.07 + 0.19 * y - 0.13 * x * y + 0.28 * (x * x + y * y);
+            }
+        }
+        let mid = n * n / 2;
+        z[mid] += 12.;
+        let expected = z
+            .iter()
+            .enumerate()
+            .filter(|(i, v)| v.is_finite() && pupil(*i, n).is_some())
+            .count();
+        let opts = [0., 0., 6., 0., 20., 3., 0., 1.];
+        let fit = requirement_zernike(&z, n, 0.55, &opts[..7]);
+        let full = requirement_zernike(&z, n, 0.55, &opts);
+        assert_eq!(fit.len(), 48);
+        assert_eq!(fit[2] as usize, expected - 1);
+        assert_eq!(&full[..48], fit.as_slice());
+        assert_eq!(full[48] as usize, expected);
+        assert!((full[55] - 12. / (expected as f64).sqrt()).abs() < 1e-11);
+        assert!((full[56] - 12.).abs() < 1e-11);
+        assert!((full[57] - 12.).abs() < 1e-11);
+        assert_eq!(full.len(), 58 + n * n);
+        for (i, &w) in full[58..].iter().enumerate() {
+            if !z[i].is_finite() || pupil(i, n).is_none() {
+                assert!(w.is_nan());
+                continue;
+            }
+            let diff = if i == mid { 12. } else { 0. };
+            assert!((z[i] - w - diff).abs() < 1e-11);
+        }
+        assert!(requirement_zernike(&z, n, 0.55, &[0., 0., 6., 0., 20., 3., 0., 2.]).is_empty());
+    }
+
     #[test]
     fn indexing_and_missing_samples() {
         assert_eq!(

@@ -25,7 +25,13 @@ import { getOpticalSystemRows } from '../../utils/data-utils.ts';
  * @param {number} options.vignetteThreshold - Weight threshold for vignetting (0-1)
  * @returns {Object} OPD data with Zernike coefficients
  */
-export async function calculateOPDWithZernike(options = {}) {
+export async function calculateOPDWithZernike(options: {
+    gridSize?: number;
+    fieldSetting?: { fieldAngle: { x: number; y: number } };
+    wavelength?: number;
+    maxZernikeOrder?: number;
+    vignetteThreshold?: number;
+} = {}) {
   const {
     gridSize = 64,
     fieldSetting = { fieldAngle: { x: 0, y: 0 } },
@@ -245,8 +251,6 @@ export function displayZernikeAnalysis(result) {
  * @returns {string} JSON string
  */
 export function exportZernikeAnalysisJSON(result) {
-  const { n, m } = jToNM;
-  
   const termsWithNames = result.zernike.coefficients.map((c, j) => {
     const nm = jToNM(j);
     return {

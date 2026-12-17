@@ -81,6 +81,9 @@ fn surface(t: &mut Value, path: &[&str], val: f64) -> Result<()> {
         ["gap"] => t["gapMm"] = v,
         ["nOut" | "transmission"] => t[path[0]] = v,
         ["outerRadius" | "innerRadius"] => t["aperture"][format!("{}Mm", path[0])] = v,
+        ["base", "zone", zone, key] => {
+            part(&mut t["shape"]["base"]["zones"], "id", zone)?[*key] = v
+        }
         ["base", k] => t["shape"]["base"][*k] = v,
         ["base", "profile", p] => term(&mut t["shape"]["base"], &["p"], &[p], v)?,
         ["patch", i, j, k] => control(&mut t["shape"], i, j, k, val)?,

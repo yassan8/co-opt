@@ -21,7 +21,7 @@ const activate=async(page:Page,name:string)=>{
   await page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+name+'$')}).click();
 };
 const sampleLayout=async(page:Page)=>{
-  await activate(page,'光路図');
+  await activate(page,'光学配置');
   const frame=(await (await page.locator('iframe[data-coopt-window="render"]').elementHandle())!.contentFrame())!;
   await expect.poll(async()=>(await readRays(frame)).filter(r=>r.chief).length).toBe(8);
   return frame;
@@ -80,7 +80,7 @@ test('a Cooke field with a clipped centre keeps the image height on a separate t
   await sample(page,design);
   const frame=await sampleLayout(page);
   await changeFirstSurfaceToNurbs(page);
-  await activate(page,'光路図');
+  await activate(page,'光学配置');
   const status=frame.locator('[data-layout-kernel]');
   await expect(status).toContainText('開口端の参考光線・視野 8');
   await expect(status).toHaveAttribute('title',/追跡失敗 1[\s\S]*絞り中心[\s\S]*triplet-s1/);
@@ -190,7 +190,7 @@ test('finite image heights use a single object point per field and clipping chan
     expect(Math.hypot(...chief.pts[5].slice(0,2))).toBeLessThan(1e-5);
     expect(new Set(group.map(r=>r.pts[0].join(','))).size).toBe(1);
   }
-  await activate(page,'光路図');
+  await activate(page,'光学配置');
   const button=(name:string)=>frame.getByRole('button',{name,exact:true});
   const width=()=>frame.evaluate(()=>{
     const camera=window.camera??window.getCamera?.();
@@ -343,7 +343,7 @@ test('editing NURBS H changes the already open profiles and keeps the height whi
   // Uniform 6x6, degree 3, unit weights. At u=v=1/2, basis 2 is 15/32.
   const centre=.65*(15/32)**2;
   await expect.poll(async()=>(await profile('YZ'))?.ends[1][2]).toBeCloseTo(centre,5);
-  await activate(page,'光路図');
+  await activate(page,'光学配置');
   await frame.evaluate(()=>{
     const w=window as any, original=w.drawOpticalSystemSurfaces;
     w.sampledSections=[];
@@ -403,7 +403,7 @@ const fullProfiles=process.env.COOPT_LAYOUT_MATRIX==='1';
 for(const kind of fullProfiles ? profilePresets : ['Aspheric even','Aspheric odd','Qcon','NURBS XYZ','NURBS H']) {
   test('S1 mesh accuracy '+kind,async({page},info)=>{
     const {doc,row}=profileCase(kind);
-    await sample(page,doc);await activate(page,'光路図');
+    await sample(page,doc);await activate(page,'光学配置');
     const frame=(await (await page.locator('iframe[data-coopt-window="render"]').elementHandle())!.contentFrame())!;
     const read=()=>firstGeometry(frame);
     await expect.poll(async()=>{const d=await read();return d.parts.length>0||!!d.diagnostic;},{timeout:12000}).toBe(true);
@@ -578,7 +578,7 @@ test('surface refresh never holds a retired mesh when numeric sync is disabled',
   await expect.poll(height,{timeout:5000}).toBeCloseTo(0,6);
   await activate(page,'光学系編集');
   await editCell(page.getByRole('gridcell',{name:'S1 曲率半径 (mm)',exact:true}).first(),'23');
-  await activate(page,'光路図');
+  await activate(page,'光学配置');
   await button.click();
   await expect(live).not.toBeChecked();
   const edge=async()=>(await firstGeometry(frame)).parts.find(p=>p.axis==='YZ')?.max;

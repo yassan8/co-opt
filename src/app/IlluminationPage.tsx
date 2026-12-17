@@ -1,3 +1,5 @@
+import {mapGradient,mapPixel,mapRamp,type MapRamp} from '../shared/map-palette';
+import {useMapPalette} from '../shared/use-map-palette';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { ExecutionPanel } from './ExecutionPanel';
 import { computationFailed, currentExecution } from '../shared/execution';
@@ -77,7 +79,7 @@ function inputs(height:string, points:number, samples:number, mode:string, ratio
     info:{spectrum, samples, heights, stopRadius, aspect, fNumber, apertureFallback:!height.trim() && !fieldMax}};
 }
 
-function Screen({curve, aspect, select}:{curve:Curve; aspect:number; select:(f:number)=>void}) {
+function Screen({curve, aspect, select,ramp}:{ramp:MapRamp|null;curve:Curve; aspect:number; select:(f:number)=>void}) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(()=>{
     const canvas=ref.current!;
@@ -88,13 +90,14 @@ function Screen({curve, aspect, select}:{curve:Curve; aspect:number; select:(f:n
     for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
       const r=Math.hypot(2*x-width+1,2*y-height+1)/diagonal;
       const v=interpolate(curve.percent,r)/100;
+      if(ramp){mapPixel(ramp.bytes,image.data,(y*width+x)*4,v);continue;}
       const grey=255*(v<=0.0031308 ? 12.92*v : 1.055*Math.pow(v,1/2.4)-0.055);
       const i=(y*width+x)*4;
       image.data[i]=image.data[i+1]=image.data[i+2]=grey;
       image.data[i+3]=255;
     }
     ctx.putImageData(image,0,0);
-  },[curve,aspect]);
+  },[curve,aspect,ramp]);
   return <canvas ref={ref} width={Math.round(720*Math.min(1,aspect))} height={Math.round(720/Math.max(1,aspect))}
     aria-label={t('Screen brightness')} role="img" onPointerMove={e=>{
       const r=e.currentTarget.getBoundingClientRect();
@@ -109,6 +112,10 @@ function Comparison({data}:{data:Result}) {
   useEffect(()=>onPaletteChange('analysis',()=>setPalette(readPalette('analysis'))),[]);
   const {series, heights, aspect}=data;
   const max=heights[heights.length-1];
+  const name=useMapPalette();
+  const [white,setWhite]=useState(name==='auto');
+  useEffect(()=>setWhite(name==='auto'),[name]);
+  const ramp=white?null:mapRamp(name,'intensity');
   const current=series[active];
   const limit=Math.ceil(Math.max(100,...series.flatMap(c=>c.percent))/25)*25;
   const colour=(i:number)=>displayColour(palette,i) ?? ['#175bcc','#c4580b','#00826b'][i];
@@ -125,8 +132,8 @@ function Comparison({data}:{data:Result}) {
       <section>
         <header><strong>{t('Screen brightness')}</strong>
           <span>{t('Corner')} <b>{pct(end)}</b>　{ev(end)}</span></header>
-        <div className="ri-screen"><Screen curve={current} aspect={aspect} select={setFraction}/></div>
-        <div className="ri-note">{t('Uniform white field · sRGB preview')}　{+(2*max*aspect/Math.hypot(1,aspect)).toFixed(2)} × {+(2*max/Math.hypot(1,aspect)).toFixed(2)} mm</div>
+        <div className="ri-screen"><Screen ramp={ramp} curve={current} aspect={aspect} select={setFraction}/></div>
+        <div className="ri-note"><label><input type="checkbox" checked={white} onChange={e=>setWhite(e.currentTarget.checked)}/>{t('Uniform white field · sRGB preview')}</label>{ramp&&<>　0 <i className="map-bar" style={{background:mapGradient(ramp)}}/> 100%</>}　{+(2*max*aspect/Math.hypot(1,aspect)).toFixed(2)} × {+(2*max/Math.hypot(1,aspect)).toFixed(2)} mm</div>
       </section>
       <section>
         <header><strong>{t('Relative illumination (%)')}</strong>

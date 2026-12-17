@@ -356,6 +356,17 @@ FIR</code></pre>
 <p>System Dataで表示している入射瞳径(mm)を返します。<br>
 <br>
 λ: Source行番号（1から開始）。空欄または0の場合は主波長を使います。</p>
+<h3 id="hfov">HFOV 最大半画角（°）</h3>
+<p>選択した構成の有効な視野について、物体側の光軸と入射方向のなす角の最大値を度で返します。パラメータは不要です。X、Yの両方に画角があるときは光線の方向ベクトルから算出します。無限遠物体で像高を指定したときは、主波長の主光線がその像高に到達する画角を使います。有限距離の物体高、主光線を解けない像高、有効な視野がない場合は評価できません。</p>
+<p>視野を変更すると、次の評価でHFOVと積が更新されます。次の例では入射瞳径14.8721 mm、半画角7.4°なら約110.054 mm·°です。</p>
+<div class="table-wrap"><table>
+<thead><tr><th>行</th><th>制約</th><th>指定</th><th>単位</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>ENPD</td><td>主波長</td><td>mm</td></tr>
+<tr><td>2</td><td>HFOV</td><td>なし</td><td>°</td></tr>
+<tr><td>3</td><td>REQMATH</td><td>1 × 2（演算子は *）</td><td>mm·°</td></tr>
+</tbody></table></div>
+<p><a href="https://iodc.info/2026/09/the-2027-iodc-shafer-cup-competition/">IODC 2027</a>の検討では、この積は近軸入射瞳径による目安です。実光線で決まる有効口径や全画角での性能は別に確認してください。角度指定ではレンズを変えてもHFOVは一定です。</p>
 <h2 id="s7-7">評価項目 ENPP と ENPM</h2>
 <h3>ENPP Entrance Pupil Position</h3>
 <p>入射瞳の位置をmm単位で求めます。</p>

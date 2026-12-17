@@ -34,19 +34,19 @@ model {
         description '面ごとの半径・肉厚・空気間隔・ガラス。全項目表示に切り替え可能。'
       }
       task large 'PCのワークスペース' {
-        description 'スマホ版と同じJSONを使用。編集中の設計と光路図への通知は、同じタブに属するウインドウで共有。'
+        description 'スマホ版と同じJSONを使用。編集中の設計と光学配置への通知は、同じタブに属するウインドウで共有。'
       }
       task variables '変数と制約' {
         description 'V、数値の上下限、nd・Vdの範囲を指または数値で指定。メーカーで絞り、元のガラスと最大11候補を比較。'
       }
       task diagram '評価・制約' {
-        description '焦点距離と収差図の指定点。実光線から符号付きの値を計算。'
+        description '焦点距離と数値制約。既存の収差指定を引き継ぎ、表から条件を編集。'
       }
       verified evaluate '02 共通の評価と最適化' {
         description '評価・制約の数値処理をRustで共通化。WebはWASM、DesktopはNative。数値反復とガラスの採否を別に記録。'
       }
       verified proof '08 保存と再計算' {
-        description 'PCとタッチの入力、採択したガラス、保存した要件の数値、画像の倍率と比較位置をCIで検査。別タブの視野と干渉計の通知が混ざらないことも確認。'
+        description 'PCとタッチの入力、採択したガラス、保存した要件の数値、画像の倍率と比較位置、2D配色の変更と復元をCIで検査。別タブの視野と干渉計の通知が混ざらないことも確認。'
       }
       display -> small
       display -> large
@@ -75,7 +75,7 @@ model {
     }
     component saved '02 保存設計の共通API' {
       technology 'TypeScript / Rust'
-      description 'src/analysis/。設計確認、波面RMS、MTF、17計算器と自由曲面。4入口で共有。'
+      description 'src/analysis/。設計確認、波面RMS、MTF、19計算器と自由曲面。4入口で共有。'
       source inputs '設計と評価条件' {
         description 'LDEで面種、拡張データエディタで係数、設定で瞳を選ぶ。surface と coopt_surface は同じ条件で実行。'
       }
@@ -111,7 +111,7 @@ model {
     }
     component workspace '07 オフライン解析' {
       technology 'Playwright Core'
-      description 'tools/local/workspace.mjs。PC上のEdge・Chrome・Chromiumで23解析、最適化、連続操作を実行。呼び出しごとに分離。'
+      description 'tools/local/workspace.mjs。PC上のEdge・Chrome・Chromiumで24解析、最適化、連続操作を実行。呼び出しごとに分離。'
     }
     component wasm 'Web・保存設計の計算経路' {
       technology 'TypeScript / Rust WASM'
@@ -120,7 +120,7 @@ model {
     component psf '02 PSF・多視野PSF' {
       description '同じ光学条件で波長別の計算経路を選択。実際の方式とワーカーの記録を返す。'
       source request '入力と照準' {
-        description '表示時のモデル、視野単位とXY範囲を確定。物体方向、波長、屈折率、基準球、瞳、像面。'
+        description '表示時のモデル、視野単位とXY範囲を確定。物体方向、波長、屈折率、結像の基準球または像側アフォーカルの基準平面、瞳、像面。'
       }
       task select '波長ごとの計算' {
         description '無限遠・軸対称球面・単一絞り。瞳32〜1024、FFT幅2048以下。'
@@ -137,12 +137,18 @@ model {
         description '一般面・有限距離・複素振幅など。OPD・スポット・PSFの実行先を段階ごとに確認。'
       }
       task output 'スペクトルと強度' {
-        description '波長別の実行先、参加したワーカー、透過数を記録。像面ピッチを合わせて合成。'
+        description '波長別の実行先、参加したワーカー、透過数を記録。結像は像面、アフォーカルは角度のピッチを合わせて合成。'
       }
       verified parity '08 両方式を照合' {
         description '6枚。拡張試験は25視野を加えた81枚の座標と全画素を照合。Windowsの25視野の中央値は共有転送で3.41秒から1.68秒。'
       }
-      request -> select
+      task angular '像側アフォーカル' {
+        technology 'Rust · afocal.rs / angular.rs'
+        description '視野ごとに基準波長の主光線に垂直な平面へ投影。OPDとゼルニケで共有。射出瞳の振幅・位相から角度PSFと回折MTF、出射角から幾何MTF。'
+      }
+      request -> angular '構成に保存'
+      angular -> output 'mrad・cycles/mrad・D'
+      request -> select '結像'
       select -> browser 'Web'
       select -> native 'Desktop'
       select -> general '適用外'
@@ -151,8 +157,38 @@ model {
       general -> output
       output -> parity
     }
+    component fringes '02・05・06 干渉縞解析' {
+      source mode '光源と光路' {
+        description '同じタブの構成と波長を読み、3つの方式を選ぶ。'
+      }
+      task single '単一波面' {
+        technology 'Native Rust / Rust-WASM'
+        description 'OPDと同じ基準球または視野別の基準平面。波長は追跡波長、除去項を明示して瞳上で評価。'
+      }
+      task pair '2構成・2光路' {
+        technology 'TypeScript / Web Worker'
+        description '同じ入射平面から観測面の同じ物理座標へ逆照準。開口を再判定し、ピストンと格子位相を保持。'
+      }
+      task combine '干渉縞と光路差' {
+        description '相対強度・位相・傾きを合成。共通の有効点とサンプリングを検査してCSV・PNG出力。'
+      }
+      task plane '平面波の合成' {
+        technology 'Native Rust / Rust-WASM'
+        description '検出面で各光束を指定。波長とコヒーレンスグループ別に積分。'
+      }
+      verified check '08 位相と座標の検証' {
+        description 'tests/interferogram.spec.ts。平行平板の正入射と斜入射、半波長の明暗反転と2構成サンプルを再現。'
+      }
+      mode -> single '逐次系'
+      mode -> pair '共通平面'
+      mode -> plane '手入力'
+      single -> combine '瞳'
+      pair -> combine 'mm'
+      combine -> check
+      plane -> check
+    }
     component execution '05・06 実際の計算経路' {
-      description '解析、最適化、光路図の実行結果を画面ごとに記録。07の解析と最適化も同じ記録を返す。'
+      description '解析、最適化、光学配置の実行結果を画面ごとに記録。07の解析と最適化も同じ記録を返す。'
       source start '画面で実行' {
         description '開始時に前回の記録を分離。親画面で行う準備や、ワーカーからの応答を元の実行に結びつける。'
       }
@@ -220,10 +256,14 @@ model {
 
   component surfaceTools '05・06 特殊面を編集する場所' {
     source lens 'レンズデータエディタ' {
-      description '行を選び、面形状セルからXY、Biconic、Forbes Q、NURBS等の実際の面種を指定。'
+      description '行を選び、面形状セルからマルチゾーン非球面、XY、Biconic、Forbes Q、NURBS等の実際の面種を指定。'
     }
     task coefficients '拡張データエディタ' {
       description 'XYの係数 A と x・y の次数を区別し、式と係数値を表示。基底・係数・制御点・Vを編集。法線・主曲率、高さ差、厚さを確認。'
+    }
+    verified zones '同心ゾーン・屈折力' {
+      technology 'Rust / zonePower'
+      description '面単体と後頂点を区別し、面積平均・加入度・標準偏差を共通計算。選択ゾーンの曲率を逆算。'
     }
     source settings '設定 → 瞳のガウス求積' {
       description '視野・波長・瞳・波面基準を指定。軸外の通過瞳は新規選択時に半径で積分。保存した条件を維持。'
@@ -231,10 +271,10 @@ model {
     task project '保存設計と履歴' {
       description '適用後は同じ構成を各ウインドウで共有。元に戻す、やり直す、再読込に対応。'
     }
-    verified layout '光路図' {
-      description '描画用光線を実面で追跡。透過・遮蔽・照準失敗を区別し、遮蔽した面ごとの本数を確認。'
+    verified layout '光学配置' {
+      description '逐次系と折り返し光路のコバ、立体、局所断面を描画。光線は実面で追跡し、透過・遮蔽・照準失敗を区別。立体・注記だけの変更では同じ光線を再利用。3DのXYZと等角表示は視点を変更し、基準グリッドは部品の背景に投影。'
     }
-    verified results 'スポット・OPD' {
+    verified results 'スポット・OPD・球面収差' {
       description '初期表示は通常の計算。瞳の計算法を切り替えると、求積の通過面積率や制限面も確認できる。'
     }
     task solver '最適化' {
@@ -244,6 +284,9 @@ model {
     lens -> project
     settings -> project
     coefficients -> project
+    coefficients -> zones '目標 Dptr'
+    zones -> results '半径分布'
+    zones -> solver '評価・制約'
     project -> layout
     project -> results
     project -> solver
@@ -265,7 +308,7 @@ model {
       description 'スポット・非点・歪曲・色収差。近軸推定では面中心の方向別曲率と、絞りまでの伝達行列を使う。'
     }
     verified image '波面と結像' {
-      description 'OPD・PSF・MTF・結像。像高指定でPSFのみの場合、歪曲格子を省き像高かセンサー寸法で縮尺を決める。'
+      description 'OPDの同一瞳でゼルニケ再構成と残差を比較。PSFは振幅のフーリエ変換から強度を求める。結像では像面交点、像側アフォーカルでは出射角から幾何MTFを計算。傾斜エッジは標本化した原図と結像画素から共通Rustでe-SFRを比較。'
     }
     verified study 'ゴーストと公差' {
       description '反射の往復も実面で追跡。感度・公差ではVを変更せず係数を摂動。'
@@ -301,13 +344,13 @@ model {
       description '無限遠の像高指定・同軸の円形絞りでは従来面と特殊面でRustの照準を共有。開口外を確認した点だけ接線で再試行し、実面で通過・遮蔽・照準失敗を区別。Webは評価表の1行に最大2個、最適化中に最大6個のWorkerを使用。DesktopはRayonで視野・波長別に計算。'
     }
     task rayStep 'KKT-SQPの更新量' {
-      description '16変数までは光線ごとのX・Y偏差の感度を集計。変数別に減衰を調整。その他は従来のRMS微分。'
+      description '16変数までは光線ごとのX・Y偏差の感度を集計。変数別に減衰を調整。その他は従来のRMS微分。単一の球面系は制約の初回照合後に近軸計算を波長ごとに集約。'
     }
     task coefficients 'KKT-SQP（面係数の試算）' {
       description '拡張データのVと専用の試算条件を使用。視野と波長を表示。反復の停止理由、瞳積分の安定性、制約を個別に確認。適用までは元の設計を維持。'
     }
     verified proof '保存と再評価' {
-      description '読込時に前の評価を止めて照準キャッシュを破棄。クックトリプレットS1の18面種×6方式で反復上限を10回と40回に設定し、各24条件のRMSと制約を照合。共通の絞り照準で再計算。平面の解析解で8視野の通過本数とRMSを検査。'
+      description '読込時に前の評価を止めて照準キャッシュを破棄。クックトリプレットS1の18面種×6方式で反復上限を10回と40回に設定し、各24条件のRMSと制約を照合。共通の絞り照準で再計算。平面の解析解で8視野の通過本数とRMSを検査。ダブルガウス4群6枚22変数で24条件のRMSと制約を再計算し、独立環境のOptilandとも照合。'
     }
     variables -> panel
     objectives -> panel
@@ -334,10 +377,13 @@ model {
       description '逐次光学系の有効開口と面係数。面を固定して観察するか、LDEでの選択に追従する。'
     }
     verified heights '面のSAG・共通Rust' {
-      description 'sagMap。基底面を含む高さをローカルXYで評価。開口外と計算不能点を分け、中央を通る奇数格子でmm単位の値を返す。'
+      description 'sagMap。基底面を含む高さをローカルXYで評価。開口外と計算不能点を分け、中央を通る奇数格子または指定したY座標でmm単位の値を返す。'
+    }
+    task drawing 'レンズ図面・A4 PDF' {
+      description '光学系編集の媒質と面番号から単体・接合候補を選び、指定外径で算出した断面を配置。JIS B 0090-1と-10を参照し、組立と各部品を共通のmm座標で作図。'
     }
     task sagView '等高線・XとYの断面・CSV' {
-      description 'WebとDesktopで同じ格子を描く。API・CLI・MCPは同じ値を返す。光路図用メッシュの補間値は使わない。'
+      description 'WebとDesktopで同じ格子を描く。API・CLI・MCPは同じ値を返す。光学配置用メッシュの補間値は使わない。'
     }
     task survey '形状評価（設計値）' {
       description '評価点、領域、基準面などを指定し、共通の surface API に渡す。'
@@ -359,6 +405,7 @@ model {
     }
     committed -> heights
     heights -> sagView
+    heights -> drawing '指定高さのY-Z断面'
     sagView -> design
     draft -> equation
     draft -> survey
@@ -555,18 +602,18 @@ model {
       description '処方、波長、視野、絞りと像面。要件ごとに単位と許容差を決める。'
     }
     task kernel '共通のRust計算' {
-      description '瞳の通過範囲と光線束を一括追跡。物理量、範囲、重み、参照式を評価。'
+      description '瞳の通過範囲と光線束を一括追跡。2経路は同一検出点を波長ごとに照準し、伝搬と格子の位相差、帯域P-V、分光重み付きRMSを評価。'
     }
     task browser 'Web' {
       technology 'Rust-WASM'
-      description 'ブラウザーで評価・制約を再計算。収差図の点指定と保存も試験。'
+      description 'ブラウザーで評価・制約を再計算。ゾーンの選択、保存、再表示、目標への収束も試験。'
     }
     task host 'Desktop' {
       technology 'Native Rust / Rayon'
       description 'WindowsとMac arm64のWebViewから計算。光学WASMの読み込みを禁止。'
     }
-    verified regression '75項目の回帰試験' {
-      description '構成や検出面を含む固定ケース。失敗や無効値をゼロ扱いしない。'
+    verified regression '82項目の回帰試験' {
+      description 'ENPD × HFOVの行参照、構成や検出面を含む固定ケース。失敗や無効値をゼロ扱いしない。'
     }
     source optiland 'Optiland 0.6.3' {
       description '実光線と近軸量から独立に再計算し、61項目を含む80比較の参照値を固定。'
@@ -724,7 +771,7 @@ model {
     pr -> dev 'development.yml'
     task regression '08 数値の回帰試験' {
       technology 'verify:optics / verify:cross-tool'
-      description '波面、MTF、公開4モデル、評価項目75件。Optilandの固定値とも照合。'
+      description '波面、MTF、公開4モデル、評価項目82件。Optilandの固定値とも照合。'
     }
     task optics '再生成したWASM' {
       description 'Rust試験後に1回だけ生成。各製品でSHA-256を照合。'
@@ -734,7 +781,7 @@ model {
       description 'Windows x64とMac arm64でWebViewとRust IPCを検査。'
     }
     task parity '4つの入口で照合' {
-      description '4入口で波面4条件とMTF 96値を照合。17計算器の数値応答、23解析、KKT-SQPを検査。'
+      description '4入口で波面4条件とMTF 96値を照合。19計算器の数値応答、24解析、KKT-SQPを検査。'
     }
     task typecheck '型検査とテストの判定' {
       description '診断の内容と件数を比較。新規のエラー・試験の欠落を検出。'
@@ -1136,12 +1183,12 @@ views {
   }
   view surfaceEditing of surfaceTools {
     title '05・06｜特殊面と瞳をどこで変更するか'
-    description '設定と面形状を構成ごとに管理。光路図と積分評価は目的別に光線を選ぶ。'
+    description '設定と面形状を構成ごとに管理。光学配置と積分評価は目的別に光線を選ぶ。'
     autoLayout TopBottom 36 30
     rank same { lens, settings }
     rank same { layout, results, solver }
     include *
-    style lens, coefficients, settings, project, layout, results, solver {
+    style lens, coefficients, zones, settings, project, layout, results, solver {
       textSize lg
       padding sm
     }
@@ -1184,13 +1231,13 @@ views {
     include proof with { navigateTo checks }
   }
   view surfaceShapeReview of surfaceReview {
-    title '02・05｜拡張データの式・形状評価と面のSAG'
+    title '02・05｜拡張データの式・形状評価・SAGとレンズ図面'
     description '面の式は下書きに追随する。設計値の評価は、確認したい量と基準を選んで実行する。'
     autoLayout LeftRight 34 26
     rank same { equation, survey, heights }
-    rank same { local, sag, gap, scope, sagView }
+    rank same { local, sag, gap, scope, sagView, drawing }
     include *
-    style draft, equation, survey, local, sag, gap, scope, design, committed, heights, sagView {
+    style draft, equation, survey, local, sag, gap, scope, design, committed, heights, sagView, drawing {
       textSize lg
       padding sm
     }
@@ -1261,7 +1308,7 @@ views {
   }
   view requirementPath of merit {
     title '02・08｜評価・制約と外部ソフトの照合'
-    description '75項目を両環境で確認。波面はOptilandの実光線から再構成し、経路・カメラ・式の14項目は個別に検査します。'
+    description '82項目を両環境で確認。波面はOptilandの実光線から再構成し、半画角・ゾーン・分岐光路・位相・カメラ・式の21項目は個別に検査します。'
     autoLayout TopBottom 34 27
     rank same { browser, host }
     rank same { regression, optiland, external }
@@ -1290,11 +1337,18 @@ views {
     autoLayout TopBottom 40 32
     rank same { browser, native, general }
     include *
-    style request, select, browser, native, general, output, parity {
+    style request, angular, select, browser, native, general, output, parity {
       textSize lg
       padding sm
     }
     include parity with { navigateTo checks }
+  }
+  view interferogram of current.fringes {
+    title '02・05・06｜干渉縞をどこで比較するか'
+    description '単一波面と2光路は評価する座標と位相基準が異なる。検出面での平面波の手入力も同じ画面で扱う。'
+    autoLayout TopBottom 42 32
+    include *
+    style mode, single, pair, combine, plane, check { textSize lg }
   }
   view executionUi of current.execution {
     title '05・06・07・08｜計算経路の表示'

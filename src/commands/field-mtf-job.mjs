@@ -1,4 +1,4 @@
-import { opticalWorkersEnabled } from '../shared/optical-worker-mode.ts';
+import { opticalWasmWorkerLimit, opticalWorkersEnabled } from '../shared/optical-worker-mode.ts';
 import { calculateFieldMtf, prepareFieldMtf } from '../../evaluation/field-mtf-batch.mjs';
 
 export async function runFieldMtf(step, activeModel, timeoutMs, {onMtfProgress, signal} = {}) {
@@ -25,7 +25,7 @@ export async function runFieldMtf(step, activeModel, timeoutMs, {onMtfProgress, 
     // Each worker owns its WASM heap. Use one for large grids and leave a core for the UI.
     const maxGrid = Math.max(...conditions.sampling.map(s => s.grid));
     const workerCount = Math.max(1, Math.min(fields.length, (navigator.hardwareConcurrency || 2) - 1,
-      Math.floor(4 * 257 ** 2 / maxGrid ** 2), 4));
+      Math.floor(4 * 257 ** 2 / maxGrid ** 2), opticalWasmWorkerLimit(4)));
     const byField = new Array(fields.length);
     let completed = 0;
     onMtfProgress?.({completed,total:fields.length});

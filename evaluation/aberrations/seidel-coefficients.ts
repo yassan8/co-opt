@@ -102,11 +102,11 @@ function getPrimaryWavelength() {
     
     // Find the row marked as "Primary Wavelength"
     const primaryRow = sourceData.find(row => 
-        row.primary && row.primary.toLowerCase().includes('primary')
+        /primary|^true$/i.test(String(row.primary))
     );
     
-    if (primaryRow && isFinite(parseFloat(primaryRow.wavelength))) {
-        const primaryWavelength = parseFloat(primaryRow.wavelength);
+    if (primaryRow && isFinite(parseFloat(String(primaryRow.wavelength)))) {
+        const primaryWavelength = parseFloat(String(primaryRow.wavelength));
         console.log(`📊 Primary wavelength: ${primaryWavelength.toFixed(7)} μm`);
         return primaryWavelength;
     }
@@ -130,7 +130,7 @@ function getWavelengthRange() {
     let maxWavelength = -Infinity;
     
     sourceData.forEach(row => {
-        const wavelength = parseFloat(row.wavelength);
+        const wavelength = parseFloat(String(row.wavelength));
         if (isFinite(wavelength)) {
             if (wavelength < minWavelength) minWavelength = wavelength;
             if (wavelength > maxWavelength) maxWavelength = wavelength;
@@ -153,7 +153,10 @@ function getWavelengthRange() {
  * @param {Array} objectRows - Object table data for field angle
  * @returns {Object} Seidel coefficients for each surface and totals
  */
-export function calculateSeidelCoefficients(opticalSystemRows, wavelength = 0.5875618, objectRows = null, options = {}) {
+export function calculateSeidelCoefficients(opticalSystemRows, wavelength = 0.5875618, objectRows = null, options: {
+    referenceFocalLengthOverride?: number;
+    chromaticOverrides?: { lambdaShort?: number; lambdaLong?: number; referenceWavelength?: number };
+} = {}) {
     opticalSystemRows = classicalSeidelRows(opticalSystemRows);
     console.log('🔬 Calculating Seidel coefficients...');
     
@@ -697,7 +700,9 @@ export function calculateSeidelCoefficients(opticalSystemRows, wavelength = 0.58
         III: 0, // AS
         P: 0,   // Petzval sum
         IV: 0,  // Field Curvature
-        V: 0    // Distortion
+        V: 0,   // Distortion
+        LCA: 0,
+        TCA: 0
     };
     
     surfaceCoefficients.forEach(coeff => {
@@ -1801,7 +1806,7 @@ function performChiefRayTraceWithColorAtSurface(opticalSystemRows, targetSurface
     traceData.push({
         surface: 0,
         height: h,
-        alpha: u,
+        alpha,
         n: n1
     });
     
@@ -1920,7 +1925,7 @@ function calculateSurfaceSeidelCoefficients(
     // 曲率
     const radius = parseFloat(surface.radius);
     let r = 0;
-    if (radius !== 0 && isFinite(radius) && radius !== 'INF' && radius !== Infinity) {
+    if (Number.isFinite(radius) && radius !== 0) {
         r = radius;
     }
     

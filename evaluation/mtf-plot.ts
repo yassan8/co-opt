@@ -37,7 +37,7 @@ type MtfPlotOptions = {
     samplingPoints?: number;
     containerElement?: HTMLElement | null;
     onProgress?: (evt: { percent: number; message?: string }) => void;
-    opdDisplayMode?: string;
+    opdDisplayMode?: import('../src/shared/contracts/optics').NativeOpdMapRequest['opdDisplayMode'];
     defocusShiftMm?: number;
     skipPlot?: boolean;
     showDiffractionLimit?: boolean;
@@ -59,7 +59,7 @@ type ThroughFocusMtfOptions = {
     zeroPadTo?: number;
     containerElement?: HTMLElement | null;
     onProgress?: (evt: { percent: number; message?: string; trace?: any; subMessage?: string }) => void;
-    opdDisplayMode?: string;
+    opdDisplayMode?: import('../src/shared/contracts/optics').NativeOpdMapRequest['opdDisplayMode'];
 };
 
 type FieldMtfOptions = {
@@ -75,7 +75,7 @@ type FieldMtfOptions = {
     zeroPadTo?: number;
     containerElement?: HTMLElement | null;
     onProgress?: (evt: { percent: number; message?: string; trace?: any; subMessage?: string }) => void;
-    opdDisplayMode?: string;
+    opdDisplayMode?: import('../src/shared/contracts/optics').NativeOpdMapRequest['opdDisplayMode'];
     fieldAxisMode?: 'auto' | 'angle' | 'height';
 };
 
@@ -87,7 +87,7 @@ type MtfComparisonOptions = {
     samplingPoints?: number;
     containerElement?: HTMLElement | null;
     onProgress?: (evt: { percent: number; message?: string }) => void;
-    opdDisplayMode?: string;
+    opdDisplayMode?: import('../src/shared/contracts/optics').NativeOpdMapRequest['opdDisplayMode'];
     defocusShiftMm?: number;
     zeroPadTo?: number;
     showDelta?: boolean;
@@ -2192,8 +2192,6 @@ async function showThroughFocusMTFDiagram({
                 const sagCurve = Array.isArray(nativeMtf?.mtfSagittal) ? nativeMtf.mtfSagittal : [];
                 const frequencyAxis = Array.isArray(nativeMtf?.frequencyAxis)
                     ? nativeMtf.frequencyAxis
-                    : Array.isArray(nativeMtf?.frequencies)
-                        ? nativeMtf.frequencies
                         : [];
                 const sampleAtFrequency = (curve: any[]) => {
                     if (frequencyAxis.length === 0 || curve.length !== frequencyAxis.length) return Number.NaN;

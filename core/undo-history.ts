@@ -58,16 +58,16 @@ export class Command {
     return 'cmd_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
   }
   
-  execute(): void {
+  execute(): void | Promise<void> {
     throw new Error('execute() must be implemented by subclass');
   }
   
-  undo(): void {
+  undo(): void | Promise<void> {
     throw new Error('undo() must be implemented by subclass');
   }
   
-  redo(): void {
-    this.execute();
+  redo(): void | Promise<void> {
+    return this.execute();
   }
 }
 
@@ -812,11 +812,11 @@ export class UndoHistory {
     try {
       const result = command.undo();
       this.redoStack.push(command);
-      if (result && typeof (result as any).then === 'function') {
+      if (result) {
         // Async undo: keep isExecuting=true until the promise settles to prevent
         // table-change events triggered by loadActiveConfigurationToTables from
         // being recorded as new undo commands.
-        (result as Promise<any>).catch(() => {}).finally(() => {
+        void result.catch(() => {}).finally(() => {
           this.isExecuting = false;
           this.notifyListeners();
         });
@@ -845,8 +845,8 @@ export class UndoHistory {
     try {
       const result = command.execute();
       this.undoStack.push(command);
-      if (result && typeof (result as any).then === 'function') {
-        (result as Promise<any>).catch(() => {}).finally(() => {
+      if (result) {
+        void result.catch(() => {}).finally(() => {
           this.isExecuting = false;
           this.notifyListeners();
         });

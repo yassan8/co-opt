@@ -47,7 +47,7 @@ export async function getSystemContext() {
         ? activeCfg.object
         : getObjectRows();
     // Source is global (shared across configurations).
-    const sourceRows = getSourceRows();
+    const sourceRows = getSourceRows(typeof window === 'undefined' ? undefined : window.tableSource);
 
     const toNumberOrNull = (v) => {
         if (v === '' || v === null || v === undefined) return null;
@@ -151,6 +151,7 @@ export async function getSystemContext() {
             surfaceCount: Array.isArray(opticalRows) ? opticalRows.length : 0,
             sourceCount: Array.isArray(sourceRows) ? sourceRows.length : 0,
             objectCount: Array.isArray(objectRows) ? objectRows.length : 0,
+            primaryWavelengthUm: null as number | null,
         },
         preflightIssues,
         steps: []
@@ -179,12 +180,16 @@ export async function getSystemContext() {
 
     diagnostics.inputs.primaryWavelengthUm = primaryWavelengthUm;
 
-    let performance = {};
+    let performance: {
+        diagnostics: typeof diagnostics; error?: string;
+        focalLength?: number; fNumber?: number; magnification?: number;
+        seidel?: Record<'spherical' | 'coma' | 'astigmatism' | 'fieldCurvature' | 'distortion' | 'lca' | 'tca', number | null>;
+    };
     let paraxial = null;
     let seidel = null;
 
     try {
-        paraxial = calculateParaxialData(opticalRows, sourceRows, objectRows);
+        paraxial = calculateParaxialData(opticalRows, primaryWavelengthUm);
         diagnostics.steps.push({ step: 'paraxial', ok: true });
     } catch (e) {
         diagnostics.steps.push({ step: 'paraxial', ok: false, error: formatError(e) });
@@ -226,7 +231,8 @@ export async function getSystemContext() {
         const g = (typeof globalThis !== 'undefined') ? globalThis : null;
         if (!g) return null;
 
-        const out = {};
+        type SnapshotKey = 'wavefront' | 'opdLastRay' | 'psfError' | 'psfLastResult' | 'psfUI' | 'lastUserSurfaceEdit';
+        const out: Partial<Record<SnapshotKey, Record<string, unknown>>> = {};
 
         try {
             const wfMeta = getLastWavefrontMeta(g) || null;

@@ -3,7 +3,9 @@ import { allSurfaces, LayoutSurfaceRange, shownSurfaces, type LayoutRange } from
 import { LayoutPreference, PhoneNavigation, usePhoneLayout } from './PhoneLayout';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { AnalysisOptions } from './AnalysisOptions';
+import { LayoutNavigation } from './LayoutNavigation';
 import { analysisProgress } from '../shared/analysis-language';
+import { MapPaletteField } from './MapPaletteField';
 import { OpticalPaletteField } from './OpticalPaletteField';
 import { LayoutDisplayControls } from './LayoutDisplayControls';
 import { onPaletteChange } from '../shared/optical-palette';
@@ -41,6 +43,7 @@ import { isInSection } from '../../optical/section-plane';
 import type { BasicAnalysisType } from './BasicAnalysisPage';
 const GhostPage = lazy(() => import('./GhostPage'));
 const IlluminationPage = lazy(() => import('./IlluminationPage'));
+const LensDrawing = lazy(() => import('./drawing/LensDrawing'));
 const SurfaceSag = lazy(() => import('./SurfaceSag'));
 const GlassMapPage = lazy(() => import('./GlassMapPage'));
 const BasicAnalysisPage = lazy(() => import('./BasicAnalysisPage').then(m => ({ default: m.BasicAnalysisPage })));
@@ -57,7 +60,7 @@ import {
   fitVisibleLayout,
   fitVisibleCamera,
   hasIndependentLayout,
-  resizeFittedSection,
+  resizeFittedView,
   SUBSYSTEM_RAY_STATUS_EVENT,
   PORT_ROUTED_RENDER_STATUS_EVENT,
   RENDER_CONNECTIONS_STORAGE_KEY,
@@ -72,6 +75,7 @@ const CoherentInterferometerPage = lazy(() => import('./CoherentInterferometerEn
 import { cloneOptimizeConfigWithLiveObjectRows, missingSpotInput } from './optimize-run-config';
 import { observeRequirementScore, requirementTableScore } from '../../optimization/requirement-score';
 import { invalidateLensRequirements } from '../../data/configuration-lens-values';
+const ZernikeAnalysisPage = lazy(() => import('./ZernikeAnalysisPage'));
 const WavefrontAnalysisPage = lazy(() => import('./WavefrontAnalysisPage').then(m => ({ default: m.WavefrontAnalysisPage })));
 import { AnalysisRayCountField } from './AnalysisRayCountField';
 import {
@@ -137,6 +141,7 @@ import {
   formatOptimizeElapsed,
   shouldAppendOptimizeConsoleRow,
 } from './optimize-console-format.ts';
+import { ImageSpaceSettings, ImageSpaceView } from './ImageSpace';
 import { SurfaceSession, installSurfaceSession, useShapeOptimization, ShapeOptimizer } from './SurfaceSession';
 import { newShape } from '../analysis/surface-contract.mjs';
 import { layoutFacesChanged, publishOpticalLayout } from './publish-optical-layout';
@@ -145,10 +150,12 @@ import { HistoryActions } from './HistoryActions';
 import { calculateMdiTileLayout, recallMdiLayout, rememberMdiLayout, optimizerViewEvent, optimizerStatusEvent, optimizerWindow, type MonitorWindow, type MdiTileRect, type MdiWindowLayout } from './mdi-layout.ts';
 
 const SURFACE_COLOR_OVERRIDES_STORAGE_KEY = 'coopt.surfaceColorOverrides';
+import { drawingOptionsEvent } from './subsystem-solids';
 const RENDER_SHOW_LABELS_KEY = 'coopt.render.showDesignIntentLabels';
 const RENDER_SHOW_PRINCIPAL_POINTS_KEY = 'coopt.render.showPrincipalPointLabels';
 const RENDER_SHOW_SURFACE_NUMBERS_KEY = 'coopt.render.showSurfaceNumberLabels';
 const RENDER_SHOW_SOLIDS_KEY = 'coopt.render.showSolids';
+const RENDER_GRID_KEY = 'coopt.render.referenceGrid';
 const RENDER_SHOW_SECTION_CUT_KEY = 'coopt.render.showSectionCut';
 const RENDER_SECTION_ANGLE_KEY = 'coopt.render.sectionAngleDegrees';
 const RENDER_DESIGN_INTENT_SYNC_KEY = 'coopt.render.designIntentLiveSync';
@@ -757,7 +764,7 @@ function appendDirectStopCardinalRenderRays(
 function normalizeExactSectionCandidates(
   candidates: Array<{ rayStart: any; type: string; side: string; rayPath: any[] }>,
   axis: 'YZ' | 'XZ' | 'BOTH',
-): Array<{ rayStart: any; type: string; side: string; rayPath: any[] }> {
+): Array<{ rayStart: any; type: string; side: string; rayPath: any[]; __cooptStopXCoord?: number; __cooptStopYCoord?: number; __cooptStopAxisCoord?: number }> {
   if (!Array.isArray(candidates) || candidates.length === 0 || axis === 'BOTH') return Array.isArray(candidates) ? candidates : [];
 
   const primaryCoord = (entry: any) => {
@@ -2331,7 +2338,7 @@ function buildExactLowCountRenderRaysForObjects(
               disableCrossExtent: true,
               crossType,
               exactCrossBeamSampling: true,
-              displayAxisAlignedSampling: axis !== 'BOTH',
+              displayAxisAlignedSampling: true,
               preserveChiefNormalEmissionPlane: true,
             }
           );
@@ -4281,6 +4288,7 @@ function DesktopSettingsPage() {
         <div className="settings-section-title">{uiText('Colours for layout and analysis')}</div>
         <OpticalPaletteField target="layout" />
         <OpticalPaletteField target="analysis" />
+        <MapPaletteField />
       </div>
 
       <div {...panel('quadrature')}>
@@ -4317,6 +4325,7 @@ function DesktopSettingsPage() {
         </div>
         <div className="settings-note">{uiText("Changes take effect on the next calculation.")}</div>
 
+        <ImageSpaceSettings>
         <div className="settings-subtitle">{uiText("OPD Reference")}</div>
         <div className="settings-section-help">
           {uiText("Select the reference used for OPD, wavefront, PSF, and MTF calculations.")}
@@ -4484,6 +4493,7 @@ function DesktopSettingsPage() {
           </label>
           </div>
         </details>
+        </ImageSpaceSettings>
       </div>
 
       <div {...panel('glass')}>
@@ -4609,6 +4619,9 @@ export default function App() {
   const [renderExportFormat, setRenderExportFormat] = useState<'fcstd' | 'solid-stl' | 'surface-stl'>(() => (
     isTauriRuntime() ? 'fcstd' : 'solid-stl'
   ));
+  const [renderGrid, setRenderGrid] = useState(() => {
+    try { return localStorage.getItem(RENDER_GRID_KEY)==='true'; } catch { return false; }
+  });
   const [renderShowSolids, setRenderShowSolids] = useState<boolean>(() => {
     try {
       return localStorage.getItem(RENDER_SHOW_SOLIDS_KEY) === 'true'
@@ -6652,7 +6665,7 @@ export default function App() {
       const aspect = width / height;
       const scene = w.scene ?? w.getScene?.();
       const controls = w.controls ?? w.getControls?.();
-      if (resizeFittedSection(camera, controls?.target, scene?.userData.renderSectionAxis, aspect)) return;
+      if (resizeFittedView(camera, controls?.target, scene?.userData.renderSectionAxis, aspect)) return;
       const currentHeight = (camera.top - camera.bottom) || 1;
       const centerX = (camera.left + camera.right) / 2;
       const centerY = (camera.top + camera.bottom) / 2;
@@ -8487,6 +8500,7 @@ const collectLegacyCrossRays = async (
     try {
       localStorage.setItem(RENDER_SHOW_LABELS_KEY, renderShowDesignIntentLabels ? 'true' : 'false');
     } catch (_) {}
+    if (hasIndependentLayout()) { window.dispatchEvent(new Event(drawingOptionsEvent)); return; }
     scheduleRenderRedraw().catch(() => {
       setRenderWindowStatus('Draw failed');
     });
@@ -8497,6 +8511,7 @@ const collectLegacyCrossRays = async (
     try {
       localStorage.setItem(RENDER_SHOW_PRINCIPAL_POINTS_KEY, renderShowPrincipalPointLabels ? 'true' : 'false');
     } catch (_) {}
+    if (hasIndependentLayout()) { window.dispatchEvent(new Event(drawingOptionsEvent)); return; }
     scheduleRenderRedraw().catch(() => {
       setRenderWindowStatus('Draw failed');
     });
@@ -8507,6 +8522,7 @@ const collectLegacyCrossRays = async (
     try {
       localStorage.setItem(RENDER_SHOW_SURFACE_NUMBERS_KEY, renderShowSurfaceNumberLabels ? 'true' : 'false');
     } catch (_) {}
+    if (hasIndependentLayout()) { window.dispatchEvent(new Event(drawingOptionsEvent)); return; }
     scheduleRenderRedraw().catch(() => {
       setRenderWindowStatus('Draw failed');
     });
@@ -8519,6 +8535,7 @@ const collectLegacyCrossRays = async (
       localStorage.setItem(RENDER_SHOW_SECTION_CUT_KEY, renderShowSectionCut ? 'true' : 'false');
       localStorage.setItem(RENDER_SECTION_ANGLE_KEY, String(renderSectionAngle));
     } catch (_) {}
+    if (hasIndependentLayout()) { window.dispatchEvent(new Event(drawingOptionsEvent)); return; }
     scheduleRenderRedraw().catch(() => {
       setRenderWindowStatus('Draw failed');
     });
@@ -9328,7 +9345,7 @@ const collectLegacyCrossRays = async (
 
   useEffect(() => {
     if (!analysisWindowMode.enabled) return;
-    if (analysisWindowMode.analysis === 'astigmatism' || analysisWindowMode.analysis === 'glass-map') return;
+    if (analysisWindowMode.analysis === 'astigmatism' || analysisWindowMode.analysis === 'glass-map' || analysisWindowMode.analysis === 'zernike') return;
     if (analysisWindowMode.analysis === 'ghost' || analysisWindowMode.analysis === 'relative-illumination' || analysisWindowMode.analysis === 'chromatic-focus' || analysisWindowMode.analysis === 'mtf' || analysisWindowMode.analysis === 'through-focus-mtf' || analysisWindowMode.analysis === 'field-mtf' || analysisWindowMode.analysis === 'distortion' || analysisWindowMode.analysis === 'distortion-grid' || analysisWindowMode.analysis === 'spot-diagram' || analysisWindowMode.analysis === 'spherical-aberration' || analysisWindowMode.analysis === 'magnification-chromatic-aberration' || analysisWindowMode.analysis === 'integrated-aberration' || analysisWindowMode.analysis === 'transverse-aberration' || analysisWindowMode.analysis === 'opd-fan' || analysisWindowMode.analysis === 'through-focus-spot' || analysisWindowMode.analysis === 'opd' || analysisWindowMode.analysis === 'psf' || analysisWindowMode.analysis === 'multi-field-psf' || analysisWindowMode.analysis === 'image-simulation' || analysisWindowMode.analysis === 'sensitivity-analysis' || analysisWindowMode.analysis === 'tolerance-analysis') return;
 
     let restoreOpener: (() => void) | null = null;
@@ -9421,7 +9438,7 @@ const collectLegacyCrossRays = async (
       'psf': 'Point Spread Function',
       'multi-field-psf': 'Multi-Field PSF',
       'image-simulation': 'Image Simulation',
-      'coherent-interferometer': 'Coherent Signal',
+      'coherent-interferometer': 'Interferogram',
       'sensitivity-analysis': 'Sensitivity Analysis',
       'tolerance-analysis': 'Tolerance Analysis',
       'mtf': 'Modulation Transfer Function',
@@ -9429,7 +9446,7 @@ const collectLegacyCrossRays = async (
       'through-focus-mtf': 'Through-Focus MTF',
       'field-mtf': 'Field MTF',
     };
-    const reactManagedAnalysis = new Set(['ghost', 'relative-illumination', 'chromatic-focus', 'mtf', 'through-focus-mtf', 'field-mtf', 'distortion', 'distortion-grid', 'spot-diagram', 'spherical-aberration', 'magnification-chromatic-aberration', 'integrated-aberration', 'transverse-aberration', 'opd-fan', 'through-focus-spot', 'opd', 'psf', 'multi-field-psf', 'image-simulation', 'coherent-interferometer', 'sensitivity-analysis', 'tolerance-analysis']);
+    const reactManagedAnalysis = new Set(['zernike', 'ghost', 'relative-illumination', 'chromatic-focus', 'mtf', 'through-focus-mtf', 'field-mtf', 'distortion', 'distortion-grid', 'spot-diagram', 'spherical-aberration', 'magnification-chromatic-aberration', 'integrated-aberration', 'transverse-aberration', 'opd-fan', 'through-focus-spot', 'opd', 'psf', 'multi-field-psf', 'image-simulation', 'coherent-interferometer', 'sensitivity-analysis', 'tolerance-analysis']);
 
     const targetButtonId = analysisButtonMap[analysisWindowMode.analysis];
     const targetPopupTitle = analysisPopupTitleMap[analysisWindowMode.analysis];
@@ -9528,7 +9545,7 @@ const collectLegacyCrossRays = async (
   if (analysisWindowMode.analysis === 'relative-illumination') return <IlluminationPage />;
   if (analysisWindowMode.analysis === 'chromatic-focus') return <ChromaticFocusPage />;
   if (analysisWindowMode.analysis === 'mtf' || analysisWindowMode.analysis === 'through-focus-mtf' || analysisWindowMode.analysis === 'field-mtf') {
-    return <MtfAnalysisPage type={analysisWindowMode.analysis as any} />;
+    return <ImageSpaceView type={analysisWindowMode.analysis}><MtfAnalysisPage type={analysisWindowMode.analysis} /></ImageSpaceView>;
   }
 
   if (analysisWindowMode.analysis === 'distortion' || analysisWindowMode.analysis === 'distortion-grid') {
@@ -9540,16 +9557,17 @@ const collectLegacyCrossRays = async (
     return analysisWindowMode.analysis==='spot-diagram'?<SurfaceSession view="spot">{analysis}</SurfaceSession>:analysis;
   }
 
+  if (analysisWindowMode.analysis === 'zernike') return <ZernikeAnalysisPage />;
   if (analysisWindowMode.analysis === 'opd') {
     return <SurfaceSession view="opd"><WavefrontAnalysisPage /></SurfaceSession>;
   }
 
   if (analysisWindowMode.analysis === 'psf') {
-    return <PsfAnalysisPage />;
+    return <ImageSpaceView type="psf"><PsfAnalysisPage /></ImageSpaceView>;
   }
 
   if (analysisWindowMode.analysis === 'multi-field-psf') {
-    return <MultiFieldPsfPage />;
+    return <ImageSpaceView type="multi-field-psf"><MultiFieldPsfPage /></ImageSpaceView>;
   }
 
   if (analysisWindowMode.analysis === 'coherent-interferometer') {
@@ -9968,7 +9986,7 @@ const collectLegacyCrossRays = async (
         let renderSyncSequence = 0;
         let lastRenderSyncAt = 0;
         const RENDER_SYNC_MIN_INTERVAL_MS = 400;
-        const renderSyncQueue: Array<{ rows: any[]; finalizeAutoSemidia?: boolean }> = [];
+        const renderSyncQueue: Array<{ rows: any[]; finalizeAutoSemidia?: boolean; systemConfig?: any }> = [];
         let renderSyncInFlight = false;
         let renderSyncDrainPromise: Promise<void> | null = null;
         let lastQueuedRenderSyncSignature = '';
@@ -10083,6 +10101,7 @@ const collectLegacyCrossRays = async (
         };
 
         const resolveRowsForRender = (rowsFromProgress?: any[]): any[] => {
+          if (rowsFromProgress?.length) return cloneJsonLocal(rowsFromProgress) || rowsFromProgress;
           let rowsForRender: any[] = [];
           try {
             const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
@@ -10107,8 +10126,23 @@ const collectLegacyCrossRays = async (
           return Array.isArray(rowsForRender) ? (cloneJsonLocal(rowsForRender) || rowsForRender) : [];
         };
 
+        // In the MDI workspace only the live layout consumes an intermediate
+        // prescription. Keep previews local to that frame. The final result
+        // still goes to storage for newly opened windows and cross-WebView IPC.
+        const layoutFrame = () => (hostWindow as Window).document.querySelector<HTMLIFrameElement>(
+          'iframe[data-coopt-window="render"]')?.contentWindow as any;
+        const directPreview = () => hostWindow !== w && (!hostWindow.popup3DWindow || hostWindow.popup3DWindow.closed);
+
         const performRenderSync = async (rowsForRender: any[], options?: { finalizeAutoSemidia?: boolean; force?: boolean; systemConfig?: any }) => {
           if (!optAutoRenderOnAccept && options?.force !== true) return;
+          if (!options?.force && directPreview()) {
+            const frame = layoutFrame();
+            if (typeof frame?.__cooptRenderWindowRedraw !== 'function') return;
+            const objectRows = getRenderObjectRows(hostWindow, rowsForRender);
+            if (options?.systemConfig) frame.__cooptPendingRenderSystemConfig = options.systemConfig;
+            await frame.__cooptRenderWindowRedraw(rowsForRender, undefined, objectRows);
+            return;
+          }
 
           const renderRows = await materializeAutoImageSemidiaForRender(rowsForRender, options?.finalizeAutoSemidia === true);
 
@@ -10122,7 +10156,7 @@ const collectLegacyCrossRays = async (
           const systemConfig = options?.systemConfig ?? (() => {
             try {
               const cfg = getSystemConfigFromWindow(hostWindow as any);
-              return cfg && typeof cfg === 'object' ? (cloneJson(cfg) || cfg) : null;
+              return cfg && typeof cfg === 'object' ? (cloneJsonLocal(cfg) || cfg) : null;
             } catch (_) {
               return null;
             }
@@ -10255,7 +10289,7 @@ const collectLegacyCrossRays = async (
               if (!Array.isArray(nextRows) || nextRows.length === 0) continue;
               const nextSignature = buildRenderRowsSignature(nextRows);
               if (nextSignature && nextSignature === lastCompletedRenderSyncSignature) continue;
-              await performRenderSync(nextRows, { finalizeAutoSemidia: nextRequest?.finalizeAutoSemidia === true });
+              await performRenderSync(nextRows, nextRequest);
               lastCompletedRenderSyncSignature = nextSignature;
             }
           } finally {
@@ -10263,7 +10297,8 @@ const collectLegacyCrossRays = async (
           }
         };
 
-        const requestRenderSync = (rowsFromProgress?: any[], options?: { finalizeAutoSemidia?: boolean }) => {
+        const requestRenderSync = (rowsFromProgress?: any[], options?: { finalizeAutoSemidia?: boolean; systemConfig?: any }) => {
+          if (directPreview() && !layoutFrame()) return;
           const rowsForRender = resolveRowsForRender(rowsFromProgress);
           if (!Array.isArray(rowsForRender) || rowsForRender.length === 0) return;
           const signature = buildRenderRowsSignature(rowsForRender);
@@ -10273,7 +10308,7 @@ const collectLegacyCrossRays = async (
           if (renderSyncInFlight) {
             renderSyncQueue.length = 0;
           }
-          renderSyncQueue.push({ rows: rowsForRender, finalizeAutoSemidia: options?.finalizeAutoSemidia === true });
+          renderSyncQueue.push({ rows: rowsForRender, ...options });
           lastQueuedRenderSyncSignature = signature;
           if (!renderSyncDrainPromise) {
             const pendingDrain = drainRenderSyncQueue().catch((error) => {
@@ -10556,7 +10591,8 @@ const collectLegacyCrossRays = async (
               const configurations = ev.acceptedSystemConfig.configurations.map(({ id, opticalSubsystems }) => ({ id, opticalSubsystems }));
               sendLensPreview({ runId: previewRunId, phase: 'accepted', configurations });
               if (optAutoRenderOnAccept && acceptedRows.length) {
-                acceptedRender = performRenderSync(acceptedRows, { systemConfig: ev.acceptedSystemConfig });
+                if (directPreview()) requestRenderSync(acceptedRows, { systemConfig: ev.acceptedSystemConfig });
+                else acceptedRender = performRenderSync(acceptedRows, { systemConfig: ev.acceptedSystemConfig });
               }
             } else if (!isSqp && optAutoRenderOnAccept
               && acceptedRows.length > 0
@@ -10893,15 +10929,15 @@ const collectLegacyCrossRays = async (
           afterHostRowsSnapshot = resultRowsSnapshot.length > 0 ? resultRowsSnapshot : loadHostRowsSnapshot();
         } catch (_) {}
 
+        // Finish any running preview before committing a result, even on Stop.
+        renderSyncQueue.length = 0;
+        if (renderSyncDrainPromise) await renderSyncDrainPromise;
         if (!tsAborted) {
           try {
             const rowsAfter = Array.isArray(committedRowsSnapshot) && committedRowsSnapshot.length > 0
               ? (cloneJsonLocal(committedRowsSnapshot) || committedRowsSnapshot)
               : [];
             if (Array.isArray(rowsAfter) && rowsAfter.length > 0) {
-              renderSyncQueue.length = 0;
-              const pendingRenderSync = renderSyncDrainPromise;
-              if (pendingRenderSync) await pendingRenderSync;
               await performRenderSync(rowsAfter, { finalizeAutoSemidia: true, force: true });
               const applyToken = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
               const applyCreatedAt = Date.now();
@@ -10954,7 +10990,6 @@ const collectLegacyCrossRays = async (
             }
           } catch (_) {}
 
-          await finalizeHostResultSnapshot('after-done-sync');
         }
 
         tsAborted ||= !!w.__cooptOptimizeStopRequested;
@@ -12042,6 +12077,7 @@ const collectLegacyCrossRays = async (
       setRenderDesignIntentLiveSync(enabled);
       try {
         localStorage.setItem(RENDER_DESIGN_INTENT_SYNC_KEY, enabled ? 'true' : 'false');
+      window.dispatchEvent(new Event(drawingOptionsEvent));
       } catch (_) {}
       if (enabled) {
         const host = getRenderHostWindow();
@@ -12232,6 +12268,13 @@ const collectLegacyCrossRays = async (
                 <label className="render-option-toggle"><input type="checkbox" checked={renderShowPrincipalPointLabels} onChange={(e) => handleToggleRenderPrincipalPoints(e.target.checked)} />{uiText("Paraxial")}</label>
                 <label className="render-option-toggle"><input type="checkbox" checked={renderShowSurfaceNumberLabels} onChange={(e) => handleToggleRenderSurfaceNumbers(e.target.checked)} />{uiText("Surface No.")}</label>
                 <label className="render-option-toggle" title={uiText("Sync numerical edits. Changes to the surface type or order always update the layout.")}><input type="checkbox" checked={renderDesignIntentLiveSync} onChange={(e) => handleToggleRenderDesignIntentLiveSync(e.target.checked)} />{uiText("Intent Sync")}</label>
+                <label className="render-option-toggle" title={uiText("A reference grid under the optics, or in the selected coordinate plane")}>
+                  <input type="checkbox" checked={renderGrid} disabled={renderViewMode!=='3D'} onChange={e=>{
+                    const enabled=e.currentTarget.checked;
+                    setRenderGrid(enabled);
+                    try { localStorage.setItem(RENDER_GRID_KEY,String(enabled)); } catch { /* keep the session choice */ }
+                  }}/>{uiText("Reference grid")}
+                </label>
                 {renderCompareScope === 'all' && <span className="render-options-note">{renderViewMode === '3D' ? 'Compare offset applies to X-Z / Y-Z views.' : `${comparePreviewEntries.length || 0} configs, ${compareDirectionLabel}, step ${comparePreviewStep} mm, align ${compareAlignLabel}`}</span>}
               </div>
             )}
@@ -12257,8 +12300,10 @@ const collectLegacyCrossRays = async (
           <ExecutionPanel operation="render" />
           <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
             <div style={{ flex: 1, minHeight: 0, position: 'relative', background: 'var(--ray-background, #fff)', overflow: 'hidden' }}>
+              {renderViewportVisible && renderViewMode==='3D' && <LayoutNavigation grid={renderGrid}/> }
               <div
                 id="threejs-canvas-container"
+                className="layout-optics-canvas"
                 onDoubleClick={event => { if (event.button === 0) handleFitLayout(); }}
                 aria-label={uiText("Optical system 3D canvas")}
                 style={{
@@ -12336,7 +12381,7 @@ const collectLegacyCrossRays = async (
                 <span>{uiText("Right drag to pan")}</span>
               </div>
               {renderViewportVisible && <GhostOverlay mode={renderViewMode} compare={renderCompareScope==='all'} />}
-              <RenderUcsIcon />
+              {renderViewMode!=='3D' && <RenderUcsIcon />}
               <div
                 aria-hidden="true"
                 style={{
@@ -12523,7 +12568,7 @@ const collectLegacyCrossRays = async (
     { key: 'intent', label: 'Design Intent', icon: '🧩' },
     { key: 'extended', label: 'Extended data editor', icon: '▤' },
     { key: 'requirements', label: 'Requirements', icon: '📏' },
-    { key: 'literature', label: 'Patent Data Import (Beta)', icon: '📚' },
+    { key: 'literature', label: 'Patent Data Import', icon: '📚' },
   ];
 
   const variableCountSummary = (() => {
@@ -12802,6 +12847,10 @@ const collectLegacyCrossRays = async (
   };
 
   const openAnalysisMdiWindow = (value: string, label?: string) => {
+    if (value === 'lens-drawing') {
+      openMdiAuxWindow('analysis-lens-drawing', 'Lens drawing', '', { width: 1100, height: 740, x: 130, y: 55 });
+      return;
+    }
     if (value === 'sag') {
       openMdiAuxWindow('analysis-sag', 'Surface sag', '', { width: 882, height: 610, x: 166, y: 70 });
       return;
@@ -12809,6 +12858,7 @@ const collectLegacyCrossRays = async (
     const item = WIN_ANALYSIS_ITEMS.find((a) => a.value === value);
     const title = label || item?.label || (value === 'glass-map' ? 'Glass Map' : value);
     openMdiAuxWindow(`analysis-${value}`, title, buildMdiModeUrl('analysis', value),
+      value === 'zernike' ? {width: 1050, height: 705} :
       value === 'ghost' ? {width: 1140, height: 732} :
       value === 'relative-illumination' ? {width: 970, height: 676} :
       value === 'chromatic-focus' ? {width: 1080, height: 698} : undefined);
@@ -12886,7 +12936,7 @@ const collectLegacyCrossRays = async (
     try {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       const hostWindow = getRenderHostWindow();
-      const opdReferenceMode = sanitizeOpdReferenceModeSetting(
+      const focalMode = sanitizeOpdReferenceModeSetting(
         (hostWindow as any).__COOPT_OPD_REFERENCE_MODE || localStorage.getItem(OPD_REFERENCE_MODE_KEY),
       );
       const opdChiefRayMode = requestedChiefRayMode || sanitizeOpdChiefRayModeSetting(
@@ -12914,6 +12964,14 @@ const collectLegacyCrossRays = async (
       }
       const systemConfig = getSystemConfigFromWindow(hostWindow);
       const activeConfig = getActiveConfigFromSystemConfig(systemConfig);
+      const afocalPlane = activeConfig?.systemData?.imageSpace === 'afocal'
+        ? activeConfig.systemData.afocalReferencePlane ?? 'exit-pupil' : undefined;
+      const afocalRadius = afocalPlane ? Number(activeConfig?.systemData?.entrancePupilDiameterMm)/2 : 0;
+      const opdReferenceMode = afocalPlane ? 'afocal-image-space' : focalMode;
+      if (afocalPlane && (requestedFixedReferenceSphereGeometry || requestedSphereWavelengthMode || requestedChiefImagePoint
+        || requestedDisplayMode === 'referenceSphereTiltRemoved' || requestedFieldMode === 'per-wavelength' || requestedReferenceRayPupilCoordinate)) {
+        throw Error('WAV uses a primary chief plane per afocal field. Remove the sphere, point, per-wavelength field or reference-ray override.');
+      }
       const opticalSystemRows = getConfigRowsForRender(hostWindow, activeConfig, systemConfig);
       const renderedObjectRows = Array.isArray(activeConfig?.object) && activeConfig.object.length > 0
         ? activeConfig.object
@@ -12981,7 +13039,7 @@ const collectLegacyCrossRays = async (
         relativeWeight: entry.relativeWeight / primaryWeight,
       }));
       const effectiveRmsDisplayMode = Number.isFinite(requestedDefocusScale)
-        ? `pistonDefocusScaled:${Math.max(0, Math.min(1, Number(requestedDefocusScale))).toFixed(6)}`
+        ? `pistonDefocusScaled:${Math.max(0, Math.min(1, Number(requestedDefocusScale))).toFixed(6)}` as const
         : requestedDisplayMode || 'pistonRemoved';
       const backendRmsDisplayMode = effectiveRmsDisplayMode === 'referenceSphereTiltRemoved'
         ? 'pistonTiltRemoved'
@@ -12992,13 +13050,15 @@ const collectLegacyCrossRays = async (
       const primaryWavelength = primaryIndex >= 0
         ? rawWavelengths[primaryIndex]?.wavelengthUm
         : rawWavelengths[0]?.wavelengthUm;
-      if (requestedDetailedDiagnostics) {
+      if (afocalPlane) {
+        appendSystemTextLine('Reference: afocal-image-space · ' + afocalPlane + ' · primary chief per Field | RMS: ' + effectiveRmsDisplayMode);
+      } else if (requestedDetailedDiagnostics) {
         appendSystemTextLine(`Reference: ${opdReferenceMode} | Image point: ${opdReferenceSphereOptions.chiefImagePoint} | RMS: ${effectiveRmsDisplayMode} | Pupil: ${opdPupilNormalizationMode}`);
         if (requestedFixedReferenceSphereGeometry) appendSystemTextLine('Reference sphere geometry: fixed from chief-ray primary-wavelength result per Field');
         appendSystemTextLine(`Reference sphere wavelength: ${opdReferenceSphereOptions.referenceSphereWavelengthMode} (primary=${Number(primaryWavelength ?? 0).toFixed(6)}um)`);
         appendSystemTextLine(`Pupil radius: ${pupilRadiusOverrideMm != null ? `${pupilRadiusOverrideMm.toFixed(6)} mm (command override)` : 'native-derived from optical system and vignetting'}`);
       }
-      appendSystemTextLine(`OPD conditions: ${requestedFieldMode === 'per-wavelength' ? 'Per-wavelength Field' : 'Primary-fixed Field'} | ${pupilRadiusOverrideMm != null ? 'command pupil override' : 'native-derived pupil'} | reference ray X=${Number(referenceRayPupilCoordinate?.x ?? 0).toFixed(6)}, Y=${Number(referenceRayPupilCoordinate?.y ?? 0).toFixed(6)}`);
+      appendSystemTextLine(`OPD conditions: ${requestedFieldMode === 'per-wavelength' ? 'Per-wavelength Field' : 'Primary-fixed Field'} | ${pupilRadiusOverrideMm != null ? 'command pupil override' : afocalRadius > 0 ? 'saved entrance pupil' : 'native-derived pupil'} | reference ray X=${Number(referenceRayPupilCoordinate?.x ?? 0).toFixed(6)}, Y=${Number(referenceRayPupilCoordinate?.y ?? 0).toFixed(6)}`);
       appendSystemTextLine(' Field  Wavel.  Rel.Wgt        RMS/lambda');
       appendSystemTextLine('------------------------------------------');
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -13006,7 +13066,7 @@ const collectLegacyCrossRays = async (
         import('../desktop/ipc/client.ts'),
         import('../../raytracing/core/ray-paraxial.ts'),
       ]);
-      const tracedObjectRows = await normalizeTransverseObjectRowsForImageHeight(
+      const tracedObjectRows = afocalPlane ? objectRows : await normalizeTransverseObjectRowsForImageHeight(
         opticalSystemRows,
         sourceRows,
         objectRows,
@@ -13026,7 +13086,7 @@ const collectLegacyCrossRays = async (
       const primaryPupils = calculatePupilsByNewSpec(opticalSystemRows, Number(primaryWavelength));
       const entrancePupilPositionFromFirstSurfaceMm = Number(primaryPupils?.entrancePupil?.position);
       const derivedEntrancePupilDiameterMm = Number(primaryPupils?.entrancePupil?.diameter);
-      const effectivePupilRadiusMm = pupilRadiusOverrideMm
+      const effectivePupilRadiusMm = pupilRadiusOverrideMm ?? (afocalRadius>0 ? afocalRadius : undefined)
         ?? (Number.isFinite(derivedEntrancePupilDiameterMm) && derivedEntrancePupilDiameterMm > 0
           ? derivedEntrancePupilDiameterMm / 2
           : undefined);
@@ -13181,10 +13241,10 @@ const collectLegacyCrossRays = async (
               wavelengthUm: wavelength.wavelengthUm,
               gridSize: requestedGridSize,
               pupilRadiusMm: effectivePupilRadiusMm,
-              entrancePupilPositionFromFirstSurfaceMm: Number.isFinite(entrancePupilPositionFromFirstSurfaceMm)
+              entrancePupilPositionFromFirstSurfaceMm: !afocalPlane && Number.isFinite(entrancePupilPositionFromFirstSurfaceMm)
                 ? entrancePupilPositionFromFirstSurfaceMm
                 : undefined,
-              exitPupilPositionFromLastSurfaceMm: Number.isFinite(exitPupilPositionFromLastSurfaceMm)
+              exitPupilPositionFromLastSurfaceMm: !afocalPlane && Number.isFinite(exitPupilPositionFromLastSurfaceMm)
                 ? exitPupilPositionFromLastSurfaceMm
                 : undefined,
               pupilSamplingMode: 'entrance',
@@ -13195,6 +13255,7 @@ const collectLegacyCrossRays = async (
               referenceSphereOptions: opdReferenceSphereOptions,
               referenceSphereGeometry: fixedReferenceSphereGeometry,
               referenceMode: opdReferenceMode,
+              afocalReferencePlane: afocalPlane,
               opdDisplayMode: backendRmsDisplayMode,
             });
           } catch (error) {
@@ -13213,7 +13274,10 @@ const collectLegacyCrossRays = async (
             : nativeRms;
           if (!Number.isFinite(rms)) continue;
           const validSampleCount = maskSummary?.validCount ?? Number(result?.sampleCount ?? 0);
-          if (requestedDetailedDiagnostics) {
+          if (requestedDetailedDiagnostics && result.afocalPlane) {
+            const p=result.afocalPlane;
+            appendSystemTextLine('  Field '+(objectIndex+1)+' plane (mm) '+p.pointMm.join(', ')+' normal '+p.normal.join(', ')+' primary '+p.wavelengthUm+' µm');
+          } else if (requestedDetailedDiagnostics) {
             const sphereCenter = result?.referenceSphereCenter;
             const sphereText = sphereCenter
               ? ` sphere=(${Number(sphereCenter.x).toFixed(3)},${Number(sphereCenter.y).toFixed(3)},${Number(sphereCenter.z).toFixed(3)}) r=${Number(result?.referenceSphereRadiusMm ?? 0).toFixed(3)}`
@@ -13268,7 +13332,7 @@ const collectLegacyCrossRays = async (
           const trackedRmsUm = Number(result?.trackedOpdRmsUm);
           const referenceRmsUm = Number(result?.referenceOpdRmsUm);
           if (requestedDetailedDiagnostics && (Number.isFinite(trackedRmsUm) || Number.isFinite(referenceRmsUm))) {
-            appendSystemTextLine(`       diagnostic preRef=${Number.isFinite(trackedRmsUm) ? (trackedRmsUm * 1000 / diagnosticWavelength).toFixed(5) : 'n/a'} postRef=${Number.isFinite(referenceRmsUm) ? (referenceRmsUm * 1000 / diagnosticWavelength).toFixed(5) : 'n/a'} waves valid=${Number(result?.referenceCorrectedSampleCount ?? result?.hitCount ?? 0)}`);
+            appendSystemTextLine(`       diagnostic preRef=${Number.isFinite(trackedRmsUm) ? (trackedRmsUm / diagnosticWavelength).toFixed(5) : 'n/a'} postRef=${Number.isFinite(referenceRmsUm) ? (referenceRmsUm / diagnosticWavelength).toFixed(5) : 'n/a'} waves valid=${Number(result?.referenceCorrectedSampleCount ?? result?.hitCount ?? 0)}`);
           }
           const displayFit = result?.wavefrontFit || result?.displayFit;
           if (requestedDetailedDiagnostics && displayFit && Number.isFinite(Number(displayFit.piston))) {
@@ -13316,7 +13380,7 @@ const collectLegacyCrossRays = async (
         if (validSampleWeightSum > 0) {
           appendSystemTextLine(` Valid-sample-weighted RMS/lambda: ${(Math.sqrt(validSampleWeightedSquareSum / validSampleWeightSum)).toFixed(5).padStart(16, ' ')}`);
         }
-        if (referenceWeightSum > 0) {
+        if (!afocalPlane && referenceWeightSum > 0) {
           appendSystemTextLine(` Reference-sphere total RMS/lambda: ${(Math.sqrt(referenceWeightedSquareSum / referenceWeightSum)).toFixed(5).padStart(16, ' ')}`);
         }
         if (pooledReferenceSampleWeight > 0) {
@@ -13350,6 +13414,12 @@ const collectLegacyCrossRays = async (
       const hostWindow = getRenderHostWindow();
       const systemConfig = getSystemConfigFromWindow(hostWindow);
       const activeConfig = getActiveConfigFromSystemConfig(systemConfig);
+      const afocalPlane = activeConfig?.systemData?.imageSpace === 'afocal'
+        ? activeConfig.systemData.afocalReferencePlane ?? 'exit-pupil' : undefined;
+      const afocalRadius = afocalPlane ? Number(activeConfig?.systemData?.entrancePupilDiameterMm)/2 : 0;
+      if (afocalPlane && (requestedGlobalReferenceSphere || requestedPupilFit || requestedChiefImagePoint!=='chief-ray-image-point')) {
+        throw Error('Afocal OPD uses the primary chief plane for each field. Remove the sphere, fit or point override.');
+      }
       const opticalSystemRows = getConfigRowsForRender(hostWindow, activeConfig, systemConfig);
       const objectRows = getRenderObjectRows(hostWindow, opticalSystemRows);
       const sourceRows = getRenderSourceRows(hostWindow);
@@ -13378,7 +13448,7 @@ const collectLegacyCrossRays = async (
         import('../desktop/ipc/client.ts'),
         import('../../raytracing/core/ray-paraxial.ts'),
       ]);
-      const tracedObjectRows = await normalizeTransverseObjectRowsForImageHeight(
+      const tracedObjectRows = afocalPlane ? objectRows : await normalizeTransverseObjectRowsForImageHeight(
         opticalSystemRows,
         sourceRows,
         objectRows,
@@ -13390,7 +13460,7 @@ const collectLegacyCrossRays = async (
       const nominalEntrancePupilRadius = nominalEntrancePupilDiameter > 0 && Number.isFinite(nominalEntrancePupilDiameter)
         ? nominalEntrancePupilDiameter / 2
         : undefined;
-      const requestedPupilRadiusMm = requestedPupilRadiusMode === 'nominal' ? nominalEntrancePupilRadius : undefined;
+      const requestedPupilRadiusMm = requestedPupilRadiusMode === 'nominal' ? nominalEntrancePupilRadius : afocalRadius>0 ? afocalRadius : undefined;
       const chiefOplUm: number[][] = [];
       const sampledOpdMm: Array<Array<number | null>> = [];
       const referenceSphereOpdGridsMm: Array<Array<Array<Array<number | null>>>> = [];
@@ -13420,13 +13490,14 @@ const collectLegacyCrossRays = async (
       let primaryLaunchOverrideRequestedCount = 0;
       let primaryLaunchOverrideAppliedCount = 0;
       let globalReferenceSphereGeometry: { center: any; radiusMm: number; direction: any } | undefined;
+      let backendName='';
       const comparisonGridSize = 129;
       const comparisonRelativeApertureX = requestedComparisonRay.x;
       const comparisonRelativeApertureY = requestedComparisonRay.y;
       const comparisonGridIndex = (relativeAperture: number) => Math.round((relativeAperture + 1) * (comparisonGridSize - 1) / 2);
       const comparisonXIndex = comparisonGridIndex(comparisonRelativeApertureX);
       const comparisonYIndex = comparisonGridIndex(comparisonRelativeApertureY);
-        const referenceRayPupilCoordinate = requestedOpdBasis === 'chief'
+        const referenceRayPupilCoordinate = afocalPlane || requestedOpdBasis === 'chief'
           ? { x: 0, y: 0 }
           : requestedComparisonRay;
       // Chief-relative display needs the unreferenced OPD grid, which the RMS wrapper does not preserve.
@@ -13448,8 +13519,8 @@ const collectLegacyCrossRays = async (
           pupilRadiusMm: requestedPupilRadiusMode === 'per-wavelength-nominal'
             ? nominalEntrancePupilRadius
             : requestedPupilRadiusMm,
-          entrancePupilPositionFromFirstSurfaceMm: Number.isFinite(entrancePupilPosition) ? entrancePupilPosition : undefined,
-          exitPupilPositionFromLastSurfaceMm: Number.isFinite(exitPupilPosition) ? exitPupilPosition : undefined,
+          entrancePupilPositionFromFirstSurfaceMm: !afocalPlane && Number.isFinite(entrancePupilPosition) ? entrancePupilPosition : undefined,
+          exitPupilPositionFromLastSurfaceMm: !afocalPlane && Number.isFinite(exitPupilPosition) ? exitPupilPosition : undefined,
           pupilSamplingMode: requestedPupilSamplingMode,
           chiefRayMode: requestedChiefRayMode,
             referenceRayPupilCoordinate,
@@ -13457,7 +13528,8 @@ const collectLegacyCrossRays = async (
           resolveImageHeightChiefRayInRuntime: requestedResolveImageHeightChiefRayInRuntime,
           pupilNormalizationMode: 'fixed-entrance-pupil',
           exitPupilReferencePointMode: requestedExitPupilReferencePointMode,
-          referenceMode: 'reference-sphere',
+          referenceMode: afocalPlane ? 'afocal-image-space' : 'reference-sphere',
+          afocalReferencePlane:afocalPlane,
           referenceSphereOptions,
           referenceSphereGeometry: requestedGlobalReferenceSphere ? globalReferenceSphereGeometry : undefined,
           opdDisplayMode: 'raw',
@@ -13519,7 +13591,7 @@ const collectLegacyCrossRays = async (
         };
         const fieldValues: number[] = [];
         for (const wavelength of wavelengths) {
-          const request = {
+          const request: Parameters<typeof runOpdComparison>[0] = {
             opticalSystemRows,
             sourceRows,
             objectRows: tracedObjectRows,
@@ -13529,8 +13601,8 @@ const collectLegacyCrossRays = async (
             pupilRadiusMm: requestedPupilRadiusMode === 'per-wavelength-nominal'
               ? Number(calculateEntrancePupilDiameter(opticalSystemRows, wavelength.wavelengthUm)) / 2
               : requestedPupilRadiusMm,
-            entrancePupilPositionFromFirstSurfaceMm: Number.isFinite(entrancePupilPosition) ? entrancePupilPosition : undefined,
-            exitPupilPositionFromLastSurfaceMm: Number.isFinite(exitPupilPosition) ? exitPupilPosition : undefined,
+            entrancePupilPositionFromFirstSurfaceMm: !afocalPlane && Number.isFinite(entrancePupilPosition) ? entrancePupilPosition : undefined,
+            exitPupilPositionFromLastSurfaceMm: !afocalPlane && Number.isFinite(exitPupilPosition) ? exitPupilPosition : undefined,
             pupilSamplingMode: requestedPupilSamplingMode,
             chiefRayMode: requestedChiefRayMode,
               referenceRayPupilCoordinate,
@@ -13538,12 +13610,14 @@ const collectLegacyCrossRays = async (
             resolveImageHeightChiefRayInRuntime: requestedResolveImageHeightChiefRayInRuntime,
             pupilNormalizationMode: 'fixed-entrance-pupil',
             exitPupilReferencePointMode: requestedExitPupilReferencePointMode,
-            referenceMode: 'reference-sphere',
+            referenceMode: afocalPlane ? 'afocal-image-space' : 'reference-sphere',
+            afocalReferencePlane:afocalPlane,
             referenceSphereOptions,
             referenceSphereGeometry,
             opdDisplayMode: 'raw',
           };
           let result: any = await runOpdComparison(request);
+          backendName ||= String(result?.backend ?? '');
           if (requestedRsiPrimaryLaunchBlend > 0 && wavelength.index !== resolvedPrimaryIndex) {
             const currentChiefLaunchOrigin = result?.chiefRayLaunchOrigin;
             const originValues = [primaryChiefLaunchOrigin?.x, primaryChiefLaunchOrigin?.y, primaryChiefLaunchOrigin?.z,
@@ -13579,12 +13653,12 @@ const collectLegacyCrossRays = async (
             ? { u: transmittedPupilU, v: transmittedPupilV }
             : undefined;
           if (!sampledOpdMm[objectIndex]) sampledOpdMm[objectIndex] = [];
-          const referenceSphereGrid = result?.referenceSphereOpdGrid;
+          const referenceSphereGrid = afocalPlane ? result.rawOpdGrid : result?.referenceSphereOpdGrid;
           referenceSphereOpdGridsMm[objectIndex] ??= [];
           referenceSphereOpdGridsMm[objectIndex][wavelength.index] = Array.isArray(referenceSphereGrid)
             ? referenceSphereGrid.map((row: unknown) => Array.isArray(row)
               ? row.map((value) => {
-                  const waves = Number(value);
+                  const waves = value == null ? NaN : Number(value);
                   return Number.isFinite(waves) ? waves * wavelength.wavelengthUm / 1000 : null;
                 })
               : [])
@@ -13594,19 +13668,25 @@ const collectLegacyCrossRays = async (
           chiefRelativeOpdGridsMm[objectIndex][wavelength.index] = Array.isArray(chiefRelativeGrid)
             ? chiefRelativeGrid.map((row: unknown) => Array.isArray(row)
               ? row.map((value) => {
-                  const waves = Number(value);
+                  const waves = value == null ? NaN : Number(value);
                   return Number.isFinite(waves) ? waves * wavelength.wavelengthUm / 1000 : null;
                 })
               : [])
             : [];
-          const sampledOpdWaves = Number(referenceSphereGrid?.[comparisonYIndex]?.[comparisonXIndex]);
+          const sampledOpdWaves = Number(referenceSphereGrid?.[comparisonYIndex]?.[comparisonXIndex] ?? NaN);
           sampledOpdMm[objectIndex][wavelength.index] = Number.isFinite(sampledOpdWaves)
             ? sampledOpdWaves * wavelength.wavelengthUm / 1000
             : null;
         }
         chiefOplUm[objectIndex] = fieldValues;
       }
-      appendSystemTextLine(requestedDirectOpd
+      if (afocalPlane) {
+        const reference=requestedOpdBasis==='chief'?'unprojected chief':'primary chief plane · '+afocalPlane;
+        const basis=requestedDirectOpd || requestedOpdBasis==='chief'?'single ray':'Field 1 and primary wavelength double difference';
+        appendSystemTextLine('OPTICAL PATH DIFFERENCE (mm) · afocal-image-space · '+reference+' · '+basis);
+        appendSystemTextLine('Ray (nearest pupil sample) X='+((comparisonXIndex-64)/64)+' Y='+((comparisonYIndex-64)/64));
+      } else {
+        appendSystemTextLine(requestedDirectOpd
         ? `OPTICAL PATH DIFFERENCE (co-opt ${requestedOpdBasis === 'chief' ? 'chief-relative' : 'reference-sphere'} single ray, mm)`
         : requestedOpdBasis === 'chief'
         ? 'OPTICAL PATH DIFFERENCE (co-opt chief-relative single ray, mm)'
@@ -13622,6 +13702,7 @@ const collectLegacyCrossRays = async (
         : requestedOpdBasis === 'chief'
         ? 'Sign: chief OPL minus sampled-ray OPL'
         : 'Sign: spectral direction normalized about Primary Colour');
+      }
       if (requestedRsiPrimaryLaunchBlend > 0) {
         appendSystemTextLine(`RSI primary-launch override: native applied=${primaryLaunchOverrideAppliedCount}/${primaryLaunchOverrideRequestedCount}`);
       }
@@ -13771,7 +13852,7 @@ const collectLegacyCrossRays = async (
           }
           return count > 0 ? { maeMm: sumAbs / count, rmseMm: Math.sqrt(sumSquares / count) } : undefined;
         };
-        const evaluateCandidate = (xIndex: number, yIndex: number, colourIndexes: number[]): FitCandidate | undefined => {
+        const evaluateCandidate = (xIndex: number, yIndex: number, colourIndexes: readonly number[]): FitCandidate | undefined => {
           let sumAbs = 0;
           let sumSquares = 0;
           let count = 0;
@@ -13996,7 +14077,7 @@ const collectLegacyCrossRays = async (
           appendSystemTextLine(` chief-opl-cross-term ray=(stop-center) mode=${bestChiefOplCrossTerm.mode} sign=${bestChiefOplCrossTerm.sign > 0 ? '+' : '-'} MAE=${(bestChiefOplCrossTerm.maeMm * 1e6).toFixed(6)} um RMSE=${(bestChiefOplCrossTerm.rmseMm * 1e6).toFixed(6)} um`);
         }
       }
-      appendSystemTextLine(`Backend: ${String(chiefOplUm.length > 0 ? 'web-rust-wasm-native-api:map' : 'unknown')}`);
+      appendSystemTextLine(`Backend: ${backendName || 'unknown'}`);
     } catch (error) {
       appendSystemTextLine(`opd: failed: ${String((error as any)?.message || error)}`);
     }
@@ -14799,6 +14880,7 @@ const collectLegacyCrossRays = async (
           <div className="app-shell__menuPanel" role="menu">
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openGlass)}>{uiText('Glass editor')}</button>
             <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('sag')}>{uiText('Surface sag')}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('lens-drawing')}>{uiText('Lens drawing')}</button>
             <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('glass-map')}>{uiText('Glass Map')}</button>
             {WIN_ANALYSIS_ITEMS.map(a => (
               <button key={a.value} type="button" className="app-shell__menuAction" onClick={runAnalysisAction(a.value)}>{uiText(a.label)}</button>
@@ -14915,6 +14997,8 @@ const collectLegacyCrossRays = async (
                     >{uiText("System Data")}</div>
                     <div className={'win-tree-leaf' + (mdiAuxWindows['analysis-sag']?.open ? ' is-open' : '')}
                       onClick={runAnalysisAction('sag')}>{uiText("Surface sag")}</div>
+                    <div className={'win-tree-leaf' + (mdiAuxWindows['analysis-lens-drawing']?.open ? ' is-open' : '')}
+                      onClick={runAnalysisAction('lens-drawing')}>{uiText("Lens drawing")}</div>
                     <div className={'win-tree-leaf' + (mdiAuxWindows['analysis-glass-map']?.open ? ' is-open' : '')}
                       onClick={() => { closeWorkspaceMenus(); openAnalysisMdiWindow('glass-map'); }}
                     >{uiText("Glass Map")}</div>
@@ -15006,7 +15090,7 @@ const collectLegacyCrossRays = async (
                 data-phone-active={phone?phoneActive===aux.id:undefined}
                 className={`win-mdi-window${isSystemConsoleWindow ? ' win-mdi-window--system-console' : ''}${aux.minimized ? ' is-minimized' : ''}${aux.maximized ? ' is-maximized' : ''}`}
                 data-mdi-window-id={aux.id}
-                style={{ ...windowPlacement(aux, navigatorDocked || aux.id === 'analysis-sag'), display: aux.open ? undefined : 'none' }}
+                style={{ ...windowPlacement(aux, navigatorDocked || aux.id === 'analysis-sag' || aux.id === 'analysis-lens-drawing' || aux.id === 'analysis-zernike'), display: aux.open ? undefined : 'none' }}
                 onPointerDownCapture={() => bringMdiAuxToFront(aux.id)}
                 onFocusCapture={() => bringMdiAuxToFront(aux.id)}
                 onPointerUp={(e) => syncAuxWindowGeometry(aux.id, e.currentTarget as HTMLElement)}
@@ -15024,7 +15108,9 @@ const collectLegacyCrossRays = async (
                   onClose={isSystemConsoleWindow ? undefined : () => closeMdiAuxWindow(aux.id)}
                 />
                 <div id={`mdi-aux-${aux.id}`} className="win-mdi-content" hidden={!phone && aux.minimized} style={{ padding: 0 }}>
-                  {aux.id === 'analysis-sag' ? (
+                  {aux.id === 'analysis-lens-drawing' ? (
+                    <Suspense fallback={null}><LensDrawing /></Suspense>
+                  ) : aux.id === 'analysis-sag' ? (
                     <Suspense fallback={null}><SurfaceSag /></Suspense>
                   ) : aux.id === 'glass-editor' ? (
                     <GlassEditor issues={glassCatalog.issues} version={glassCatalog.version} close={() => closeMdiAuxWindow(aux.id)} />

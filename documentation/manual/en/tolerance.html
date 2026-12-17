@@ -5,30 +5,22 @@
 <p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
 <pre><code>ANALYSIS tolerance-analysis</code></pre>
 <p>First define the Requirements that determine acceptance. Choose the toleranced variables, distributions, trial count and random seed, then run the study and inspect yield and the number of invalid trials.</p>
-<h2 id="s3-5">Distribution of tolerance analysis and number of trials</h2>
+<h2 id="s3-5">Choose a distribution and trial count</h2>
+<p>In Tolerance Analysis select the <a href="sensitivity.html#s3-3">same study used for sensitivity</a>. Reuse the S1 radius row if present. Accept a primary-wavelength focal length of 49.213 ± 1 mm.</p>
+<ol><li>Enter a tolerance of 0.05 mm on either side of the nominal 50 mm radius.</li>
+<li>Choose a normal distribution with the limits at 3σ. Leave compensation off.</li>
+<li>Set 500 trials and a random seed of 24681357 in Options. Click Show.</li></ol>
 <figure>
-<img src="../images/b61f7a2b0def.png" alt="Figure 54. Tolerance parameters and distributions" loading="lazy">
-<figcaption>
-<p>Figure 54. Tolerance parameters and distributions</p>
-</figcaption>
+<img src="../images/en-tolerance-setup-c4d351670091.png" loading="lazy" alt="Figure 54. Only the S1 radius varies.">
+<figcaption>Figure 54. Only the S1 radius varies.</figcaption>
 </figure>
-<ol><li>Select the study of interest in Tolerance Analysis. Specify the Parameter and −Tol/+Tol.</li>
-<li>Select Distribution. Normal interprets the limit as 1σ or 3σ, while Uniform represents a uniform distribution within the specified interval.</li>
-<li>Choose Trials from Draft 100, Standard 500, or Final 2000. Record the seed.</li>
-<li>If necessary, open Compensation and specify the adjustable items and ranges. Press Run Tolerance.</li>
-</ol>
-<p>Since the Normal is not a cut-off distribution, trials may occur even outside the specified 3σ range. Do not confuse the guaranteed limit values on-site with statistical standard deviations. Verify whether the assumption of independent occurrence of each error is reasonable.</p>
-<p>The example uses 500 trials. The result reports 0/500 valid trials and no yield. Check the selected configuration, the requirement evaluation and the tolerance inputs, then rerun the study.</p>
-<h2 id="s3-6">Efficiency of tolerance analysis and worst-case trial</h2>
+<h2 id="s3-6">Check yield and the worst trial</h2>
 <figure>
-<img src="../images/59d72a4ac700.png" alt="Figure 55. The tolerance run returned zero valid trials. Yield is unavailable for these settings." loading="lazy">
-<figcaption>
-<p>Figure 55. The tolerance run returned zero valid trials. Yield is unavailable for these settings.</p>
-</figcaption>
+<img src="../images/en-tolerance-1-6c0b590bb2a9.png" loading="lazy" alt="Figure 55. All 500 trials were valid and passed. Yield was 100.0%, with a 95% interval of 99.2% to 100.0%.">
+<figcaption>Figure 55. All 500 trials were valid and passed. Yield was 100.0%, with a 95% interval of 99.2% to 100.0%.</figcaption>
 </figure>
-<p>Overall yield is the percentage of valid trials that pass the criteria. Always include Valid Trials in the records. Trials that fail due to tracking failures do not count as valid trials and are excluded from the denominator of valid trials. By also checking the ratio of successful trials to total trials, we can better understand the impact of failures.</p>
-<p>95% CI is a Wilson interval based on the number of valid trials. Mean, Std Dev, P05, Median, P95 are used to observe the distribution of required values. An Automatic MTF monitor that does not set requirements is a distribution monitoring tool; it does not define acceptance criteria or efficiency.</p>
-<p>“Create Config from worst trial” creates a configuration for evaluation purposes. If compensation is used, record the amount of compensation and the adjustment range. Monte Carlo calculations evaluate temporary design copies; they do not permanently change the nominal Config to the values of each trial.</p>
+<p>The mean focal length is 49.21271 mm with a standard deviation of 0.00813 mm. These results apply only to this example. For a production estimate, enter actual manufacturing and assembly tolerances and acceptance criteria.</p>
+<p>Create a configuration from the worst trial to inspect it while retaining the nominal design. Yield cannot be calculated if every trial is invalid. Check the configuration, the nominal constraint values and the tolerance units.</p>
 <h2 id="s5-22">Monte Carlo Tolerance Analysis</h2>
 <h3>Setup and Execution</h3>
 <ol><li>In Tolerance Analysis, select the same Study as in sensitivity analysis.</li>

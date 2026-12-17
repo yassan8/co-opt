@@ -37,6 +37,24 @@ export async function measureRequirements(michelson) {
       out.FRINGE_RMS_DN=api.requirement_fringe(Float64Array.of(1,-1,3,-3),5);
       const profile=api.requirement_profile(Float64Array.of(4,0,3,1,2,2),Float64Array.of(-2,3,0,4,2,2),2,2,2);
       out.PROFILE_RMS_UM=profile[4];
+      const arm=(id,setting,first,last)=>({id,name:id,visible:true,source:'route',setting,first,last});
+      const route=setting=>({setting,surfaces:[0,1,2,3].map((z,i)=>({
+        id:i+1,label:'S'+(i+1),overrides:[],
+        prescription:['SUT S','CUY 0','SREF 1 '+z,'CIR 3','GLA '+(i===1&&setting===1?'N-BK7':'AIR')]
+      }))});
+      const plate={
+        id:1,name:'Parallel paths',schemaVersion:'1',metadata:{},opticalSystem:[],object:[],systemData:{},
+        source:[{wavelength:.55,primary:true}],
+        interferometerPrescription:{name:'Plate',design:{detectorSurface:4,routes:[route(1),route(2)]}},
+        opticalSubsystems:[arm('input',1,1,2),arm('M',1,2,3),arm('R',2,2,3),arm('output',1,3,4)],
+        subsystemRouting:'explicit',
+        subsystemConnections:[['input','M'],['input','R'],['M','output'],['R','output']].map(([from,to])=>({from,to,align:false})),
+      };
+      window.__cooptSystemConfig={activeConfigId:1,configurations:[plate],systemRequirements:[],meritFunction:[],optimizationRules:{}};
+      for(const operand of ['PHASE_DIFF','PHASE_PV','PHASE_RMS']){
+        const single=operand==='PHASE_DIFF';
+        out[operand]=await editor.calculateOperandValueAsync({operand,configId:1,param1:'M',param2:500,param3:single?550:600,param4:single?0:3,param5:0});
+      }
       return {out,counts,native:!!api.native};
     } finally {
       window.__cooptSystemConfig=original;
@@ -80,6 +98,7 @@ export async function measureRequirements(michelson) {
       EXPD: [2],
       EXPP: [2],
       ENPD: [2],
+      HFOV: [],
       ENPP: [2],
       ENPM: [2],
       PMAG: [2],
@@ -121,6 +140,9 @@ export async function measureRequirements(michelson) {
       GAP: ["MIN"],
       THIC: ["MIN"],
       REQMATH: ["a","-","b"],
+      ZONE_POWER: [2,'surface',1,1,2],
+      ZONE_ADD: [2,'surface',1,1,2],
+      ZONE_SPREAD: [2,'surface',1,1,2],
       SA_AT: [2,3,0.5],
       FIELD_M_AT: [2,3,0.5],
       FIELD_S_AT: [2,3,0.5],
@@ -193,6 +215,7 @@ export const reference = {
   EXPD: 9.998582405903154,
   EXPP: -46.03326086930742,
   ENPD: 10.851574776124798,
+  HFOV: 12,
   ENPP: 18.92437148004286,
   ENPM: 1.3074186477258791,
   PMAG: 0,
@@ -247,10 +270,17 @@ export const reference = {
   GAP: 2.17,
   THIC: 3.5,
   REQMATH: 13,
+  PHASE_DIFF: 100.06097405460287,
+  PHASE_PV: 182.33757466528527,
+  PHASE_RMS: 64.61920486996773,
   CONNECTED_LENGTH: 20,
   CONNECTED_EFL: 25.89647224088161,
   FRINGE_RMS_DN: 114.03946685248928,
   PROFILE_RMS_UM: 0.5773502691896257,
+  // N-BK7 Sellmeier at 587.5618 nm, spherical R = 22.748 mm
+  ZONE_POWER: 22.718482262202762,
+  ZONE_ADD: 0,
+  ZONE_SPREAD: 0,
   SA_AT: -41.367401646508924,
   // All three use the same Rust pupil fan and on-axis focus reference.
   FIELD_M_AT: -61.47479597024183,
@@ -294,10 +324,10 @@ export function compareRequirements(measured,native) {
   close('invalid cell precedence',measured.worst,1,0,0);
   close('violation',measured.violation,1,0,0);
   close('contribution',measured.contribution,4,0,0);
-  for (const k of ['paraxial','cardinal','REQMATH','route','ROUTE_OPD','ROUTE_VIS','CONNECTED_LENGTH',
-    'CONNECTED_EFL','ZERN_COEFF','LA_RMS_UM','SA','TA_RMS_UM','LCA_RMS_UM','DIST','MTFT','MTFS','MTFA',
+  for (const k of ['paraxial','cardinal','HFOV','REQMATH','route','ROUTE_OPD','ROUTE_VIS','CONNECTED_LENGTH',
+    'CONNECTED_EFL','PHASE_DIFF','PHASE_PV','PHASE_RMS','ZERN_COEFF','LA_RMS_UM','SA','TA_RMS_UM','LCA_RMS_UM','DIST','MTFT','MTFS','MTFA',
     'EDGE','ALL_EDGE_ELEMENT','EDGE_AIR','ALL_EDGE_AIR','CTCT','RADI','RADI_ALL','SDIST','GAP','THIC',
-    'SA_AT','FIELD_M_AT','FIELD_S_AT','AST_AT','DIST_AT','TA_M_AT','COMA_AT']) {
+    'ZONE_POWER','ZONE_ADD','ZONE_SPREAD','SA_AT','FIELD_M_AT','FIELD_S_AT','AST_AT','DIST_AT','TA_M_AT','COMA_AT']) {
     if (!(measured.counts[k]>0)) mismatches.push({key:k,reason:'missing Rust call'});
   }
   for (const k of ['seidel','spot','cra','distortion']) {

@@ -18,42 +18,44 @@
 <h2 id="s1-15">View the aperture and image plane of the single lens using the ray trace.</h2>
 <p>With the singlet from this chapter open, choose View → Render. Select 3D to view the lens and image plane from a position angled toward the object side.</p>
 <figure>
-<img src="../images/8be010056576.png" alt="Figure 12. The initial 3D view of the singlet" loading="lazy">
+<img src="../images/en-render-0-a6a41350a980.png" alt="Figure 12. The initial 3D view of the singlet" loading="lazy">
 <figcaption>
 <p>Figure 12. The initial 3D view of the singlet</p>
 </figcaption>
 </figure>
 <h3>The way the aperture and rays propagate</h3>
-<p>In the new ray diagram, the optical system is viewed from a position 25° towards the object side and 15° upwards. The green Z-arrow on the lower left of the screen indicates the image side. In Figure 12, the edge of the aperture appears as an ellipse, allowing us to trace the rays that pass through the front and back surfaces and towards the right image plane.</p>
-<p>The front and rear radii are +50 mm and −50 mm, and the center thickness is 5 mm. The stop diameter is 10 mm, the fields are 0° and 5°, and the rear surface is 47.54 mm from the image plane.</p>
+<p>In the new ray diagram, the optical system is viewed from a position 25° towards the object side and 15° upwards. The blue Z marker in the upper right points toward the image side. In Figure 12, the edge of the aperture appears as an ellipse, allowing us to trace the rays that pass through the front and back surfaces and towards the right image plane.</p>
+<p>The front and rear radii are +50 mm and −50 mm, and the center thickness is 5 mm. The stop diameter is 10 mm, the fields are 0° and 5°, and the rear surface is 47.536224 mm from the image plane.</p>
 <h3>Verify by changing the direction.</h3>
 <p>[X-Z] represents the X-axis deviation, while [Y-Z] represents the Y-axis deviation. Pressing [3D] returns to the initial oblique view. In 3D mode, you can rotate the view using drag and zoom using the wheel.</p>
+<p>In 3D, click <strong>X, Y or Z</strong> at the top right to look directly at the Y-Z, X-Z or X-Y plane. Click the same letter again to reverse the view. Hollow dots select negative directions. The home button fits an isometric view.</p>
+<p>Choose Options → Reference grid to show a grid beneath the optics. It follows the selected plane when viewed head on, with spacing adjusted to the zoom. The background grid leaves framing, ray tracing and CAD exports unchanged. The X-Z and Y-Z buttons in the toolbar select sections.</p>
 <p>The thickness of the lens and the distance to the image plane can be checked by looking at the numerical values in the spacing column of the surface data. The image quality is evaluated using spot diagrams, wavefronts, and MTF.</p>
-<h2 id="s1-16">Compare the reflected light path in 3D and cross-section.</h2>
-<p>Open Michelson_Interferometer.json from [File] → [Examples ▸]. Next, select [View] → [Render]. When “2 routes” appears in the upper right corner, trace the arms on either side from the central beam splitter.</p>
 <figure>
-<img src="../images/d415a16b8a7c.png" alt="Figure 12a: Initial 3D display of the Michelson interferometer. The light path is divided into two arms in the central cube." loading="lazy">
-<figcaption>
-<p>Figure 12a: Initial 3D display of the Michelson interferometer. The light path is divided into two arms in the central cube.</p>
-</figcaption>
+<img src="../images/en-render-4-968c735127ae.png" loading="lazy" alt="Cooke Triplet Start in isometric view with the reference grid enabled.">
+<figcaption>Cooke Triplet Start in isometric view with the reference grid enabled.</figcaption>
 </figure>
-<p>The left cylindrical object is the light source. The light that splits at the center is reflected by the left-top and right disc-shaped mirrors, and then returns along the same arm. The recombined light passes through the right-bottom lens and heads towards the green detector. Since the upstream and downstream paths coincide on the same line, it is not possible to count the number of light paths by the number of lines seen on the screen.</p>
-<div class="table-wrap"><table>
-
-<thead>
-<tr>
-<th><p><img src="../images/37e3f968553c.png" alt="Ray layout and section views" loading="lazy"></p>
-
-<p>Figure 12b: X-Z. The two arms appear to be orthogonal to each other.</p>
-</th>
-<th><p><img src="../images/1c816edc8d28.png" alt="Ray layout and section views" loading="lazy"></p>
-
-<p>Figure 12c: Y-Z. The X-direction arm coincides with the line of sight and is projected shorter at the center.</p>
-</th>
-</tr>
-</thead>
-<tbody>
-</tbody>
-</table>
-</div>
-<p>In [X-Z], it is possible to confirm that the two arms are orthogonal to each other. In [Y-Z], the X-direction arm overlaps with the line of sight and is projected shorter at the center. Even after switching the screen, the number of light paths in the upper right-hand corner remains 2.</p>
+<figure>
+<img src="../images/en-render-5-d375751fa693.png" loading="lazy" alt="Selecting X in 3D gives a head-on view of Y-Z. Rays at other depths remain visible.">
+<figcaption>Selecting X in 3D gives a head-on view of Y-Z. Rays at other depths remain visible.</figcaption>
+</figure>
+<h3>Inspect edges and principal points</h3>
+<p>In Options, Solid closes the side wall between the front and back of each glass element. Section cuts each solid in half. On a folded path the angle is measured in each lens frame. At 0° the +X half is removed, and at 90° the +Y half is removed. X-Z and Y-Z slice the full assembly in global coordinates.</p>
+<p>Optical surfaces and Aperture outlines are independent. Labels shows surface descriptions. Surface No. adds identifiers. Paraxial marks the principal points H and H′ of powered coaxial lens groups. Subscripts x and y identify the local meridian. Turn off Intent Sync to pause numerical updates.</p>
+<h2 id="s1-16">Compare a folded path in 3D and in section</h2>
+<p>Use Download raw file on GitHub to save the <a href="https://github.com/yassan8/co-opt/blob/main/Examples/Michelson_Interferometer.json">Michelson design</a>. Load it with File → Open and select View → Render → 3D.</p>
+<figure>
+<img src="../images/en-render-1-c41ee9d18f71.png" loading="lazy" alt="Figure 12a. The source, central beam splitter, two mirrors and detector at lower right fit in one view.">
+<figcaption>Figure 12a. The source, central beam splitter, two mirrors and detector at lower right fit in one view.</figcaption>
+</figure>
+<p>Light from the source on the left splits at the cube. Each mirror sends the light back along its arm. The beams recombine and pass through the relay to the detector. Return rays can overlap incident rays, so the number of visible lines does not give the number of paths.</p>
+<div class="table-wrap"><table><tbody><tr><td><figure>
+<img src="../images/en-render-2-31078a8b036a.png" loading="lazy" alt="Figure 12b. X-Z shows the arms at right angles.">
+<figcaption>Figure 12b. X-Z shows the arms at right angles.</figcaption>
+</figure>
+</td><td><figure>
+<img src="../images/en-render-3-166839c7cd1d.png" loading="lazy" alt="Figure 12c. In Y-Z the arm along X projects onto the centre.">
+<figcaption>Figure 12c. In Y-Z the arm along X projects onto the centre.</figcaption>
+</figure>
+</td></tr></tbody></table></div>
+<p>Switching back to 3D frames both arms. After zooming, use Fit all to restore the view.</p>

@@ -28,7 +28,7 @@ export function compareMtfPoints(desktop, web) {
     assert.equal(a.removeDefocus,false);
     assert.equal(a.spectrum.length,3);
     assert.deepEqual(a.spectrum.map(s=>[s.wavelength,s.weight]),b.spectrum.map(s=>[s.wavelength,s.weight]));
-    assert.deepEqual(a.frequencies,name==='mtf'?Array.from({length:21},(_,i)=>5*i):[10,20,40]);
+    assert.deepEqual(a.frequencies,name==='mtf'?Array.from({length:21},(_,i)=>5*i):[10,30,60]);
     assert.deepEqual(a.frequencies,b.frequencies);
     assert.equal(a.xAxis.length,21);
     assert.equal(b.xAxis.length,a.xAxis.length);
@@ -58,7 +58,7 @@ export function compareMtfPoints(desktop, web) {
         }
       }
     }
-    // 10, 20 and 40 lp/mm appear in both windows at field zero.
+    // 10, 30 and 60 lp/mm appear in both windows at field zero.
     for(const [i,f] of a.frequencies.entries()) {
       const fi=desktop.mtf.frequencies.indexOf(f);
       for(const axis of ['tangential','sagittal']) {

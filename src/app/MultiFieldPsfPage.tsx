@@ -1,3 +1,5 @@
+import {mapRamp,type MapRamp} from '../shared/map-palette';
+import {useMapPalette} from '../shared/use-map-palette';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { AnalysisOptions } from './AnalysisOptions';
 import { ExecutionPanel } from './ExecutionPanel';
@@ -32,7 +34,7 @@ import {
   type MultiFieldPsfGridPoint,
   type MultiFieldPsfImage,
   type FieldPsfRaster,
-  commonPsfSpanUm,
+  commonPsfSpanUm, fieldPsfPixels,
   fieldPsfBounds,
   type MultiFieldPsfPositionMode,
   type MultiFieldPsfShape,
@@ -120,16 +122,12 @@ function spanLabel(spanUm: number) {
 // within the PSF intact; never center or zoom to the intensity peak.
 function drawFieldPsf(
   context: CanvasRenderingContext2D, source: HTMLCanvasElement,
-  image: FieldPsfRaster, spanUm: number, left: number, top: number, side: number,
+  image: FieldPsfRaster, spanUm: number, left: number, top: number, side: number,ramp:MapRamp,
 ) {
   if (!(spanUm > 0 && image.pixelSizeUm > 0)) return;
   if (source.width !== image.width) source.width = image.width;
   if (source.height !== image.height) source.height = image.height;
-  const { rgba } = image;
-  // ImageData needs a non-shared view. Only copy if memory is shared.
-  const pixels = rgba.buffer instanceof ArrayBuffer
-    ? new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.length)
-    : new Uint8ClampedArray(rgba);
+  const pixels=fieldPsfPixels(image,ramp);
   source.getContext('2d')?.putImageData(new ImageData(pixels, image.width, image.height), 0, 0);
   const bounds = fieldPsfBounds(image, spanUm, side);
   context.fillStyle = '#000';
@@ -138,6 +136,7 @@ function drawFieldPsf(
 }
 
 function PsfCanvas({ image, spanUm }: { image: FieldPsfRaster; spanUm: number }) {
+  const ramp=mapRamp(useMapPalette(),'intensity');
   const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -147,8 +146,8 @@ function PsfCanvas({ image, spanUm }: { image: FieldPsfRaster; spanUm: number })
     const context = canvas.getContext('2d');
     if (!context) return;
     context.imageSmoothingQuality = 'high';
-    drawFieldPsf(context, document.createElement('canvas'), image, spanUm, 0, 0, side);
-  }, [image, spanUm]);
+    drawFieldPsf(context, document.createElement('canvas'), image, spanUm, 0, 0, side,ramp);
+  }, [image, spanUm, ramp]);
   return <canvas ref={ref} className="multi-field-psf-dialog__canvas" role="img"
     aria-label={uiText("Selected field PSF")} data-span-um={spanUm} />;
 }
@@ -173,6 +172,7 @@ function PsfMosaicCanvas({
   unit: string;
   onSelect: (key: string) => void;
 }) {
+  const ramp=mapRamp(useMapPalette(),'intensity');
   const last = tiles[tiles.length - 1];
   const ref = useRef<HTMLCanvasElement | null>(null);
 
@@ -207,7 +207,7 @@ function PsfMosaicCanvas({
         const centerY = (tile.row + 0.5) * dy;
         if (tile.status === 'done' && tile.image) {
           drawFieldPsf(context, source, tile.image, spanUm,
-            centerX - spotSize / 2, centerY - spotSize / 2, spotSize);
+            centerX - spotSize / 2, centerY - spotSize / 2, spotSize,ramp);
         } else {
           context.beginPath();
           context.arc(centerX, centerY, Math.max(1, spotSize * 0.035), 0, Math.PI * 2);
@@ -229,7 +229,7 @@ function PsfMosaicCanvas({
       resizeObserver?.disconnect();
       window.removeEventListener('resize', scheduleDraw);
     };
-  }, [spanUm, tiles]);
+  }, [spanUm, tiles, ramp]);
 
   const handleClick = useCallback((event: ReactMouseEvent<HTMLCanvasElement>) => {
     const canvas = ref.current;
@@ -448,6 +448,7 @@ export function MultiFieldPsfPage() {
             image: {
               ...rotateMultiFieldPsfImageCartesian(result.image, imageRotationDeg),
               pixelSizeUm: result.pixelSizeUm,
+              intensityMap:colorMode==='pseudo',
             },
             fieldAzimuthDeg,
             imageRotationDeg,

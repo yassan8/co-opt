@@ -1,5 +1,10 @@
 <h1>球面収差</h1>
 <!-- evaluation/aberrations/longitudinal-aberration.ts -->
+<h2 id="power">半径に対する屈折力を読む</h2>
+<p>［表示量］で縦収差（mm）、屈折力（Dptr）、近軸差（Dptr）を切り替えます。Dptr表示の縦軸は選択した面での実半径（mm）です。近軸差は各波長の屈折力から同じ波長の軸上値を引いた量です。</p>
+<ul><li>面単体は、屈折率差とサグの周方向曲率の積です。r、z をmmで表すと F = 1000 (n′ − n) z′ / (r √(1 + z′²)) です。中心では z″(0) を使います。</li>
+<li>光学系全体は軸上平行光を追跡し、最終屈折面の後頂点面に射出光線を延長して評価します。射出角 u、高さ y（mm）、像側屈折率 n′ に対して F = −1000 n′ tan u / y です。軸上では近軸行列の極限を使います。</li></ul>
+<p>回転対称な屈折面に対応し、系全体の評価では同軸に限ります。破線は選択面の境界です。曲線を境界や欠測点で分けます。［半径別CSV］で全波長の計算点と欠測理由を保存できます。縦収差を単純に逆数へ換算すると、ここでの屈折力とは異なる値になります。</p>
 <h2 id="command-example">コマンドで試す</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
 <p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
@@ -8,7 +13,7 @@ ANALYSIS spherical-aberration</code></pre>
 <p>SAは縦球面収差の大きさをµmで表示します。図では波長1を選び、瞳中心付近と周辺で焦点位置がどちらに移るかを読みます。</p>
 <h2 id="s2-3">球面収差の設定と操作</h2>
 <figure>
-<img src="../images/e33f8fd987fa.png" alt="図19 球面収差の設定画面" loading="lazy">
+<img src="../images/ja-spherical-setup-bcf5f6d2b7f5.png" alt="図19 球面収差の設定画面" loading="lazy">
 <figcaption>
 <p>図19　球面収差の設定画面</p>
 </figcaption>
@@ -20,7 +25,7 @@ ANALYSIS spherical-aberration</code></pre>
 </ol>
 <h2 id="s2-4">球面収差の結果の読み方</h2>
 <figure>
-<img src="../images/a370f88ab77f.png" alt="図20 球面収差の解析結果" loading="lazy">
+<img src="../images/ja-spherical-1-3fdfae06d1fe.png" alt="図20 球面収差の解析結果" loading="lazy">
 <figcaption>
 <p>図20　球面収差の解析結果</p>
 </figcaption>

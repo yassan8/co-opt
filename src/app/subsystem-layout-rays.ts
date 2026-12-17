@@ -51,7 +51,7 @@ export function buildSubsystemRays(config:Configuration, groups:OpticalSubsystem
         if(!direction.lengthSq()) continue;
         launched++;
         let previous=start;
-        const hit=tracer.trace(input.id,tracer.surfaces.at(-1)!.id,start,direction,undefined,false,(i,point)=>{
+        const hit=tracer.trace(input.id,tracer.surfaces[tracer.surfaces.length-1].id,start,direction,undefined,false,(i,point)=>{
           const bucket=buckets.get(segmentOwners[i]);
           if(bucket && previous.distanceToSquared(point)>1e-24){
             const segment=[previous.x,previous.y,previous.z,point.x,point.y,point.z];

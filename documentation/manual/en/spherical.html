@@ -1,5 +1,10 @@
 <h1>Spherical aberration</h1>
 <!-- evaluation/aberrations/longitudinal-aberration.ts -->
+<h2 id="power">Read power versus physical radius</h2>
+<p>Quantity switches between longitudinal aberration in mm, power in Dptr, and power relative to the paraxial value at each wavelength. The power plots use the physical radius on the selected surface in mm.</p>
+<ul><li>Surface only uses the refractive index step times circumferential curvature. With r and sag z in mm, F = 1000 (n′ − n) z′ / (r √(1 + z′²)). Use z″(0) on axis.</li>
+<li>Entire system traces axial parallel rays and extends the emerging ray to the vertex plane of the final refracting interface. For outgoing angle u, height y in mm and exit index n′, F = −1000 n′ tan u / y. The on-axis limit comes from paraxial transfer.</li></ul>
+<p>Use rotational refracting surfaces and a centred train for system power. Dashes mark the selected surface’s zone edges. Profiles break at these edges and at invalid rays. Profile CSV saves all wavelengths and marks missing samples. This calculation differs from taking the reciprocal of a longitudinal focus shift.</p>
 <h2 id="command-example">Command example</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
 <p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
@@ -8,7 +13,7 @@ ANALYSIS spherical-aberration</code></pre>
 <p>SA prints the magnitude of longitudinal spherical aberration in µm. In the plot, select wavelength row 1 and compare the direction of the focal shift near the pupil centre and edge.</p>
 <h2 id="s2-3">Spherical aberration — setup and procedure</h2>
 <figure>
-<img src="../images/30902b6d6f3e.png" alt="Figure 19. Spherical aberration settings" loading="lazy">
+<img src="../images/en-spherical-setup-9ef5c4ef8bb6.png" alt="Figure 19. Spherical aberration settings" loading="lazy">
 <figcaption>
 <p>Figure 19. Spherical aberration settings</p>
 </figcaption>
@@ -22,7 +27,7 @@ ANALYSIS spherical-aberration</code></pre>
 <p>Changing the reference focus changes the horizontal position of the entire curve. Do not compare horizontal aberrations or spots based solely on RMS values and units. The aggregation definitions for SA and LA_RMS_UM also differ.</p>
 <h2 id="s2-4">Spherical aberration — interpreting the results</h2>
 <figure>
-<img src="../images/5981fe440ec6.png" alt="Figure 20. Spherical aberration results" loading="lazy">
+<img src="../images/en-spherical-1-144820d9ff50.png" alt="Figure 20. Spherical aberration results" loading="lazy">
 <figcaption>
 <p>Figure 20. Spherical aberration results</p>
 </figcaption>

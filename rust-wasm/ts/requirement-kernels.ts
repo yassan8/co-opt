@@ -127,11 +127,11 @@ export function rustSeidelSum(key:string, values:number[]) {
   return total;
 }
 
-export function rustZernike(grid:Array<Array<number|null>>, size:number, wavelength:number, input:unknown, unit:string) {
+function runZernikeGrid(grid:Array<Array<number|null>>, size:number, wavelength:number, input:unknown, compare:boolean):Float64Array|null {
   const run = requirementWasm()?.requirement_zernike;
   if (!run) return null;
   const selector = String(input ?? '').trim().toUpperCase() || '0';
-  if (!/^N?\d+$/.test(selector) || !Number.isInteger(size) || size < 4 || size > 4096) return NaN;
+  if (!/^N?\d+$/.test(selector) || !Number.isInteger(size) || size < 4 || size > 4096) return new Float64Array();
   const noll = selector.startsWith('N');
   const index = Number(noll ? selector.slice(1) : selector);
   const values = new Float64Array(size * size);
@@ -144,9 +144,39 @@ export function rustZernike(grid:Array<Array<number|null>>, size:number, wavelen
   const options = Float64Array.of(index, Number(noll),
     g.__ZERNIKE_REMOVE_OUTLIERS === false ? 0 : g.__ZERNIKE_OUTLIER_SIGMA ?? 6,
     g.__ZERNIKE_OUTLIER_MIN_ABS ?? 0, g.__ZERNIKE_OUTLIER_MIN_POINTS ?? 20,
-    g.__ZERNIKE_ORDER_FACTOR ?? 3, Number(g.__REMOVE_ASYMMETRIC_ZERNIKE_FOR_ONAXIS === true));
+    g.__ZERNIKE_ORDER_FACTOR ?? 3, Number(g.__REMOVE_ASYMMETRIC_ZERNIKE_FOR_ONAXIS === true),...(compare?[1]:[]));
   const result = run(values, size, wavelength, options);
-  if (result.length < 3 || !Number.isFinite(result[0])) return NaN;
+  if (result.length < 3 || !Number.isFinite(result[0])) return new Float64Array();
+  return result;
+}
+
+// The eighth flag opts in to the comparison payload. Ordinary merit function
+// evaluations retain the coefficient-only format and allocation cost.
+export function compareZernikeGrid(grid:Array<Array<number|null>>, size:number, wave:number, field:number) {
+  const data=runZernikeGrid(grid,size,wave,'0',true);
+  if(!data) return null;
+  const statsStart=data.length-size*size-10;
+  const terms=statsStart-3;
+  if(terms<6 || terms>45 || !data.subarray(0,statsStart+10).every(Number.isFinite)) return null;
+  const measured=data[statsStart], used=data[2];
+  if(measured<used || !Number.isInteger(measured) || measured>size*size) return null;
+  const stats=[0,1,2].map(i=>{
+    const k=statsStart+1+3*i;
+    return {rms:data[k],pv:data[k+1],peak:data[k+2]};
+  });
+  return {rms:data[0],used,coefficients:Array.from(data.subarray(3,statsStart)),wave,field,
+    size,grid,measured,stats,fitted:data.subarray(statsStart+10)};
+}
+export type ZernikeComparison=NonNullable<ReturnType<typeof compareZernikeGrid>>;
+
+export function fitZernikeGrid(grid:Array<Array<number|null>>, size:number, wavelength:number, input:unknown='0') {
+  return runZernikeGrid(grid,size,wavelength,input,false);
+}
+
+export function rustZernike(grid:Array<Array<number|null>>, size:number, wavelength:number, input:unknown, unit:string) {
+  const result=fitZernikeGrid(grid,size,wavelength,input);
+  if (!result) return null;
+  if (!result.length) return NaN;
   usedRequirementKernel('ZERN_COEFF');
   return result[unit === 'um' ? 1 : 0];
 }

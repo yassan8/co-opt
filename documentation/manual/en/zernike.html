@@ -1,0 +1,23 @@
+<h1>Zernike fitting</h1>
+<p>Changing the analysis wavelength keeps the plane set by the primary outgoing chief in each afocal field. <a href="wavefront.html#afocal">Reference plane</a></p>
+<h2 id="setup">Inspect wavefront components</h2>
+<p>Open Analysis → Aberrations → Zernike fitting below <a href="wavefront.html">OPD</a>. Choose field, wavelength and pupil sampling, then run the fit. It uses entrance-pupil OPD after removing piston and tilt.</p>
+<p>Select a row or a disk to see the Noll index, radial order n, azimuthal order m, coefficient and polynomial together. Angle θ runs counterclockwise from +X. Negative m uses sine and positive m uses cosine. Each real mode has unit RMS on a full disk. Multiply waves by wavelength in µm for the result in µm.</p>
+<h2 id="pyramid">Compare signed contributions</h2>
+<p>Each disk displays coefficient times polynomial. Per-term scaling reveals the shape of small contributions. Clear it to compare amplitudes on a shared scale. Radial order increases downwards to order 8, up to 45 terms. Each row runs from negative to positive m.</p>
+<p>The coefficient RMS excludes piston and tilt. The fit omits obscured samples. On a clipped pupil this coefficient norm can differ from the RMS of the measured samples.</p>
+<figure>
+<img src="../images/en-zernike-1-35c2ac864130.png" loading="lazy" alt="Singlet at field 1, 486.1 nm, 32 × 32 samples. The coefficient table and Zernike pyramid share the selection.">
+<figcaption>Singlet at field 1, 486.1 nm, 32 × 32 samples. The coefficient table and Zernike pyramid share the selection.</figcaption>
+</figure>
+<h2 id="compare">Compare the traced and reconstructed wavefronts</h2>
+<p>Choose Wavefront comparison to view the traced OPD W, its reconstruction Σ Cⱼ Zⱼ and the residual W − Σ Cⱼ Zⱼ on the same pupil samples and color scale. W is the OPD used for this fit after removing piston and tilt. The reconstruction uses all listed coefficients. +X points right and +Y points up. Point to any map to read all three values. Autoscale residual adjusts only the residual range.</p>
+<p>Each map reports the root mean square and peak-to-valley difference on the same valid samples. Missing rays remain blank in all maps. Valid OPD samples rejected during the robust fit stay visible in the comparison. Wavefront CSV includes field, wavelength (µm), grid size, zero-based indices, normalized coordinates, OPD, reconstruction and residual. All three exported wavefront values are in waves regardless of display unit.</p>
+<figure>
+<img src="../images/en-zernike-comparison-c2725d81e84c.png" loading="lazy" alt="OPD, reconstruction from the coefficients, and residual for the same samples. Check the colour scale on each map.">
+<figcaption>OPD, reconstruction from the coefficients, and residual for the same samples. Check the colour scale on each map.</figcaption>
+</figure>
+<h2 id="command-example">Compare defocus</h2>
+<pre><code>ANALYSIS zernike
+EVAL ZERN_COEFF param1=1 param2=1 param3=waves param4=32 param5=N4</code></pre>
+<p>Use field 1, source 1 and 32 × 32 sampling. Compare N4 (n = 2, m = 0). See <a href="operand-wavefront.html#s7-27">ZERN_COEFF</a> for saved numeric selectors.</p>

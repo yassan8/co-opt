@@ -24,6 +24,9 @@ mod nurbs;
 mod optimize;
 pub(crate) mod packed;
 mod patch;
+mod esfr;
+mod phase;
+mod power;
 pub(crate) mod pupil;
 mod q_table;
 mod requirement;
@@ -36,6 +39,7 @@ mod suite;
 mod thickness;
 mod train;
 mod wave;
+mod zones;
 pub(crate) mod weighted;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -80,6 +84,9 @@ fn dispatch_with_progress(
 ) -> Result<Value> {
     version(request, "request", "UNSUPPORTED_API_VERSION")?;
     match request["op"].as_str().unwrap_or("") {
+        // Public saved-design surface operations. Internal analysis calls (e.g.
+        // phaseSpectrum with resolved paths and edgeSfr with a detector raster)
+        // use this dispatcher but do not accept a surface prescription.
         "capabilities" => Ok(json!({
             "shapeVersion": 1,
             "pupilVersion": 1,
@@ -89,14 +96,17 @@ fn dispatch_with_progress(
                 "capabilities", "optimize", "applyParameters", "checkConvergence",
                 "thickness", "manufacturing", "localGeometry", "evalUV",
                 "inspectSystem", "traceWithJacobian", "intersect", "compileShape",
-                "evalXY", "sagMap", "samplePupil", "reduceMetrics"
+                "evalXY", "sagMap", "zonePower", "samplePupil", "reduceMetrics"
             ]
         })),
         "compileShape" | "evalXY" | "evalUV" => shape::api(request),
         "intersect" => intersect::api(request),
         "inspectSystem" | "traceWithJacobian" => train::api(request),
         "traceLayout" => layout::api(request),
+        "edgeSfr" => esfr::api(request),
+        "phaseSpectrum" => phase::api(request),
         "sagMap" => sag::api(request),
+        "zonePower" => power::api(request),
         "localIntersections" => packed::bundle(request),
         "spotRequirement" => requirement::evaluate(request),
         "localGeometry" => geometry::api(request),

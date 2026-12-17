@@ -1,5 +1,7 @@
+import {zoneKeys,zoneMetrics} from '../../data/zone-operands';
 import { diagrams,diagramMetrics } from '../../data/curve-operand-definitions';
 export const operandNamesJa: Record<string,string> = {
+  ...Object.fromEntries(zoneKeys.map(key=>[key,zoneMetrics[key].ja+'（D）'])),
   ...Object.fromEntries(diagramMetrics.map(key=>[key,diagrams[key].ja+'（'+diagrams[key].unit+'）'])),
   "FL": "焦点距離",
   "EFL": "有効焦点距離",
@@ -13,6 +15,7 @@ export const operandNamesJa: Record<string,string> = {
   "BEXP": "射出瞳倍率",
   "EXPD": "射出瞳径",
   "EXPP": "像面からの射出瞳位置",
+  "HFOV": "最大半画角（°）",
   "ENPD": "入射瞳径",
   "ENPP": "入射瞳位置",
   "ENPM": "入射瞳倍率",
@@ -78,6 +81,9 @@ export const operandNamesJa: Record<string,string> = {
   "REQMATH": "評価項目間の四則演算",
   "GMIN": "最小空気間隔",
   "GMAX": "最大空気間隔",
+  "PHASE_DIFF": "波長ごとの位相差（周期）",
+  "PHASE_PV": "帯域内の位相差 P-V（周期）",
+  "PHASE_RMS": "帯域内の位相差 RMS（周期）",
   "CONNECTED_LENGTH": "接続系の最長経路（mm）",
   "CONNECTED_EFL": "接続系の有効焦点距離（mm）",
   "FRINGE_RMS_DN": "干渉信号の実効値（DN）",

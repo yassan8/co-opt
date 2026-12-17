@@ -582,11 +582,11 @@ function updateTitlesForCoordTrans(enabled) {
   setTabulatorColumnTitle('coef1', titles.coef1);
 }
 
-function updateCoefTitles(mode) {
+function updateCoefTitles(mode = '') {
   const m = String(mode ?? '').trim().toLowerCase();
 
   /** @type {Record<string, string>} */
-  const titles = {};
+  const titles: Record<string, string> = {};
   if (m === 'even') {
     // The separate quadratic term is coef0; coef1..coef10 are A4..A22.
     for (let i = 1; i <= 10; i++) {
@@ -1098,7 +1098,7 @@ let tabulatorOptions = {
 
   try {
     const element = typeof document !== 'undefined' && document.getElementById('table-optical-system');
-    tableOpticalSystem = element ? new Tabulator(element, tabulatorOptions) : createNoopOpticalSystemTable();
+    tableOpticalSystem = element ? new window.Tabulator(element, tabulatorOptions) : createNoopOpticalSystemTable();
   } catch (error) {
     console.warn('Table initialization failed.', error);
     tableOpticalSystem = createNoopOpticalSystemTable();
@@ -1320,7 +1320,7 @@ try {
 } catch (error) {
   console.error("❌ Failed to initialize Optical System Tabulator:", error);
   console.error("❌ Stack trace:", error.stack);
-  console.error("❌ Tabulator available?", typeof Tabulator);
+  console.error("❌ Tabulator available?", typeof window !== 'undefined' && typeof window.Tabulator);
   console.error("❌ DOM element:", document.getElementById('table-optical-system'));
   console.error("❌ Initial data:", initialData);
   // フォールバック処理
@@ -1612,7 +1612,7 @@ tableOpticalSystem.on("cellEdited", function(cell){
     } catch (_) {}
 
     // Step2: show/update Apply Reason panel immediately after an edit.
-    try { updateApplyReasonPanelFromCell(cell, 'edited'); } catch (_) {}
+    try { window.updateApplyReasonPanelFromCell?.(cell, 'edited'); } catch (_) {}
 
     // Clear local coordinate cache on data change
     try {
@@ -1620,7 +1620,7 @@ tableOpticalSystem.on("cellEdited", function(cell){
     } catch (_) {}
 
     // System Constraints (BFL): update on edits (read-only; no table mutations).
-    try { requestSystemConstraintsUpdate('cell-edited'); } catch (_) {}
+    try { window.requestSystemConstraintsUpdate?.('cell-edited'); } catch (_) {}
 
     // Capture last edit for explicit Apply-to-Design-Intent gate.
     try {
@@ -1657,7 +1657,7 @@ tableOpticalSystem.on("cellEdited", function(cell){
 
       // Avoid noisy no-op edits (often triggered by formatting/mutators).
       if (valuesEquivalentForApply(oldValue, newValue)) {
-        try { updateApplyToDesignIntentButtonState(); } catch (_) {}
+        try { window.updateApplyToDesignIntentButtonState?.(); } catch (_) {}
         return;
       }
       globalThis.__lastSurfaceEdit = { row: rowData, field, oldValue, newValue };
@@ -1690,7 +1690,7 @@ tableOpticalSystem.on("cellEdited", function(cell){
       }
 
       // Update Apply button state after capturing a meaningful pending edit.
-      try { updateApplyToDesignIntentButtonState(); } catch (_) {}
+      try { window.updateApplyToDesignIntentButtonState?.(); } catch (_) {}
     } catch (_) {
       // ignore
     }
@@ -1791,7 +1791,7 @@ tableOpticalSystem.on("cellEdited", function(cell){
             profiles[captured.key] = captured.profile;
           }
 
-          const patch = {
+          const patch: Record<string, unknown> = {
             __cooptAsphereProfiles: profiles,
           };
 
@@ -2096,20 +2096,12 @@ if (typeof window !== 'undefined') {
   window['updateOpticalPropertiesFromMaterial'] = updateOpticalPropertiesFromMaterial;
   window['updateAllRefractiveIndices'] = updateAllRefractiveIndices;
   
-  // Material名検証機能をテスト用に公開
-  if (typeof validateMaterialNames === 'function') {
-    window['validateMaterialNames'] = validateMaterialNames;
-  }
-  if (typeof showSimilarGlassNamesDialog === 'function') {
-    window['showSimilarGlassNamesDialog'] = showSimilarGlassNamesDialog;
-  }
-  
   // テスト用の手動検証関数
   window['testMaterialValidation'] = function() {
     console.log('🧪 Manual material validation test');
     const data = tableOpticalSystem.getData();
-    if (typeof validateMaterialNames === 'function') {
-      validateMaterialNames(data);
+    if (typeof window.validateMaterialNames === 'function') {
+      window.validateMaterialNames(data);
     } else {
       console.warn('⚠️ validateMaterialNames is not available');
     }
@@ -2310,7 +2302,7 @@ function showGlassSearchDialog(rowData, rowIndex) {
     // イベントリスナー
     let selectedGlass = null;
     
-    table.querySelectorAll('tbody tr').forEach(tr => {
+    table.querySelectorAll<HTMLTableRowElement>('tbody tr').forEach(tr => {
         tr.addEventListener('click', () => {
             // 既存の選択を解除
             table.querySelectorAll('tbody tr').forEach(r => r.classList.remove('selected'));
@@ -2513,37 +2505,37 @@ setTimeout(() => {
  * optimizeSemiDia="A"の場合に呼び出される
  */
 async function calculateImageSemiDiaFromChiefRays() {
+  const emitChiefRayDiag = (reason, details = {}) => {
+    const payload = {
+      reason,
+      ...details
+    };
     try {
-    const emitChiefRayDiag = (reason, details = {}) => {
-      const payload = {
-        reason,
-        ...details
-      };
-      try {
-        if (typeof window !== 'undefined') {
-          window.__LAST_CHIEF_RAY_DIAG = {
+      if (typeof window !== 'undefined') {
+        window.__LAST_CHIEF_RAY_DIAG = {
+          at: new Date().toISOString(),
+          source: 'calculateImageSemiDiaFromChiefRays',
+          ...payload
+        };
+
+        const openerRef = (window as any).opener;
+        if (openerRef && !openerRef.closed) {
+          const mirrored = {
             at: new Date().toISOString(),
             source: 'calculateImageSemiDiaFromChiefRays',
             ...payload
           };
-
-          const openerRef = (window as any).opener;
-          if (openerRef && !openerRef.closed) {
-            const mirrored = {
-              at: new Date().toISOString(),
-              source: 'calculateImageSemiDiaFromChiefRays',
-              ...payload
-            };
-            try {
-              openerRef.__LAST_CHIEF_RAY_DIAG = mirrored;
-            } catch (_) {}
-            try {
-              openerRef.postMessage?.({ type: 'COOPT_CHIEF_RAY_DIAG', payload: mirrored }, '*');
-            } catch (_) {}
-          }
+          try {
+            openerRef.__LAST_CHIEF_RAY_DIAG = mirrored;
+          } catch (_) {}
+          try {
+            openerRef.postMessage?.({ type: 'COOPT_CHIEF_RAY_DIAG', payload: mirrored }, '*');
+          } catch (_) {}
         }
-      } catch (_) {}
-    };
+      }
+    } catch (_) {}
+  };
+  try {
 
     // Blocks-first / Blocks-only を含め、常に「評価系と同じ rows」を使う。
     // Expanded table は Blocks-only だと no-op / stale になり得るため。
@@ -3135,7 +3127,7 @@ export function mountTableOpticalSystemIfReady(): boolean {
     })();
 
     try {
-      tableOpticalSystem = new Tabulator(container, prevRows.length ? {...tabulatorOptions, data:prevRows} : tabulatorOptions);
+      tableOpticalSystem = new window.Tabulator(container, prevRows.length ? {...tabulatorOptions, data:prevRows} : tabulatorOptions);
       try { (container as any).tabulator = tableOpticalSystem; } catch (_) {}
       if (previous?.element && previous.element !== container && !previous.destroyed) {
         try { previous.destroy?.(); } catch (_) {}

@@ -1,18 +1,12 @@
 <h1>物理部品と分岐光路</h1>
 <!-- analysis/hybrid-design.ts, src/ui/components/DesignIntentSection.tsx -->
-<h2 id="s4-1">物理部品を含む設計画面</h2>
+<h2 id="s4-1">光学配置で二つの腕をたどる</h2>
+<p><a href="render.html#s1-16">ミケルソン干渉計の設計</a>を開き、3D表示で右上の家のボタンを押します。等角表示で二つの鏡までの経路を見比べられます。</p>
 <figure>
-<img src="../images/5bb4f88489cf.png" alt="図56 物理部品を含む設計画面" loading="lazy">
-<figcaption>
-<p>図56　物理部品を含む設計画面</p>
-</figcaption>
+<img src="../images/ja-routes-0-3c76056b7760.png" loading="lazy" alt="図56　左下の光源から中央のビームスプリッターで二つの腕に分かれ、戻った光が右下の検出器へ進みます。">
+<figcaption>図56　左下の光源から中央のビームスプリッターで二つの腕に分かれ、戻った光が右下の検出器へ進みます。</figcaption>
 </figure>
-<p>Michelsonの例題には光源、BeamSplitter、二つの反射経路、Camera、必要なLens trainがあります。通常のLens trainと物理部品が同じblocks配列に入ります。逐次Lensの面は厳密な面交点追跡に使われ、物理部品はポートと配置で分岐します。</p>
-<ol><li>FileのExamplesからMichelson_Interferometer.jsonを読み込みます。</li>
-<li>光学系編集で部品と接続を確認します。Renderで戻り光がCameraへ向かうことを確認します。</li>
-<li>System Checkのpathsとreceiversを読み、両方の腕が同じDetectorへ届くことを確認します。</li>
-</ol>
-<p>接続が描かれているだけでは干渉は成立しません。同じ検出位置へ届くこと、周波数とcoherence group、位相、偏光の扱いが整合することが必要です。片腕だけが届く格子例題は受光パワーの評価用で、縞を出すには参照光路が必要になります。</p>
+<p>往路と復路が重なっていても、光路長が等しいとは限りません。干渉縞には同じ観測点での位相差が必要です。二つの構成を比較する計算例は<a href="interference.html#two-path">干渉縞解析</a>を参照してください。</p>
 <h2 id="s5-15">分岐する組立光学系</h2>
 <h3>配置と光路を定義する</h3>
 <p>Hybrid Assemblyでは、物理部品の配置と光が進む順序を組み合わせます。レンズ群はExact Sequential Groupとして既存の面列を利用し、その間を光源、BeamSplitter、Mirror、NDFilter、ReflectionGrating、Target、Detectorなどの物理ブロックでつなぎます。</p>
@@ -57,6 +51,6 @@
 <li>Connectionの接続先、距離、方向を設定し、Renderで配置を見ます。自動配置後もポートの向きを確認します。</li>
 <li>Routeで出発光源、検出器、通過順序を確認します。往復する接続はforwardとreverseを区別します。</li>
 <li>干渉させる光路をRoute Setにまとめ、MeasurementとReferenceを指定します。</li>
-<li>光線到達、受光パワー、OPL、光路の重なりを確認してからCoherent Signalに進みます。</li>
+<li>光線到達、受光パワー、OPL、光路の重なりを確認してから干渉縞解析に進みます。</li>
 </ol>
 <p>Port-routed traceは保存された経路に沿う追跡です。Non-sequential traceは面の交差、分岐や繰り返しの伝搬を扱う別経路であり、任意形状の全電磁場を解くこととは異なります。衝突・クリアランス表示には寸法の推定や欠落の情報もあります。見かけの非干渉だけで機械設計を確定しません。</p>

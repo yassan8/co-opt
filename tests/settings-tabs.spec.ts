@@ -15,8 +15,15 @@ test('settings tabs and row height update existing editor tables without changin
   }
 
   const lens = page.locator('#design-intent-container .lens-sheet table').first();
+  if (await nav.isVisible()) await nav.click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^干渉縞解析/}).click();
+  const plane = page.frameLocator('iframe[src*="coherent-interferometer"]').locator('.plane-paths');
+  const planeHeader = await plane.locator('thead').boundingBox();
+  const planeInput = plane.locator('input[type=number]').first();
+  const value = await planeInput.inputValue();
   const rows = [
     lens.locator('tbody tr').nth(1),
+    plane.locator('tbody tr').first(),
     ...['光源','視野','評価・制約'].map(name => page.getByRole('grid', {name,exact:true}).locator('tbody tr').first()),
   ];
   const measure = async () => Promise.all(rows.map(row => row.evaluate(el => Math.round(el.getBoundingClientRect().height))));
@@ -30,7 +37,7 @@ test('settings tabs and row height update existing editor tables without changin
   await expect(tabs).toHaveText(['表示', '計算', '瞳のガウス求積', '波面・OPD', 'ガラスマップ']);
   const height = frame.getByRole('spinbutton',{name:'行の高さ (px)'});
   await expect(height).toHaveValue('');
-  for (const px of [20, 27, 48]) {
+  for (const px of [20, 27, 72, 48]) {
     await height.fill(String(px));
     await expect.poll(measure).toEqual(rows.map(() => px));
   }
@@ -38,6 +45,8 @@ test('settings tabs and row height update existing editor tables without changin
   await height.blur();
   await expect(height).toHaveValue('48');
   expect((await lens.locator('thead').boundingBox())!.height).toEqual(header!.height);
+  expect((await plane.locator('thead').boundingBox())!.height).toEqual(planeHeader!.height);
+  await expect(planeInput).toHaveValue(value);
   expect(await lens.textContent()).toBe(original);
   await tabs.first().press('ArrowRight');
   await expect(frame.getByRole('tabpanel',{name:'計算'})).toBeVisible();

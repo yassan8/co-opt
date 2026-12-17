@@ -1,4 +1,5 @@
 <h1>Multi-field PSF</h1>
+<p>Afocal PSFs share the angular range in mrad and a zoom control. Each field is scaled to its own peak. <a href="wavefront.html#afocal">Reference plane</a></p>
 <!-- src/app/PsfAnalysisPage.tsx -->
 <h2 id="command-example">Command example</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
@@ -7,7 +8,7 @@
 <p>Common PSF width gives the image-plane length of one side of each square in µm or mm. All squares use the widest completed field, so the scale can change during a run. Black padding fills areas outside each calculated image. Click any field to inspect the same physical extent in a larger view.</p>
 <h2 id="s2-31">PSF across the field — setup and procedure</h2>
 <figure>
-<img src="../images/452d45d174e6.png" alt="Figure 47. Multi-field PSF settings" loading="lazy">
+<img src="../images/en-field-psf-setup-6dc8ad924ab1.png" alt="Figure 47. Multi-field PSF settings" loading="lazy">
 <figcaption>
 <p>Figure 47. Multi-field PSF settings</p>
 </figcaption>
@@ -21,7 +22,7 @@
 <p>The number of calculations is equal to the product of the number of fields and the number of wavelengths. With a 5×5 grid and 3 wavelengths, the PSF is 75. Initially, use a coarse grid for verification, and then refine the area as needed.</p>
 <h2 id="s2-32">PSF across the field — interpreting the results</h2>
 <figure>
-<img src="../images/983c54a22350.png" alt="Figure 48. Multi-field PSF results" loading="lazy">
+<img src="../images/en-field-psf-1-e00fd7909554.png" alt="Figure 48. Multi-field PSF results" loading="lazy">
 <figcaption>
 <p>Figure 48. Multi-field PSF results</p>
 </figcaption>

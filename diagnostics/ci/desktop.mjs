@@ -22,6 +22,7 @@ mkdirSync(dir, { recursive: true });
 const full = process.env.COOPT_DESKTOP_OPT_FULL === '1';
 execFileSync(process.execPath,['--import','tsx','diagnostics/web-commands-fixture.mjs',dir],{windowsHide:true});
 const workspaceCases = {
+  afocal: JSON.parse(readFileSync('Examples/Afocal Telescope.json','utf8')),
   singlet: JSON.parse(readFileSync(dir+'/singlet.json','utf8')),
   interferometer: JSON.parse(readFileSync('Examples/Michelson_Interferometer.json','utf8')),
 };
@@ -125,6 +126,14 @@ console.log(JSON.stringify({spectralPsf:{
   maxWorkers:Math.max(...profiles.map(p=>p.workers)),
 }}));
 finiteClose(workspace.efl,49.2129957616001,1e-8,'Desktop singlet EFL (mm)');
+const angular=workspace.angular;
+for(const name of angular.backends) assert.match(name,/^native-rust/);
+finiteClose(angular.rms,0.9737515623297952,1e-8,'Desktop afocal RMS in waves');
+finiteClose(angular.normal[1],-0.07239565519092,1e-10,'Desktop primary chief');
+assert.ok(angular.pitchMrad>.038 && angular.pitchMrad<.045);
+for (const [i,target] of [1,.78085309177684,.58361106261809,.26912412812575,.06954644424921,.00552595943806,0].entries()) {
+  finiteClose(angular.curve[i],target,expectedGpu?2e-5:1e-8,'Desktop angular MTF '+i);
+}
 assert.ok(workspace.checks.length>=23);
 assert.equal(new Set(workspace.checks.map(check=>check.name)).size,workspace.checks.length);
 const { physicalMtf, ...summary } = workspace;

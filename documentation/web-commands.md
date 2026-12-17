@@ -33,6 +33,8 @@ Web版のシステムコンソールの「コマンド」には、光学コマ�
 
 ## 保存設計の確認と波面RMS
 
+像側アフォーカルでは基準波長の射出主光線に垂直な平面を視野ごとに作る。構成の［波面・OPD］設定に従い、`WAV 33 mode=piston-tilt detail=1` は波面RMS（λ）、`OPD direct=1 ray=0.5,0` は1本の光路差（mm）を表示する。角度MTFを保存設計から計算する例は `{"op":"calculate","conditions":{"name":"angular-mtf","parameters":{"objectIndex":0,"wavelengths":[0.55],"frequenciesCyclesPerMrad":[0,1,2]}}}`。詳しくは[像側設定](architecture/afocal.md)を参照。
+
 現在の設計で `{"op":"inspect"}` を実行し、構成ID・フィールド数・保存波長・入射瞳径・保存済み参照球を確認する。以下は構成1、Field 1の例。視野は1から数える。像面は保存位置に固定し、自動でピントを合わせ直さない。
 
 ```json

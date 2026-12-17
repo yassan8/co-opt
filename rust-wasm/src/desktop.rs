@@ -1258,6 +1258,7 @@ impl Session {
                 &r.floats()?,
                 r.number()? as u32,
             ))?,
+            "requirement_hfov" => out.put(super::requirements::requirement_hfov(&r.floats()?))?,
             "requirement_chief_angle" => out.put(super::requirements::requirement_chief_angle(
                 r.number()?,
                 r.number()?,

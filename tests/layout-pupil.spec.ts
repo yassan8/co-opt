@@ -42,7 +42,7 @@ async function openTriplet(page: Page, fields = heights, position = 'ImageHeight
       configurations: { activeConfigId: '1', configurations: [config], systemRequirements: [], meritFunction: [] } });
   const nav = page.getByRole('button', { name: 'ナビゲーターを開く', exact: true });
   await nav.click();
-  const layout = page.locator('.win-tree-leaf').filter({ hasText: /^光路図$/ });
+  const layout = page.locator('.win-tree-leaf').filter({ hasText: /^光学配置$/ });
   if (!await layout.count()) await page.locator('.win-tree-subgroup-label').filter({ hasText: '光学系' }).click();
   await layout.click();
   const frameHost = page.locator('iframe[data-coopt-window="render"]');
@@ -186,7 +186,7 @@ test('contact-stop zoom keeps the outer image-height field with either area patt
   await page.waitForFunction(()=>typeof window.__loadAllDataObjectIntoApp==='function' && window.getWASMSystem?.()?.isWASMReady);
   await page.evaluate(({model,filename})=>window.__loadAllDataObjectIntoApp(model,{filename}),{model,filename});
   await page.getByRole('button',{name:'表示',exact:true}).first().click();
-  await page.getByRole('menu').getByRole('button',{name:'光路図',exact:true}).click();
+  await page.getByRole('menu').getByRole('button',{name:'光学配置',exact:true}).click();
   const host=page.locator('iframe[data-coopt-window="render"]');
   const frame=(await (await host.elementHandle())!.contentFrame())!;
   await frame.getByRole('button',{name:'オプション',exact:true}).click();

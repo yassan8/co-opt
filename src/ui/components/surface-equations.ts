@@ -44,6 +44,17 @@ export function sagEquations(shape:Data,values=false,sphere=false) {
     case 'plane':base='0';break;
     case 'conic':base=values&&b.c===0?'0':sphere&&b.k===0?
       tex`\frac{${c}r^2}{1+\sqrt{1-${c}^2 r^2}}`:conic(c,k,'r');break;
+    case 'multiZone':{
+      base=tex`b_j+f_j(r)`;
+      lines.push(tex`f_j(r)=${conic('c_j','k_j','r')}+\sum_{p=1}^6 A_{j,2p} r^{2p}`,
+        tex`b_1=0,\quad b_j=b_{j-1}+f_{j-1}(r_j)-f_j(r_j),\quad r_j\le r<r_{j+1}`);
+      if(values)for(const [i,z] of b.zones.entries()) {
+        const j=i+1;
+        const poly=[2,4,6,8,10,12].filter(p=>z['a'+p]!==0).map(p=>'+'+bracket(real(z['a'+p]))+radial(p,'r')).join('');
+        lines.push(tex`r_{${j}}=${real(z.innerMm)},\quad f_{${j}}(r)=${conic(bracket(real(z.c)),bracket(real(z.k)),'r')}${poly}`);
+      }
+      break;
+    }
     case 'biconic':{
       const cx=literal('c_x',b.cx),cy=literal('c_y',b.cy),kx=literal('k_x',b.kx),ky=literal('k_y',b.ky);
       base=tex`\frac{${cx}x^2+${cy}y^2}{1+\sqrt{1-(1+${kx})${cx}^2x^2-(1+${ky})${cy}^2y^2}}`;
@@ -70,7 +81,7 @@ export function sagEquations(shape:Data,values=false,sphere=false) {
   const sum=deforms.map((_,i)=>tag(i));
   if(base!=='0'||!sum.length)sum.unshift(base);
   lines.unshift('z(x,y)='+sum.join('+'));
-  if((b.kind==='conic'&&(!values||b.c!==0))||deforms.some(d=>!['xy','chebyshev','nurbsHeight'].includes(d.kind))){
+  if(b.kind==='multiZone'||(b.kind==='conic'&&(!values||b.c!==0))||deforms.some(d=>!['xy','chebyshev','nurbsHeight'].includes(d.kind))){
     lines.push(tex`r^2=x^2+y^2`+(deforms.some(d=>['q2d','zernikeRMS'].includes(d.kind))?tex`,\quad\theta=\operatorname{atan2}(y,x)`:''));
   }
   for(const [i,d] of deforms.entries()){

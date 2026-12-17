@@ -724,7 +724,7 @@ async function persistLiteratureSummaryToActiveConfig(summaryText: string): Prom
     literatureImportSummary: summary,
   };
   activeConfig.metadata = {
-    ...(activeConfig.metadata || {}),
+    ...(activeConfig.metadata ?? { created: nowIso, locked: false }),
     modified: nowIso,
     literatureImportSummary: summary,
   };
@@ -1081,7 +1081,7 @@ function formatNumberList(values: number[]): string {
 function buildLiteratureSummary(sourceUrl: string, result: LiteratureExtractResult): string {
   const lines: string[] = [];
   const asphereRowCount = countCandidateRowsWithPatentAsphereMarkers(result.candidateTableRows);
-  lines.push('[' + uiText('Patent Data Import (Beta)') + ']');
+  lines.push('[' + uiText('Patent Data Import') + ']');
   lines.push(`Source URL: ${sourceUrl.trim() || (result.sourceUrls[0] || 'n/a')}`);
   lines.push(`Document IDs: ${result.patentIds.length > 0 ? result.patentIds.join(', ') : 'n/a'}`);
   lines.push('');
@@ -1727,7 +1727,7 @@ async function applyDraftToWorkspace(rows: Array<Record<string, any>>, systemDat
           const newId = maxId + 1;
           const importedConfig = JSON.parse(JSON.stringify(activeConfig));
           importedConfig.id = newId;
-          importedConfig.name = `${String(activeConfig.name || uiText('Config'))} — ${uiText('Patent Data Import (Beta)')}`;
+          importedConfig.name = `${String(activeConfig.name || uiText('Config'))} — ${uiText('Patent Data Import')}`;
           importedConfig.metadata = {
             ...(importedConfig.metadata || {}),
             created: nowIso,
@@ -1757,7 +1757,7 @@ async function applyDraftToWorkspace(rows: Array<Record<string, any>>, systemDat
         literatureImportSummary: systemDataText,
       };
       targetConfig.metadata = {
-        ...(targetConfig.metadata && typeof targetConfig.metadata === 'object' ? targetConfig.metadata : {}),
+        ...(targetConfig.metadata && typeof targetConfig.metadata === 'object' ? targetConfig.metadata : { created: nowIso, locked: false }),
         modified: nowIso,
         literatureImportSummary: systemDataText,
       };
@@ -2108,7 +2108,7 @@ export function LiteratureImportPanel() {
       <div className="literature-import-panel">
         <div className="literature-import-panel__header">
           <div>
-            <h3>{uiText("Patent Data Import (Beta)")}</h3>
+            <h3>{uiText("Patent Data Import")}</h3>
             <p>{uiText("Read an optical prescription from a source PDF, verify the detected surface rows, and import an editable configuration.")}</p>
           </div>
         </div>

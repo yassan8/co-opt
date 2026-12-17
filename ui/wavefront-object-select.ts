@@ -168,7 +168,7 @@ export function setupWavefrontObjectSelectListener(): void {
     if (objectSelect) {
         objectSelect.addEventListener('change', function(this: HTMLSelectElement) {
             const selectedIndex = parseInt(this.value) || 0;
-            clearObjectTableDataProjection(selectedIndex);
+            clearObjectTableDataProjection();
         });
     }
 }

@@ -27,6 +27,7 @@ export function prepareFieldMtf(project, conditions) {
     const matches = configs.filter(c => String(c.id) === String(id));
     if (matches.length !== 1) throw new Error('Expected one configuration for ID ' + id);
     const config = matches[0];
+    if (config?.systemData?.imageSpace==='afocal') throw Error('Use calculate angular-mtf with frequenciesCyclesPerMrad for afocal image space.');
     const rows = primaryTraceRows(config) ?? config.opticalSystem;
     if (!Array.isArray(rows) || rows.length < 2) throw new Error('No sequential prescription for ID ' + id);
     const source = config.source ?? project.source ?? [];

@@ -13,7 +13,8 @@ test('plane wave synthesis supports adding paths, group separation and cancellat
   await panel.goto('./?coopt_analysis_window=1&coopt_analysis=coherent-interferometer', { waitUntil: 'domcontentloaded' });
   const form = panel.locator('.plane-signal');
   await expect(form).toBeVisible();
-  await expect(panel.locator('.calibrated-scan')).toHaveCount(0);
+  await expect(panel.locator('.calibrated-scan, .broadband-settings, .coherent-signal-controls')).toHaveCount(0);
+  await expect(form.locator('canvas')).toHaveCount(0);
   await panel.evaluate(() => {
     (window as any).__cooptAnalysisReceive = (_name: string, result: any) => {
       (window as any).signalProbe = [result.minimum, result.maximum];

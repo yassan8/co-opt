@@ -31,18 +31,21 @@ export type LegacyWasmModule = {
 function hasReadyLegacyAsphericSag(system: WasmSystemInstance | null | undefined): system is LegacyWasmSystemInstance & { isWASMReady: true; forceAsphericSag: WasmAsphericSagFn } {
   return !!system
     && system.isWASMReady === true
+    && 'forceAsphericSag' in system
     && typeof system.forceAsphericSag === 'function';
 }
 
 function hasReadyLegacyAsphericSagBatch(system: WasmSystemInstance | null | undefined): system is LegacyWasmSystemInstance & { isWASMReady: true; forceAsphericSagBatch: WasmAsphericSagBatchFn } {
   return !!system
     && system.isWASMReady === true
+    && 'forceAsphericSagBatch' in system
     && typeof system.forceAsphericSagBatch === 'function';
 }
 
 function hasReadyLegacyWasmModule(system: WasmSystemInstance | null | undefined): system is LegacyWasmSystemInstance & { isWASMReady: true; wasmModule: LegacyWasmModule } {
   return !!system
     && system.isWASMReady === true
+    && 'wasmModule' in system
     && typeof system.wasmModule === 'object'
     && system.wasmModule !== null;
 }

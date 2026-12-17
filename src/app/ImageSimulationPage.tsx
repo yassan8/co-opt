@@ -9,7 +9,8 @@ import { getUiLanguage } from '../shared/ui-language';
 import { preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { recordAnalysisResult } from '../shared/analysis-result';
 import { uiText, analysisChoice } from '../shared/ui-language';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { EdgeResponse } from './EdgeResponse';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PSFPlotter } from '../../evaluation/psf/psf-plot.ts';
 import { normalizeDistortionMapsToReference } from '../../evaluation/aberrations/distortion-normalization.ts';
 import { calculateImageSpaceDiffractionParams } from '../../raytracing/core/ray-paraxial.ts';
@@ -101,6 +102,14 @@ type SimulationSummary = {
   diffractionMtfAtChart: number;
 };
 
+function toImageData({ rgba, width, height }: ImageSimulationImage) {
+  // ImageData requires an unshared buffer. Keep the common canvas path zero-copy.
+  const bytes = rgba.buffer instanceof ArrayBuffer
+    ? new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.length)
+    : new Uint8ClampedArray(rgba);
+  return new ImageData(bytes, width, height);
+}
+
 function CanvasImage({
   image,
   className = '',
@@ -118,12 +127,13 @@ function CanvasImage({
     canvas.height = image.height;
     const context = canvas.getContext('2d');
     if (!context) return;
-    context.putImageData(new ImageData(image.rgba, image.width, image.height), 0, 0);
+    context.putImageData(toImageData(image), 0, 0);
   }, [image]);
   return <canvas ref={ref} className={className} role="img" aria-label={label} />;
 }
 
 function ComparisonViewer({
+  vector,
   pane,
   original,
   simulated,
@@ -132,6 +142,7 @@ function ComparisonViewer({
   split,
   onSplitChange,
 }: {
+  vector?: string;
   pane: ReturnType<typeof useImageViewport>['pane'];
   original: ImageSimulationImage | null;
   simulated: ImageSimulationImage | null;
@@ -150,11 +161,16 @@ function ComparisonViewer({
   if (!original) {
     return <div className="image-simulation-empty"><strong>{uiText("Image Simulation")}</strong><span>{uiText("Select a source and run the simulation.")}</span></div>;
   }
+  // Display the target at the viewport's own resolution. The two computed
+  // frames retain the original detector pixels, including when saving a PNG.
+  const reference = vector
+    ? <img src={vector} alt={uiText('Original source image')} className="image-target-svg" draggable={false}/>
+    : <CanvasImage image={original} label={uiText('Original source image')} />;
   if (mode === 'side-by-side') {
     return (
       <div className="image-simulation-side-by-side">
-        <figure><figcaption>{uiText("Original")}</figcaption>{pane(uiText("Original"), <CanvasImage image={original} label={uiText("Original source image")} />)}</figure>
-        <figure><figcaption>{uiText("Simulated")}</figcaption>{pane(uiText("Simulated"), <CanvasImage image={simulated || original} label={uiText("Simulated optical image")} />)}</figure>
+        <figure><figcaption>{uiText("Original")}</figcaption>{pane(uiText("Original"), reference)}</figure>
+        <figure><figcaption>{uiText("Simulated")}</figcaption>{pane(uiText("Simulated"), simulated || !vector ? <CanvasImage image={simulated || original} label={uiText("Simulated optical image")} /> : reference)}</figure>
       </div>
     );
   }
@@ -186,9 +202,9 @@ function ComparisonViewer({
           event.currentTarget.releasePointerCapture(event.pointerId);
         }
       }}>
-      <CanvasImage image={simulated || original} className="image-simulation-wipe__canvas" label={uiText("Simulated optical image")} />
+      {simulated || !vector ? <CanvasImage image={simulated || original} className="image-simulation-wipe__canvas" label={uiText("Simulated optical image")} /> : reference}
       <div className="image-simulation-wipe__result">
-        <CanvasImage image={original} className="image-simulation-wipe__canvas" label={uiText("Original source image")} />
+        {reference}
       </div>
       <span className="image-simulation-wipe__divider" aria-hidden="true">
         <svg className="image-simulation-wipe__handle" viewBox="0 0 20 20" fill="none"
@@ -320,6 +336,8 @@ export function ImageSimulationPage() {
   const [simulatedImage, setSimulatedImage] = useState<ImageSimulationImage | null>(null);
   const [differenceImage, setDifferenceImage] = useState<ImageSimulationImage | null>(null);
   const [split, setSplit] = useState(50);
+  const vector = useMemo(() => sourceKind === 'iso-12233' && sourceSvg
+    ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(sourceSvg) : undefined, [sourceKind, sourceSvg]);
   const view = useImageViewport(sourceImage, comparisonMode);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -389,7 +407,8 @@ export function ImageSimulationPage() {
 
   const downloadSourceSvg = useCallback(() => {
     if (!sourceSvg || sourceKind === 'upload') return;
-    const fileName = sourceKind === 'optical-showcase'
+    const fileName = sourceKind === 'iso-12233' ? 'co-opt-iso-12233.svg'
+      : sourceKind === 'optical-showcase'
       ? 'co-opt-usaf-1951-radial-grid.svg'
       : sourceKind === 'field-chart'
         ? 'co-opt-calibrated-camera-resolution-target.svg'
@@ -417,7 +436,7 @@ export function ImageSimulationPage() {
       const context = canvas.getContext('2d');
       if (!context) throw new Error('2D canvas is unavailable.');
       context.putImageData(
-        new ImageData(simulatedImage.rgba, simulatedImage.width, simulatedImage.height),
+        toImageData(simulatedImage),
         0,
         0,
       );
@@ -820,8 +839,9 @@ export function ImageSimulationPage() {
     <div className="analysis-window-page image-simulation-page" data-analysis-kind="image-simulation">
       <div className="analysis-window-commandbar image-simulation-commandbar">
         <label className="analysis-window-field"><span>{uiText("Source")}</span>
-          <select value={sourceKind} onChange={(event) => setSourceKind(event.target.value as ImageSimulationTargetKind | 'upload')}>
+          <select disabled={busy} value={sourceKind} onChange={(event) => setSourceKind(event.target.value as ImageSimulationTargetKind | 'upload')}>
             <option value="optical-showcase">{uiText("USAF 1951 Radial Grid")}</option>
+            <option value="iso-12233">ISO 12233 · e-SFR</option>
             <option value="field-chart">{uiText("Calibrated Camera Resolution Chart")}</option>
             <option value="usaf-array">{uiText("USAF 1951 Field Array")}</option>
             <option value="grid-points">{uiText("Grid & Point Sources")}</option>
@@ -846,7 +866,7 @@ export function ImageSimulationPage() {
         </label>
         {view.controls}
         <AnalysisOptions className="image-simulation-options">
-          <label className="analysis-window-field"><span>{uiText("Raster output")}</span><select value={outputSize} onChange={(event) => setOutputSize(Number(event.target.value))}><option value={1024}>1024×1024</option><option value={1536}>1536×1536</option><option value={2048}>2048×2048</option><option value={3072}>{uiText("3072×3072 · slow")}</option><option value={4096}>{uiText("4096×4096 · very slow")}</option></select></label>
+          <label className="analysis-window-field"><span>{uiText("Raster output")}</span><select disabled={busy} value={outputSize} onChange={(event) => setOutputSize(Number(event.target.value))}><option value={1024}>1024×1024</option><option value={1536}>1536×1536</option><option value={2048}>2048×2048</option><option value={3072}>{uiText("3072×3072 · slow")}</option><option value={4096}>{uiText("4096×4096 · very slow")}</option></select></label>
           <label className="analysis-window-field"><span>{uiText("Image scale")}</span><select value={scaleMode} onChange={(event) => setScaleMode(event.target.value as ImageSimulationScaleMode)}>
             <option value="field-fit">{uiText("Field fit")}</option>
             <option value="sensor-width">{uiText("Sensor size")}</option>
@@ -893,8 +913,10 @@ export function ImageSimulationPage() {
       )}
       {error && <div className="analysis-window-error">{uiText(error)}</div>}
 
+      {sourceKind==='iso-12233' && sourceImage && <EdgeResponse source={sourceImage} image={simulatedImage}
+        pitchX={summary?.imagePixelPitchXUm} pitchY={summary?.imagePixelPitchYUm}/>}
       <main className="image-simulation-content" ref={view.host}>
-        <ComparisonViewer pane={view.pane} original={sourceImage} simulated={simulatedImage} difference={differenceImage} mode={comparisonMode} split={split} onSplitChange={setSplit} />
+        <ComparisonViewer vector={vector} pane={view.pane} original={sourceImage} simulated={simulatedImage} difference={differenceImage} mode={comparisonMode} split={split} onSplitChange={setSplit} />
       </main>
 
       {summary && <footer className="image-simulation-metrics">
@@ -911,7 +933,7 @@ export function ImageSimulationPage() {
         <span><small>{uiText("Image scale")}</small>{summary.scaleMode === 'field-fit' ? uiText("Field fit") : summary.scaleMode === 'sensor-width' ? uiText('Sensor size') : uiText('Pixel pitch')} · {summary.rasterWidthMm.toFixed(3)} × {summary.rasterHeightMm.toFixed(3)} mm</span>
         <span><small>{uiText("EFL · F/# · Airy diameter")}</small>{Number.isFinite(summary.focalLengthMm) && Number.isFinite(summary.workingFNumber) && Number.isFinite(summary.airyDiameterUm) ? summary.focalLengthMm.toFixed(3) + ' mm · F/' + summary.workingFNumber.toFixed(2) + ' · ' + summary.airyDiameterUm.toFixed(2) + ' µm · ' + summary.airyDiameterPixels.toFixed(2) + ' px' : uiText('Unavailable')}</span>
         <span><small>{uiText("Nyquist · cutoff")}</small>{summary.nyquistLpmm.toFixed(1)} lp/mm · {Number.isFinite(summary.cutoffLpmm) ? summary.cutoffLpmm.toFixed(1) + ' lp/mm · MTF ' + summary.diffractionMtfAtNyquist.toFixed(3) : uiText('cutoff unavailable')}</span>
-        <span><small>{uiText("Chart frequency")}</small>{summary.chartFrequencyLpmm !== null ? summary.chartFrequencyLpmm.toFixed(1) + uiText(' lp/mm · diffraction MTF ') + (Number.isFinite(summary.diffractionMtfAtChart) ? summary.diffractionMtfAtChart.toFixed(3) : '—') + (sourceKind === 'field-chart' ? uiText(' · calibrated target maximum') : sourceKind === 'optical-showcase' ? uiText(' · USAF G1 E6 maximum') : uiText(' · USAF E3 nominal')) : uiText('Broadband ≤ ') + summary.nyquistLpmm.toFixed(1) + ' lp/mm'}</span>
+        <span><small>{uiText("Chart frequency")}</small>{sourceKind==='iso-12233' ? '100–2000 LW/PH' : summary.chartFrequencyLpmm !== null ? summary.chartFrequencyLpmm.toFixed(1) + uiText(' lp/mm · diffraction MTF ') + (Number.isFinite(summary.diffractionMtfAtChart) ? summary.diffractionMtfAtChart.toFixed(3) : '—') + (sourceKind === 'field-chart' ? uiText(' · calibrated target maximum') : sourceKind === 'optical-showcase' ? uiText(' · USAF G1 E6 maximum') : uiText(' · USAF E3 nominal')) : uiText('Broadband ≤ ') + summary.nyquistLpmm.toFixed(1) + ' lp/mm'}</span>
         <span><small>{uiText("PSF fields")}</small>{summary.psfFields}{summary.lineSpreadFields > 0 ? ' · ' + summary.lineSpreadFields + uiText(' line · ') + summary.effectiveKernelSupport + uiText(' px support') : ''}{summary.failedFields > 0 ? ' · ' + summary.failedFields + uiText(' unavailable') : ''}</span>
         <span><small>{uiText("Elapsed")}</small>{(summary.elapsedMs / 1000).toFixed(2)} s</span>
       </footer>}

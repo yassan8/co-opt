@@ -1,3 +1,4 @@
+import { opticalWasmWorkerLimit } from '../src/shared/optical-worker-mode.ts';
 import { currentExecution } from '../src/shared/execution';
 import {syncGlassWorker} from '../data/glass.ts';
 import type { NativeTransverseRmsRequest } from '../src/shared/contracts/optics';
@@ -46,7 +47,7 @@ export class OptimizerSpotPool {
   constructor(private seeds: Map<string, FieldAngle>,
     readonly native?: (job: SpotJob | SurfaceJob) => Promise<Float64Array>,
     maxWorkers = 6) {
-    this.limit = Math.max(1, Math.min(6, maxWorkers, (navigator.hardwareConcurrency || 4) - 1));
+    this.limit = Math.max(1, Math.min(native ? 6 : opticalWasmWorkerLimit(6), maxWorkers, (navigator.hardwareConcurrency || 4) - 1));
   }
 
   private lane(wavelength: number) {

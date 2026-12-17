@@ -96,6 +96,29 @@ pub fn api(v: &Value) -> Result<Value> {
     let shape = Shape::compile(v, &mut book)?;
     let parameters = book.values::<0>();
     let chart = Chart::new(&shape, &parameters)?;
+    // Optical drawings use a single axial section, including the mechanical rim
+    // and exact zone boundaries. Never extrapolate across an invalid sample.
+    if let Some(input) = v.get("sectionYMm") {
+        let ys = input
+            .as_array()
+            .filter(|a| !a.is_empty() && a.len() <= 8193)
+            .ok_or_else(|| invalid("Expected 1..8193 Y coordinates (mm)"))?;
+        let mut heights = Vec::with_capacity(ys.len());
+        for ordinate in ys {
+            let y = finite(ordinate, "sectionYMm")?;
+            if !ap.contains(0., y) {
+                return Err(invalid("Section coordinate outside aperture").at("xyMm", [0., y]));
+            }
+            let (z, _) = chart
+                .point([0., y], &parameters)
+                .map_err(|e| e.at("xyMm", [0., y]))?;
+            if !z.v.x.is_finite() {
+                return Err(invalid("Non-finite section sag").at("xyMm", [0., y]));
+            }
+            heights.push(z.v.x);
+        }
+        return Ok(json!({"surfaceId":shape.id,"xMm":0.,"yMm":ys,"sagMm":heights}));
+    }
     let xs = ap.axis(0, n);
     let ys = ap.axis(1, n);
     let mut heights = Vec::with_capacity(n * n);
@@ -150,6 +173,26 @@ mod tests {
     fn sphere() -> Value {
         json!({"surfaceId":"S1","gridSize":33,"aperture":{"outerRadiusMm":9.0},
               "shape":{"version":1,"kind":"graph","base":{"kind":"conic","c":1./23.,"k":0.},"deformations":[]}})
+    }
+
+    #[test]
+    fn drawing_samples_named_heights_without_a_raster_or_extrapolation() {
+        let mut q = sphere();
+        q["sectionYMm"] = json!([-9., 0., 1.532, 9.]);
+        let r = api(&q).unwrap();
+        assert_eq!(r["yMm"], q["sectionYMm"]);
+        assert_eq!(r["sagMm"].as_array().unwrap().len(), 4);
+        for (i, y) in [-9_f64, 0., 1.532, 9.].iter().enumerate() {
+            let expected = 23. - (23_f64.powi(2) - y * y).sqrt();
+            assert!((r["sagMm"][i].as_f64().unwrap() - expected).abs() < 1e-12);
+        }
+        q["sectionYMm"] = json!([9.01]);
+        assert!(api(&q).is_err());
+        q["sectionYMm"] = json!([0.]);
+        q["aperture"]["innerRadiusMm"] = json!(1.);
+        assert!(api(&q).is_err());
+        q["sectionYMm"] = json!([]);
+        assert!(api(&q).is_err());
     }
 
     #[test]

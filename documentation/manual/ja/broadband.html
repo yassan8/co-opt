@@ -1,20 +1,12 @@
 <h1>広帯域光源とサンプリング</h1>
-<!-- src/app/BroadbandSettingsPanel.tsx -->
+<!-- analysis/broadband-spectrum.ts -->
 <h2 id="command-example">コマンドで試す</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
-<p>［ファイル］の［サンプル］から <code>Michelson_Interferometer.json</code> を開き、［表示］→［システムコンソール］で実行します。</p>
+<p>［解析］→［シミュレーション］→［干渉縞解析］を開きます。システムコンソールからも開けます。</p>
 <pre><code>ANALYSIS coherent-interferometer</code></pre>
-<p>広帯域スペクトルのサンプル数と波長範囲を画面で設定します。同じ光路差で単色と広帯域を順に計算し、干渉縞のコントラストを比較します。</p>
-<h2 id="s4-4">広帯域モデルを設定する（開発版）</h2>
-<figure>
-<img src="../images/cd2a4a940482.png" alt="図59 開発版の広帯域設定。公開版との機能差は本章の見出しに示します。" loading="lazy">
-<figcaption>
-<p>図59　開発版の広帯域設定。公開版との機能差は本章の見出しに示します。</p>
-</figcaption>
-</figure>
-<p>Broadband model &amp; samplingを開きます。Source spectrum、Spectral transfer、Camera &amp; measurement goalの順に設定します。変更後にApply broadband settingsを押し、再度Runします。Staleは現在の結果が変更前の条件であることを示します。</p>
-<p>Sourceには帯域の最小・最大nm、基準波長、帯域内パワーW、密度形状、積分法、サンプル数を指定します。GaussianやFlatは仮定であり、実測スペクトルを自動取得する設定ではありません。</p>
-<p>部品の分光効率と位相、カメラの絶対量子効率（QE）は、それぞれ対応するCSVから読み込みます。実機を再現する場合は、プリセットを選んだ後、実測スペクトル、QE、飽和電子数、ノイズの値を入力します。CSVの各列は「ファイル形式」で説明します。</p>
+<p>光源で指定した波長と重み、または読み込んだスペクトルを使います。単色と同じ光路差で平面波を合成して、コントラストを比較します。</p>
+<h2 id="s4-4">光学モデルの広帯域データ</h2>
+<p>ここでは保存設計の計算モデルを説明します。平面波の合成画面で使う入力は<a href="interference.html">干渉縞解析</a>を参照してください。</p>
 <h2 id="s5-17">広帯域光源とサンプリング</h2>
 <h3>分光積分</h3>
 <p>BroadbandSourceはGaussian、flat、CSVのスペクトルを離散化し、各サンプルのパワー比を正規化します。波長一様と波数一様の積分を選べます。CSV密度はW/nmであり、波数一様の点を使う場合は変数変換に伴うλ²の重みと端点の重みを反映します。周波数コムの離散線の生成とは別の処理です。</p>

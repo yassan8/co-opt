@@ -356,6 +356,17 @@ Specification method:<br>
 <p>Returns the entrance pupil diameter displayed in the System Data in mm.<br>
 <br>
 λ: Source line number (starting from 1). If the field is empty/0, return the Primary Wavelength.</p>
+<h3 id="hfov">HFOV — Maximum half field of view (°)</h3>
+<p>HFOV takes no parameters. It returns the largest angle between the optical axis and any enabled incoming field direction in the selected configuration. The direction uses both X and Y field angles. For image heights at infinite conjugate, the primary-wavelength chief ray determines the corresponding angle. Finite object heights, unresolved image targets and empty selections have no valid result.</p>
+<p>Re-evaluate after changing a field. With a 14.8721 mm pupil and a half field of 7.4°, the product is approximately 110.054 mm·°.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Row</th><th>Operand</th><th>Input</th><th>Unit</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>ENPD</td><td>Primary wavelength</td><td>mm</td></tr>
+<tr><td>2</td><td>HFOV</td><td>None</td><td>°</td></tr>
+<tr><td>3</td><td>REQMATH</td><td>1 × 2 (operator *)</td><td>mm·°</td></tr>
+</tbody></table></div>
+<p>For <a href="https://iodc.info/2026/09/the-2027-iodc-shafer-cup-competition/">IODC 2027</a>, use this paraxial product as a design estimate. Check the real-ray aperture and performance throughout the field separately. A fixed field-angle table keeps HFOV constant when lens parameters change.</p>
 <h2 id="s7-7">Operands: ENPP and ENPM</h2>
 <h3>ENPP Entrance Pupil Position</h3>
 <p>Entrance pupil position (mm)</p>

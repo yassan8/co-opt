@@ -1,5 +1,7 @@
 <h1>MTF versus field</h1>
+<p>In afocal image space enter up to six frequencies in cycles/mrad separated by commas. The horizontal axis shows the field angle for fields on a common X or Y axis, or the saved field number for other inputs. <a href="wavefront.html#afocal">Reference plane</a></p>
 <!-- src/app/MtfAnalysisPage.tsx -->
+<p>Default frequencies are 10, 30 and 60 lp/mm. Choose <a href="mtf.html#methods">diffraction or geometric MTF</a> as in the single-field view.</p>
 <h2 id="command-example">Command example</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
 <p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
@@ -7,7 +9,7 @@
 <p>Set one frequency to 20 lp/mm and display the plot. Follow that frequency from the field centre to the edge to read how contrast varies across the field.</p>
 <h2 id="s2-25">MTF versus field — setup and procedure</h2>
 <figure>
-<img src="../images/f097bae5ab7e.png" alt="Figure 41. Field MTF settings" loading="lazy">
+<img src="../images/en-field-mtf-setup-6a03cde1ea82.png" alt="Figure 41. Field MTF settings" loading="lazy">
 <figcaption>
 <p>Figure 41. Field MTF settings</p>
 </figcaption>
@@ -21,7 +23,7 @@
 <p>If the required frequency exceeds the diffraction limit or the detector Nyquist limit, the low MTF is not solely due to aberrations. Also check the F number, wavelength, and pixel size.</p>
 <h2 id="s2-26">MTF versus field — interpreting the results</h2>
 <figure>
-<img src="../images/97e97e63d944.png" alt="Figure 42. Field MTF results" loading="lazy">
+<img src="../images/en-field-mtf-1-16a1ba0fe00f.png" alt="Figure 42. Field MTF results" loading="lazy">
 <figcaption>
 <p>Figure 42. Field MTF results</p>
 </figcaption>

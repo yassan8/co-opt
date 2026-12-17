@@ -20,7 +20,7 @@ for (const software of [false,true]) {
     await page.locator('dialog.win-mdi-prompt[open] button[type=submit]').click();
     await page.waitForFunction(()=>(window as any).getActiveConfiguration?.()?.name?.startsWith('Wide'));
     await bar.getByRole('button',{name:'表示',exact:true}).click();
-    await menu.getByRole('button',{name:'光路図',exact:true}).click();
+    await menu.getByRole('button',{name:'光学配置',exact:true}).click();
     const host=page.locator('iframe[data-coopt-window="render"]');
     const f=(await (await host.elementHandle())!.contentFrame())!;
     const panel=f.getByRole('button',{name:'配色',exact:true});

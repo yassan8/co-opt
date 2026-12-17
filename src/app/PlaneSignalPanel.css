@@ -10,6 +10,23 @@
 .plane-paths th { white-space: nowrap; background: var(--signal-soft); font-weight: 500; padding: 6px; }
 .plane-paths thead th { position: sticky; z-index: 1; top: 0; }
 .plane-signal .plane-paths input:not([type="checkbox"]) { width: 100%; min-width: 67px; text-align: right; border: 0; border-radius: 0; font-variant-numeric: tabular-nums; }
+html[data-editor-row-height] .plane-paths tbody :is(td, th) {
+  box-sizing: border-box;
+  height: var(--editor-row-height);
+  padding-block: 0;
+  vertical-align: middle;
+}
+html[data-editor-row-height] .plane-paths tbody :is(input, button) {
+  box-sizing: border-box;
+  display: block;
+  margin: 0 auto;
+}
+html[data-editor-row-height] .plane-paths tbody :is(input:not([type="checkbox"]), button) {
+  min-height: 0;
+  height: calc(var(--editor-row-height) - 1px);
+  padding-block: 0;
+  line-height: normal;
+}
 .plane-paths input:focus { outline: 2px solid #3867df; outline-offset: -2px; }
 .plane-paths input:disabled { opacity: .45; }
 .plane-paths button { padding: 0 9px; background: transparent; color: inherit; border: 0; font-size: 16px; }
@@ -17,5 +34,4 @@
 .plane-image output { margin-left: auto; }
 .plane-image canvas { display: block; width: auto; height: auto; max-width: 100%; max-height: 54vh; min-height: 64px; margin: auto; image-rendering: pixelated; cursor: crosshair; }
 .plane-scale { display: flex; align-items: center; justify-content: center; gap: 8px; padding-top: 8px; }
-.plane-scale i { width: min(160px,45%); height: 10px; background: linear-gradient(to right,black,white); border: 1px solid var(--signal-border); }
-.plane-scale .signed { background: linear-gradient(to right,blue,white,red); }
+.plane-scale i { width: min(160px,45%); height: 10px; border: 1px solid var(--signal-border); }

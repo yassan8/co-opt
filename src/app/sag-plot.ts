@@ -1,3 +1,4 @@
+import {mapPixel,mapIndex,type MapRamp} from '../shared/map-palette.ts';
 // Local X and Y increase with the column and row index. Reverse Y only when
 // painting. The height array is also used verbatim for the section plots/CSV.
 export type SagGrid = {
@@ -47,13 +48,6 @@ export function contour(g:SagGrid, level:number, draw:(from:Point,to:Point)=>voi
   }
 }
 
-const colors=[[38,54,110],[42,105,162],[28,150,162],[98,189,129],[201,215,103],[255,224,119]];
-export function color(t:number) {
-  const q=Math.max(0,Math.min(1,t))*(colors.length-1);
-  const i=Math.min(colors.length-2,Math.floor(q));
-  return colors[i].map((a,k)=>Math.round(a+(q-i)*(colors[i+1][k]-a)));
-}
-
 export type ClearAperture={
   kind:string; centerMm:number[]; innerRadiusMm:number; outerRadiusMm?:number; halfSizeMm?:number[];
 };
@@ -73,7 +67,7 @@ function clipClearArea(ctx:CanvasRenderingContext2D, size:number, g:SagGrid, a:C
   }
 }
 
-export function paintMap(canvas:HTMLCanvasElement, g:SagGrid, aperture:ClearAperture) {
+export function paintMap(canvas:HTMLCanvasElement, g:SagGrid, aperture:ClearAperture, ramp:MapRamp) {
   const {gridSize:n,sagMm:z,minMm:lo,maxMm:hi}=g;
   const size=canvas.width;
   const ctx=canvas.getContext('2d');
@@ -95,7 +89,7 @@ export function paintMap(canvas:HTMLCanvasElement, g:SagGrid, aperture:ClearAper
       }
       if(count)h=sum/count;
     }
-    if(h!=null)pixels.data.set([...color(hi===lo?0.5:(h-lo)/(hi-lo)),255],4*(j*n+i));
+    if(h!=null)mapPixel(ramp.bytes,pixels.data,4*(j*n+i),hi===lo?0.5:(h-lo)/(hi-lo));
   }
   const image=document.createElement('canvas');
   image.width=n;
@@ -115,7 +109,8 @@ export function paintMap(canvas:HTMLCanvasElement, g:SagGrid, aperture:ClearAper
       ctx.lineTo(u*step,size-v*step);
     });
     ctx.lineWidth=l===5?3.2:2;
-    ctx.strokeStyle=l<4?'rgba(255,255,255,.76)':'rgba(20,46,61,.76)';
+    const p=4*mapIndex(l/10), c=ramp.bytes;
+    ctx.strokeStyle=.213*c[p]+.715*c[p+1]+.072*c[p+2]<132?'rgba(255,255,255,.76)':'rgba(20,46,61,.76)';
     ctx.stroke();
   }
 }

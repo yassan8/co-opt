@@ -485,6 +485,9 @@ pub(super) enum TraceTarget {
     StopTangent(usize),
     // A spot operand either targets the detector or a numbered face.
     Spot(Option<usize>),
+    // Evaluate the outgoing line at the back vertex, including the signed
+    // continuation from the last physical intercept to that reference plane.
+    Power,
 }
 impl System {
     pub(super) fn follow<const N: usize>(
@@ -501,7 +504,7 @@ impl System {
     ) -> Result<Path<N>> {
         let (stop, allow_extension) = match target {
             Some(TraceTarget::Face(i)) => (Some(i), false),
-            Some(TraceTarget::Spot(_)) => (None, false),
+            Some(TraceTarget::Spot(_) | TraceTarget::Power) => (None, false),
             Some(TraceTarget::StopBeyondClip(i) | TraceTarget::StopTangent(i)) => (Some(i), true),
             None => (None, false),
         };
@@ -705,7 +708,11 @@ impl System {
                             - x[ap.outer].x)
                             .abs()
                             <= aim_tol;
-                    let tolerance = if rim { aim_tol } else { 0. };
+                    let tolerance = if rim || matches!(target, Some(TraceTarget::Power)) {
+                        aim_tol
+                    } else {
+                        0.
+                    };
                     if clearance.abs() <= surface.range.tol(e.t.x) && !rim {
                         path.singular = Some(
                             issue("NONSMOOTH", "Ray on aperture boundary")
@@ -760,7 +767,7 @@ impl System {
             );
         }
         let t = -r.o[2] / r.d[2];
-        if t.x < -1e-10 {
+        if t.x < -1e-10 && !matches!(target, Some(TraceTarget::Power)) {
             return Err(issue("NO_HIT", "Detector behind the last ray").at("surfaceId", "detector"));
         }
         path.xy = Some([r.o[0] + r.d[0] * t, r.o[1] + r.d[1] * t]);

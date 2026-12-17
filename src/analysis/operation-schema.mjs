@@ -10,7 +10,9 @@ export const waveCondition = z.strictObject({
   wavelengthNm: positive,
   gridSize: grid.optional(),
   pupilRadiusMm: positive.optional(),
-  referenceMode: z.enum(['exit-pupil', 'image-sphere', 'optalix-direct']).optional(),
+  referenceMode: z.enum(['exit-pupil', 'image-sphere', 'optalix-direct', 'afocal-image-space']).optional(),
+  afocalReferencePlane:z.enum(['exit-pupil','image-plane']).optional(),
+  exitPupilPositionFromLastSurfaceMm:z.number().optional(),
   referenceSphereRadiusMm: positive.optional(),
 });
 export const waveConditions = z.array(waveCondition).min(1).max(24);
@@ -31,7 +33,13 @@ const surfaceRequest=z.strictObject({
   op:z.enum(surfaceOperations),configurationId:id.optional(),version:z.literal(1).optional(),
   surfaceId:z.string().optional(),surfaceIndex:z.int().positive().optional(),
   x:z.number().optional(),y:z.number().optional(),xyMm:z.union([vec2,z.array(vec2).max(4096)]).optional(),uv:vec2.optional(),
+  sectionYMm:z.array(z.number()).min(1).max(8193).describe('For sagMap, request only z(0, y) at these ordinates in mm. All positions must be valid.').optional(),
   gridSize:z.int().min(9).max(257).describe('Odd number of points per axis for sagMap, default 65.').optional(),
+  powerMode:z.enum(['surface','system']).describe('Sagittal surface power or collimated back-vertex power.').optional(),
+  powerReference:z.enum(['absolute','paraxial']).optional(),
+  innerMm:z.number().nonnegative().optional(),outerMm:positive.optional(),
+  rings:z.int().min(1).max(64).optional(),profileSamples:z.int().min(3).max(2049).optional(),
+  launchZMm:z.number().optional(),fit:z.strictObject({targetDptr:z.number()}).optional(),
   order:z.int().min(0).max(2).optional(),ray:dict.optional(),range:vec2.optional(),
   frontId:z.string().optional(),backId:z.string().optional(),axisPose:dict.optional(),
   domain:dict.optional(),reference:dict.optional(),limits:z.array(dict).optional(),integration:dict.optional(),
@@ -108,12 +116,12 @@ export const savedOperations = Object.freeze({
   calculate: {
     label: '保存設計の計算', tool: 'coopt_calculate', conditions: calculatorInput,
     example: { conditions: { name: 'paraxial', configurationId: 1 } },
-    description: 'Run a named optical calculator. Inspect first. Object and surface indices are zero based, wavelengths in micrometres. PSF and MTF kernels require input arrays. Use analyze for a complete analysis from a saved lens.',
+    description: 'Run a named optical calculator. Inspect first. Object and surface indices are zero based, wavelengths in micrometres. angular-psf and angular-mtf use saved rays, mrad and cycles/mrad. psf and mtf require input arrays. Use analyze for a complete analysis from a saved lens.',
   },
   'wavefront-rms': {
     label: '波面RMS', tool: 'coopt_wavefront_rms', conditions: waveConditions,
     example: { conditions: [{ configurationId: 1, field: 1, wavelengthNm: 550, gridSize: 33, referenceMode: 'exit-pupil' }] },
-    description: 'Calculate wavefront RMS in waves and micrometres using the saved image plane. Supply wavelength-specific radii explicitly if required.',
+    description: 'Calculate wavefront RMS in waves and micrometres on the saved image surface or an afocal plane normal to the primary chief. Supply wavelength-specific radii explicitly if required.',
   },
   mtf: {
     label: '変調伝達関数', tool: 'coopt_mtf', conditions: mtfConditions,

@@ -15,14 +15,19 @@ import { drawThemeAwarePlot } from '../../src/shared/appearance.ts';
 
 // @ts-nocheck
 
+type PsfPlotOptions = {
+    plotType?: '2D' | '3D'; title?: string; showGrid?: boolean; logScale?: boolean;
+    colorscale?: string | ReturnType<typeof PSFPlotter.getBlueGreenRedColorscale>;
+    showMetrics?: boolean; pixelSize?: number; recenterToCentroid?: boolean;
+    trueColor?: boolean; spectralColorMode?: string;
+};
+
 /**
  * PSFプロット表示クラス
  */
 export class PSFPlotter {
-    constructor(containerElementIdOrElement) {
-        this.containerElementIdOrElement = containerElementIdOrElement;
-        this.lastPlotData = null;
-    }
+    private lastPlotData: {psfResult: unknown; options: PsfPlotOptions; type: '2D' | '3D'} | null = null;
+    constructor(readonly containerElementIdOrElement: HTMLElement | string) {}
 
     resolveContainer() {
         if (!this.containerElementIdOrElement) return null;
@@ -209,7 +214,7 @@ export class PSFPlotter {
      * @param {Object} psfResult - PSF計算結果
      * @param {Object} options - プロットオプション
      */
-    async plot2DPSF(psfResult, options = {}) {
+    async plot2DPSF(psfResult, options: PsfPlotOptions = {}) {
         const {
             logScale = false,
             colorscale = PSFPlotter.getBlueGreenRedColorscale(),
@@ -236,7 +241,7 @@ export class PSFPlotter {
             // fft-shifted so increasing row/column indices map to increasing
             // Cartesian Y/X respectively. OpticsChart heatmap uses the same contract.
             const center = Math.floor(size / 2);
-            let finalData = !recenterToCentroid && (options as {trueColor?:boolean}).trueColor && psfResult.trueColorData
+            let finalData = !recenterToCentroid && options.trueColor && psfResult.trueColorData
                 ? psfData
                 : this.preprocessPSFData(psfData, logScale);
             if (recenterToCentroid) {
@@ -287,7 +292,7 @@ export class PSFPlotter {
                         fillValue = Number.isFinite(minVal) ? minVal : -12;
                     }
 
-                    finalData = Array(size).fill().map(() => Array(size).fill(fillValue));
+                    finalData = Array.from({length: size}, () => Array(size).fill(fillValue));
                     for (let i = 0; i < size; i++) {
                         for (let j = 0; j < size; j++) {
                             const srcI = i - shiftI;
@@ -351,7 +356,7 @@ export class PSFPlotter {
                 x: xForPlot,
                 y: yForPlot,
                 type: 'heatmap',
-                colorscale: this.normalizeColorscale(colorscale),
+                mapRole: 'intensity', colorscale: this.normalizeColorscale(colorscale),
                 showscale: true,
                 colorbar: {
                     title: logScale ? 'Log Intensity' : 'Intensity',
@@ -399,7 +404,7 @@ export class PSFPlotter {
                 const rect = (typeof container.getBoundingClientRect === 'function') ? container.getBoundingClientRect() : null;
                 const hasSize = !!rect && Number.isFinite(rect.width) && Number.isFinite(rect.height) && rect.width > 10 && rect.height > 10;
                 if (hasSize) {
-                    layout.autosize = true;
+                    Object.assign(layout, {autosize: true});
                     delete layout.width;
                     delete layout.height;
                 }
@@ -407,16 +412,16 @@ export class PSFPlotter {
 
             // メトリクス情報を追加
             if (showMetrics && psfResult.metrics) {
-                layout.annotations = this.createMetricsAnnotations(psfResult.metrics);
+                Object.assign(layout, {annotations: this.createMetricsAnnotations(psfResult.metrics)});
             }
 
-            const plotContainer = container || this.containerElementIdOrElement;
+            if (!container) throw new Error('PSF plot container is missing');
             const chartApi = this.resolveOpticsChart(container);
             if (!chartApi) {
                 throw new Error('OpticsChartライブラリが読み込まれていません');
             }
 
-            await drawThemeAwarePlot(chartApi, plotContainer, [trace], layout);
+            await drawThemeAwarePlot(chartApi, container, [trace], layout);
             this.lastPlotData = { psfResult, options, type: '2D' };
             // console.log('✅ [PSFPlot] 2D PSFプロット生成完了');
 
@@ -431,7 +436,7 @@ export class PSFPlotter {
      * @param {Object} psfResult - PSF計算結果
      * @param {Object} options - プロットオプション
      */
-    async plot3DPSF(psfResult, options = {}) {
+    async plot3DPSF(psfResult, options: PsfPlotOptions = {}) {
         const {
             logScale = false,
             colorscale = PSFPlotter.getBlueGreenRedColorscale(),
@@ -476,7 +481,7 @@ export class PSFPlotter {
                 x: xForPlot,
                 y: yForPlot,
                 type: 'surface',
-                colorscale: this.normalizeColorscale(colorscale),
+                mapRole: 'intensity', colorscale: this.normalizeColorscale(colorscale),
                 showscale: true,
                 colorbar: {
                     title: logScale ? 'Log Intensity' : 'Intensity',
@@ -504,17 +509,17 @@ export class PSFPlotter {
 
             const container = this.resolveContainer();
             if (container) {
-                layout.autosize = true;
+                Object.assign(layout, {autosize: true});
                 delete layout.width;
                 delete layout.height;
             }
 
-            const plotContainer = container || this.containerElementIdOrElement;
+            if (!container) throw new Error('PSF plot container is missing');
             const chartApi = this.resolveOpticsChart(container);
             if (!chartApi) {
                 throw new Error('OpticsChartライブラリが読み込まれていません');
             }
-            await drawThemeAwarePlot(chartApi, plotContainer, [trace], layout);
+            await drawThemeAwarePlot(chartApi, container, [trace], layout);
             
             this.lastPlotData = { psfResult, options, type: '3D' };
             // console.log('✅ [PSFPlot] 3D PSFプロット生成完了');
@@ -530,7 +535,7 @@ export class PSFPlotter {
      * @param {Object} psfResult - PSF計算結果
      * @param {Object} options - プロットオプション
      */
-    async plotEncircledEnergy(psfResult, options = {}) {
+    async plotEncircledEnergy(psfResult, options: PsfPlotOptions = {}) {
         const {
             title = 'Encircled Energy',
             showGrid = true
@@ -575,17 +580,17 @@ export class PSFPlotter {
 
             const container = this.resolveContainer();
             if (container) {
-                layout.autosize = true;
+                Object.assign(layout, {autosize: true});
                 delete layout.width;
                 delete layout.height;
             }
 
-            const plotContainer = container || this.containerElementIdOrElement;
+            if (!container) throw new Error('PSF plot container is missing');
             const chartApi = this.resolveOpticsChart(container);
             if (!chartApi) {
                 throw new Error('OpticsChartライブラリが読み込まれていません');
             }
-            await drawThemeAwarePlot(chartApi, plotContainer, [trace], layout);
+            await drawThemeAwarePlot(chartApi, container, [trace], layout);
             
             // console.log('✅ [PSFPlot] エンサークルドエネルギープロット生成完了');
         } catch (error) {
@@ -602,7 +607,7 @@ export class PSFPlotter {
      */
     preprocessPSFData(psfData, logScale) {
         const size = psfData.length;
-        const processedData = Array(size).fill().map(() => Array(size).fill(0));
+        const processedData = Array.from({length: size}, () => Array(size).fill(0));
 
         // 最大値で正規化
         let maxValue = 0;
@@ -856,10 +861,8 @@ export class PSFPlotter {
  * PSF表示の統合管理クラス
  */
 export class PSFDisplayManager {
-    constructor() {
-        this.plotters = new Map();
-        this.currentPSFResult = null;
-    }
+    private readonly plotters = new Map<string, PSFPlotter>();
+    private currentPSFResult: unknown = null;
 
     /**
      * プロッターを登録
@@ -885,7 +888,7 @@ export class PSFDisplayManager {
      * @param {string} plotterName - プロッター名
      * @param {Object} options - オプション
      */
-    async show2DPSF(plotterName, options = {}) {
+    async show2DPSF(plotterName, options: PsfPlotOptions = {}) {
         const plotter = this.plotters.get(plotterName);
         if (!plotter || !this.currentPSFResult) {
             throw new Error('プロッターまたはPSFデータが見つかりません');
@@ -899,7 +902,7 @@ export class PSFDisplayManager {
      * @param {string} plotterName - プロッター名
      * @param {Object} options - オプション
      */
-    async show3DPSF(plotterName, options = {}) {
+    async show3DPSF(plotterName, options: PsfPlotOptions = {}) {
         const plotter = this.plotters.get(plotterName);
         if (!plotter || !this.currentPSFResult) {
             throw new Error('プロッターまたはPSFデータが見つかりません');
@@ -913,7 +916,7 @@ export class PSFDisplayManager {
      * @param {string} plotterName - プロッター名
      * @param {Object} options - オプション
      */
-    async showEncircledEnergy(plotterName, options = {}) {
+    async showEncircledEnergy(plotterName, options: PsfPlotOptions = {}) {
         const plotter = this.plotters.get(plotterName);
         if (!plotter || !this.currentPSFResult) {
             throw new Error('プロッターまたはPSFデータが見つかりません');
@@ -955,7 +958,7 @@ export class PSFDisplayManager {
  * @param {string} containerId - 表示先コンテナID
  * @param {Object} options - 表示オプション
  */
-export async function displayPSFResult(psfResult, containerId = 'psf-container', options = {}) {
+export async function displayPSFResult(psfResult, containerId = 'psf-container', options: PsfPlotOptions = {}) {
     function findPeakLocation2D(psf2D) {
         if (!Array.isArray(psf2D) || psf2D.length === 0 || !Array.isArray(psf2D[0])) {
             return null;
@@ -1017,7 +1020,7 @@ export async function displayPSFResult(psfResult, containerId = 'psf-container',
     
     const {
         plotType = '2D',
-        logScale = logScaleCheckbox?.checked || false,
+        logScale = logScaleCheckbox instanceof HTMLInputElement && logScaleCheckbox.checked,
     colorscale = PSFPlotter.getBlueGreenRedColorscale(),
         showMetrics = true
     } = options;

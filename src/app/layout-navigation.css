@@ -1,0 +1,78 @@
+.layout-optics-canvas { position:relative; }
+.layout-reference-grid {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.layout-navigation {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  right: 10px;
+  width: clamp(100px, 16vmin, 124px);
+  aspect-ratio: 1;
+  pointer-events: none;
+  color: var(--ray-rule, #344963);
+  user-select: none;
+}
+.layout-navigation > svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  border-radius: 50%;
+}
+.layout-navigation:is(:hover,:focus-within) > svg {
+  background: color-mix(in srgb, var(--ray-background, #fff) 73%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent);
+}
+.layout-navigation button {
+  position: absolute;
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  background: none;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: none;
+  color: inherit;
+}
+.layout-navigation .layout-axis { transform: translate(-50%,-50%); }
+.layout-axis span {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  font: 600 13px/1 system-ui,sans-serif;
+  -webkit-text-fill-color: #fff;
+  box-shadow: 0 0 0 1px #ffffffb0;
+}
+.layout-axis-back span { width: 12px; height: 12px; background: var(--ray-background,#fff); }
+.layout-navigation .layout-iso {
+  top: 0;
+  left: -15px;
+  height: 24px;
+  width: 24px;
+  background: var(--ray-background,#fff);
+  border:1px solid color-mix(in srgb,currentColor 24%,transparent);
+}
+.layout-iso svg {width:16px;height:16px}
+.layout-navigation button:focus-visible {outline: 2px solid var(--ray-rule,#315882);outline-offset:1px}
+.layout-navigation .layout-axis:hover span, .layout-navigation button:focus-visible span { transform: scale(1.14); }
+.layout-navigation .layout-iso:hover {box-shadow:0 0 0 2px #6599d780}
+@media (max-height:320px), (max-width:380px) {
+  .layout-navigation {transform:scale(.82);transform-origin:right top}
+}

@@ -104,6 +104,7 @@ export interface NativeSpotRaytraceResponse extends KernelWorkers {
   generatedRays: number;
   wavelengthCount: number;
   seriesCount?: number;
+  traceBatchCount?: number;
   objectCount?: number;
   raysPerSeries?: number;
   totalAttemptedRays: number;
@@ -431,7 +432,61 @@ export interface OpdReferenceSphereOptions {
   exitPupilDirection?: "image-to-exit-pupil" | "exit-pupil-to-image";
 }
 
+export type AfocalLocation = 'exit-pupil' | 'image-plane';
+export interface AfocalPlane {
+  location: AfocalLocation;
+  pointMm: [number, number, number];
+  normal: [number, number, number];
+  xAxis: [number, number, number];
+  yAxis: [number, number, number];
+  wavelengthUm: number;
+  objectIndex: number;
+  exitPupilPositionFromLastSurfaceMm: number | null;
+}
+export type AngularInput = Pick<NativeOpdMapRequest,
+  'opticalSystemRows' | 'objectRows' | 'sourceRows' | 'objectIndex' | 'surfaceIndex' |
+  'pupilRadiusMm' | 'gridSize' | 'afocalReferencePlane' | 'exitPupilPositionFromLastSurfaceMm' |
+  'pupilSamplingMode' | 'chiefRayMode'> & {
+    wavelengths: number[];
+    weights?: number[];
+    fftSize?: number;
+    defocusDiopters?: number;
+  };
+export interface AngularMtfInput extends AngularInput {
+  frequenciesCyclesPerMrad: number[];
+  method?: 'geometric' | 'diffraction';
+}
+export interface AngularResult extends KernelWorkers {
+  defocusDiopters: number;
+  backend: string;
+  afocalPlane: AfocalPlane;
+  axes: [[number, number], [number, number]];
+  lines: Array<{
+    wavelengthUm: number; weight: number; imageSpaceIndex: number;
+    hitCount: number; sampleCount: number; pupilSamplingMode: string;
+    projectedWidthsMm?: [number, number]; cutoffsCyclesPerMrad?: [number, number];
+    pixelSizeMrad?: number; maxPhaseStepWaves?: number;
+  }>;
+  gridSize: number;
+  fftSize: number | null;
+  undersampled: boolean;
+  method: 'geometric' | 'diffraction';
+}
+export interface AngularPsfResult extends AngularResult {
+  kind: 'psf';
+  psf: number[][];
+  pixelSizeMrad: number;
+  centerIndex: number;
+}
+export interface AngularMtfResult extends AngularResult {
+  kind: 'mtf';
+  frequenciesCyclesPerMrad: number[];
+  tangential: number[];
+  sagittal: number[];
+}
+
 export interface NativeOpdMapRequest {
+  afocalReferencePlane?: AfocalLocation;
   jobId?: string;
   opticalSystemRows: unknown[];
   referenceOpticalSystemRows?: unknown[];
@@ -447,6 +502,7 @@ export interface NativeOpdMapRequest {
   entrancePupilPositionFromFirstSurfaceMm?: number;
   exitPupilPositionFromLastSurfaceMm?: number;
   pupilSamplingMode?: "stop" | "entrance";
+  pupilGridSampling?: "cell-centered" | "edge-inclusive";
   chiefRayMode?: OpdChiefRayMode;
   referenceRayPupilCoordinate?: { x: number; y: number };
   chiefRayLaunchOrigin?: { x: number; y: number; z: number };
@@ -469,6 +525,8 @@ export interface NativeOpdMapRequest {
 }
 
 export interface NativeOpdMapResponse extends KernelWorkers {
+  afocalPlane?: AfocalPlane;
+  imageSpaceIndex?: number;
   backend: string;
   chiefReferenceMode?: string;
   chiefRayLaunchOrigin?: { x: number; y: number; z: number };
@@ -616,40 +674,20 @@ export interface NativeOpdMapResponse extends KernelWorkers {
   rawOpdGrid: Array<Array<number | null>>;
   unreferencedOpdGrid?: Array<Array<number | null>>;
   displayOpdGrid: Array<Array<number | null>>;
-  referenceSphereOpdGrid?: Array<Array<number | null>>;
   message: string;
 }
 
-export interface NativeOpdRmsWavesRequest {
-  jobId?: string;
-  opticalSystemRows: unknown[];
-  referenceOpticalSystemRows?: unknown[];
-  sourceRows?: unknown[];
-  objectRows?: unknown[];
-  objectIndex?: number;
-  surfaceIndex?: number;
-  gridSize?: number;
+export interface NativeOpdRmsWavesRequest extends Omit<NativeOpdMapRequest, 'opdDisplayMode'> {
   globalPoint?: { x: number; y: number; z: number };
-  wavelengthUm?: number;
-  pupilRadiusMm?: number;
-  pupilSamplingMode?: "stop" | "entrance";
-  aimPupilSamplesToStop?: boolean;
-  aimPupilSamplesAtReferenceWavelength?: boolean;
-  chiefRayMode?: OpdChiefRayMode;
-  sampleRayLaunchOrigin?: { x: number; y: number; z: number };
-  pupilNormalizationMode?: OpdPupilNormalizationMode;
-  exitPupilReferencePointMode?: OpdExitPupilReferencePointMode;
-  referenceSphereOptions?: OpdReferenceSphereOptions;
-  referenceMode?: OpdReferenceMode;
-  referenceSphereGeometry?: {
-    center: { x: number; y: number; z: number };
-    radiusMm: number;
-    direction: { x: number; y: number; z: number };
-  };
-  opdDisplayMode?: "raw" | "pistonRemoved" | "pistonTiltRemoved" | "pistonDefocusRemoved" | "pistonTiltDefocusRemoved";
+  includeMeridionalTermSamples?: boolean;
+  opdDisplayMode?: NativeOpdMapRequest['opdDisplayMode'] | `pistonDefocusScaled:${string}`;
 }
 
 export interface NativeOpdRmsWavesResponse extends KernelWorkers {
+  chiefSurfaceTrace?: NativeOpdMapResponse['chiefSurfaceTrace'];
+  effectivePupilRadiusMm?: number;
+  afocalPlane?: AfocalPlane;
+  imageSpaceIndex?: number;
   backend: string;
   chiefReferenceMode?: string;
   chiefRayLaunchOrigin?: { x: number; y: number; z: number };
@@ -741,8 +779,6 @@ export interface NativeOpdRmsWavesResponse extends KernelWorkers {
     coordinateSource?: "entrance-pupil" | "grid-index-fallback";
     physicalCoordinateSampleCount?: number;
   };
-  referenceSphereCenter?: { x: number; y: number; z: number };
-  referenceSphereRadiusMm?: number;
   rmsWaves: number;
   message: string;
 }
@@ -975,7 +1011,7 @@ export interface NativeFieldMtfMapRequest {
   pixelSizeUm?: number;
   opdDisplayMode?: string;
   fieldAxisMode?: "angle" | "height";
-  method?: "legacy-otf-axis" | "hopkins-tcc" | "malacara-wasm-required";
+  method?: "geometric" | "legacy-otf-axis" | "hopkins-tcc" | "malacara-wasm-required";
   adaptiveSampling?: boolean;
   adaptiveThreshold?: number;
   adaptiveInitialSteps?: number;

@@ -1,3 +1,4 @@
+import {zoneDefinitions,zoneKeys} from '../../data/zone-operands';
 import { diagramDefinitions,diagramMetrics } from '../../data/curve-operand-definitions';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
@@ -138,6 +139,12 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
       { key: "param1", label: "λ idx", description: "Source row (blank=Primary)" }
     ],
     notes: "System Dataの「Exit Pupil Position: ... (from Image)」と同じ定義（posOrigin - imageDistance）で返します。"
+  },
+  "HFOV": {
+    name: "Maximum half field of view (deg)",
+    description: "Maximum angle from the optical axis across enabled fields (deg)",
+    parameters: [],
+    notes: "有効な視野の最大半画角（°）。無限遠の像高指定では主波長で求めた画角を使います。物体高の指定は対象外です。\nUse REQMATH to multiply ENPD (paraxial mm) by HFOV (degrees)."
   },
   "ENPD": {
     name: "Entrance Pupil Diameter (EnPD)",
@@ -342,6 +349,7 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     notes: "実光線ベースの縦球面収差（LSA）を返します。\n\n定義:\n- 球面収差図（meridional）の縦収差データを使用\n- paraxial 側（最小 pupil coordinate）と marginal 側（最大 pupil coordinate）の差分 |L_marginal - L_paraxial|\n- 単位は µm（mm × 1000）\n\nこれは Seidel 3次係数（TOT3_SPH）とは別の評価量です。"
   },
   ...diagramDefinitions,
+  ...zoneDefinitions,
   "TA_RMS_UM": {
     name: "Transverse Aberration RMS (µm)",
     description: "Transverse Aberration RMS",
@@ -753,9 +761,10 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
 const VISIBLE_OPERANDS_IN_UI = new Set([
   ...Object.keys(connectedOperandDefinitions),
   ...diagramMetrics,
+  ...zoneKeys,
   'FL', 'EFL', 'PP1', 'PP2', 'BFL', 'IMD', 'OBJD', 'TSL',
   'BEXP', 'EXPD', 'EXPP',
-  'ENPD', 'ENPP', 'ENPM',
+  'ENPD', 'HFOV', 'ENPP', 'ENPM',
   'PMAG',
   'FNO_OBJ', 'FNO_IMG', 'FNO_WRK',
   'NA_OBJ', 'NA_IMG',

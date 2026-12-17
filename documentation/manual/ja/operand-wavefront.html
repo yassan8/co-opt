@@ -5,7 +5,7 @@
 <p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
 <pre><code>EVAL SA param1=1
 EVAL OPD_RMS_WAVES param1=1 param2=1 param3=32
-EVAL ZERN_COEFF param1=1 param2=1 param3=waves param4=32 param5=4</code></pre>
+EVAL ZERN_COEFF param1=1 param2=1 param3=waves param4=32 param5=N4</code></pre>
 <p>SAは波長1の近軸光線と周辺光線の焦点位置の差で、約792.64 µmです。2行目は軸上視野の瞳を32点幅の格子で評価した波面RMSで、約1.035波です。3行目は同じ視野・格子のNoll番号4（デフォーカス）の係数を波数単位で取り出します。</p>
 <h2 id="s7-24">評価項目 SA と TA_RMS_UM</h2>
 <h3>SA Spherical Aberration (LSA, µm)</h3>
@@ -196,15 +196,8 @@ param2 は任意の波長指定です。空欄なら Primary wavelength を使�
 </tbody>
 </table>
 </div>
-<p>Rust/WASM OPDマップ（runNativeOpdMap）を優先して使用し、波面収差のRMSを返します。<br>
-<br>
-定義:<br>
-- OPDサンプル: 瞳内の有限値のみ</p>
-<p>瞳内の平均 OPD を引いてから RMS を求めます。</p>
-<p><span class="math display">\[\text{RMS}_{\text{OPD}} = \sqrt{\text{mean}\left( \left( \text{OPD} - \text{mean}\left( \text{OPD} \right) \right)^{2} \right)}\]</span></p>
-<p>- 単位: waves（波長単位）<br>
-<br>
-SamplingはOPDサンプリングのグリッドサイズ（32, 64, 128, 256, 512）。</p>
+<p>RustのOPDマップで有効な瞳点を使い、ピストンと傾き（a + b x + c y）を最小二乗で除いた残差のRMSを計算します。OPD_RMS_WAVES は波長単位、OPD_RMS_UM は追跡波長を乗じた µm 単位です。<a href="wavefront.html#afocal">像側アフォーカルの基準平面</a>は ZERN_COEFF にも適用されます。</p>
+<p><span class="math display">\[\mathrm{RMS} = \sqrt{\frac{1}{N}\sum_{i=1}^N(W_i-a-bx_i-cy_i)^2}\]</span></p>
 <h2 id="s7-27">評価項目 ZERN_COEFF と EDGE</h2>
 <h3>ZERN_COEFF Zernike Coefficient (Noll)</h3>
 <p>現在の光学系について、Nollの番号nに対応するゼルニケ係数を求めます。n=0では、対象となる係数の二乗和の平方根を返します。</p>
@@ -253,9 +246,7 @@ SamplingはOPDサンプリングのグリッドサイズ（32, 64, 128, 256, 512
 - Sampling: OPDサンプリングのグリッドサイズ（2の倍数: 32, 64, 128, 256, 512）</p>
 <p>param5=0 では、ピストン（n=1）とチルト（n=2, 3）を除いた係数について、二乗和の平方根を返します。</p>
 <p><span class="math display">\[\text{RMS} = \sqrt{\sum_{n}^{}{c_{n}}^{2}}\]</span></p>
-<p>注: この実装のNoll順では defocus は n=5 です（n=4 は m=-2 成分）。<br>
-注: 重い評価です（最適化や評価・制約更新で頻繁に呼ばれます）。</p>
-<p>実装上の注意 UIの説明はdefocus=5だが、Native側にはdefocus=4の順序があります。係数比較は番号だけでなく(n,m)、正規化、sin/cosと符号を照合します。</p>
+<p>新しい条件ではN1～N37でNoll番号を指定できます。旧設計の接頭辞のない番号は、各次数で |m| の小さい順、同じ |m| は負から正の順に読みます。例えば保存値2は (1, −1)、N2は (1, +1) です。どちらの規約でもデフォーカス (2, 0) は4です。<a href="zernike.html">解析画面での照合手順</a></p>
 <h3>EDGE EDGE</h3>
 <p>指定位置のレンズの縁厚を求めます。</p>
 <div class="table-wrap"><table>

@@ -1997,7 +1997,8 @@ export async function showThroughFocusSpotDiagram(options: any = {}): Promise<vo
             const wavelengthCount = Math.max(1, effectiveWavelengthRows.length);
 
             for (let sIdx = 0; sIdx < series.length; sIdx++) {
-                const seriesItem = series[sIdx] || {};
+                const seriesItem = series[sIdx];
+                if (!seriesItem) continue;
                 const objectIndexByOrder = Math.floor(sIdx / wavelengthCount);
                 const fallbackObjectLabel = objectLabels[objectIndexByOrder] || `Object ${objectIndexByOrder + 1}`;
                 const parsed = parseSeriesLabel(seriesItem?.label, fallbackObjectLabel);

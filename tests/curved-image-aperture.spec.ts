@@ -26,7 +26,7 @@ async function openImage(page: Page, radius: number | 'INF', rectangle = false) 
       configurations:{activeConfigId:'1',configurations:[config],systemRequirements:[],meritFunction:[]}});
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.isVisible()) await nav.click();
-  const layout=page.locator('.win-tree-leaf').filter({hasText:/^光路図$/});
+  const layout=page.locator('.win-tree-leaf').filter({hasText:/^光学配置$/});
   if(!await layout.count()) await page.locator('.win-tree-subgroup-label').filter({hasText:'光学系'}).click();
   await layout.click();
   const host=page.locator('iframe[data-coopt-window="render"]');

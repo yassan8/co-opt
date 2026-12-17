@@ -1,0 +1,65 @@
+@font-face {
+  font-family:DrawingBIZ;
+  src:url('./BIZUDGothic-Regular.ttf') format('truetype');
+  font-display:swap;
+}
+.lens-print-pane {
+  --edge:var(--ui-line,#c6d2e0);
+  --paper:var(--ui-panel,white);
+  --text:var(--ui-fg,#1b304c);
+  --strip:var(--ui-raised,#f2f5f9);
+  container:sheet / size;
+  height:100%;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-rows:auto auto minmax(0,1fr);
+  font:12px/1.45 var(--coopt-ui-font);
+  color:var(--text);
+  background:var(--paper);
+  overflow:auto;
+}
+.lens-print-pane * { box-sizing:border-box; }
+.lens-print-pane :is(select,input:not([type=checkbox]),button) {
+  min-width:0;
+  font:inherit;
+  color:inherit;
+  background:var(--paper);
+  border:1px solid var(--edge);
+  border-radius:3px;
+  padding:3px 6px;
+  min-height:26px;
+}
+.lens-print-pane .ld-choice, .ld-toolbar, .ld-toolbar label {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+}
+.lens-print-pane .ld-choice, .ld-toolbar { padding:6px 8px; border-bottom:1px solid var(--edge); }
+.lens-print-pane .ld-choice select { flex:1; max-width:460px; }
+.lens-print-pane button.ld-pdf { background:var(--ui-link,#0d5dbc); border-color:transparent; color:white; padding:3px 12px; font-weight:600; cursor:pointer; }
+.lens-print-pane button:disabled { opacity:.55; cursor:default; }
+.lens-print-pane > :nth-child(n+3) { grid-column:1/-1; }
+.ld-body {
+  display:grid;
+  grid-template-columns:225px minmax(0,1fr);
+  grid-row:3;
+  min-height:0;
+}
+.ld-fields { overflow:auto; border-right:1px solid var(--edge); padding:6px 8px; }
+.ld-fields label { display:grid; grid-template-columns:43% minmax(0,1fr); align-items:center; padding:2px 0; }
+.ld-fields summary { font-weight:600; padding:6px 0; margin:6px 0 1px; border-top:1px solid var(--edge); cursor:pointer; }
+.ld-fields p { color:var(--ui-dim,#53657a); }
+.ld-scroll { overflow:auto; background:var(--strip); padding:10px; }
+.ld-scroll svg { display:block; background:white; border:1px solid var(--edge); height:auto; }
+.ld-scroll svg text { font-family:DrawingBIZ,'BIZ UDGothic',monospace; fill:black; font-weight:400; }
+.ld-scroll [role=alert] { color:var(--ui-error,#a52e20); }
+@container sheet (max-width:810px) {
+  .ld-body { grid-template-columns:183px minmax(0,1fr); }
+  .ld-scroll svg { min-width:610px; }
+}
+@container sheet (max-width:640px) {
+  .lens-print-pane .ld-choice, .ld-toolbar { grid-column:1/-1; }
+  .ld-body { grid-row:4; min-height:360px; }
+  .ld-toolbar { justify-content:space-between; }
+}

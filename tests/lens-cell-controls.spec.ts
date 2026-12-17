@@ -286,7 +286,7 @@ test('LDE spacing and Undo update the visible surfaces and rays in each layout v
   await page.evaluate(data => window.__loadAllDataObjectIntoApp(data, { filename: 'singlet.json' }), project);
 
   await page.getByRole('menubar').getByRole('button', { name: '表示', exact: true }).click();
-  await page.getByRole('menu').getByRole('button', { name: '光路図', exact: true }).click();
+  await page.getByRole('menu').getByRole('button', { name: '光学配置', exact: true }).click();
   const layout = page.locator('iframe[data-coopt-window="render"]');
   const cell = page.locator('.di-lens-body table:visible tbody tr').nth(1).locator('[data-column="Thickness (mm)"]');
 

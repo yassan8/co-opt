@@ -72,7 +72,7 @@ test('CSV emits safe text and row-major numerical values from binary arrays', ()
   assert.throws(()=>asCsv('calculate',{...array,dtype:'constructor'}),/Invalid/);
 });
 
-test('stdio negotiates MCP and returns the same saved-model results as CLI', { timeout: 180000 }, async t => {
+test('stdio negotiates MCP and returns the same saved-model results as CLI', { timeout: 420000 }, async t => {
   const folder = path.join(cwd,'node_modules/.cache');
   await mkdir(folder,{recursive:true});
   const base = await mkdtemp(path.join(folder,'mcp models-'));
@@ -162,6 +162,23 @@ test('stdio negotiates MCP and returns the same saved-model results as CLI', { t
     } finally {await unlink(v1);}
   }
   t.diagnostic('CLI and MCP surface v1: '+cases.length+' cases, '+compared+' numeric results');
+  const scope=path.join(base,'telescope.json');
+  await writeFile(scope,await readFile(path.join(cwd,'Examples','Afocal Telescope.json')));
+  try {
+    for(const [op,input] of [['inspect'],['wavefront-rms',[{field:2,wavelengthNm:550,gridSize:33}]],
+      ['calculate',{name:'angular-mtf',parameters:{objectIndex:1,wavelengths:[.55],gridSize:32,frequenciesCyclesPerMrad:[0,1,10]}}]]){
+      const response=await call(op,{path:scope,conditions:input});
+      assert.ok(!response.isError, response.content[0].text.slice(0,250));
+      const args=[op,'--model',scope];
+      if(input)args.push('--conditions',JSON.stringify(input));
+      const value=JSON.parse(cli(args));
+      assert.deepEqual(value,response.structuredContent);
+      if(op==='inspect')assert.equal(value.configurations[0].imageSpace,'afocal');
+      if(op==='wavefront-rms')assert.equal(value.results[0].conditions.afocalPlane.location,'exit-pupil');
+      if(op==='calculate')assert.ok(Math.abs(value.result.tangential[0]-1)<1e-10);
+    }
+  } finally {await unlink(scope);}
+  t.diagnostic('Afocal telescope through CLI and MCP: inspect, field 2 raw wavefront, angular MTF');
   const denied = await call('inspect', { path: path.join(cwd, 'package.json') });
   assert.equal(denied.isError, true);
   assert.match(denied.content[0].text, /outside/);

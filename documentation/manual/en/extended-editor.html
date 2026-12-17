@@ -1,7 +1,7 @@
 <h1>Extended data editor</h1>
 <!-- src/ui/components/ExtendedDataEditor.tsx, src/ui/components/AsphereEditor.tsx -->
 <p>The extended editor exposes the conic constant, aspheric coefficients and toric X/Y parameters applicable to each surface family.</p>
-<figure><img src="../images/en-extended.png" loading="lazy" alt="Compare surfaces view. Rows represent surfaces and columns represent applicable parameters."><figcaption>Compare surfaces view. Rows represent surfaces and columns represent applicable parameters.</figcaption></figure>
+<figure><img src="../images/en-extended-editor-0-0dcc0c97e502.png" loading="lazy" alt="Compare surfaces view. Rows represent surfaces and columns represent applicable parameters."><figcaption>Compare surfaces view. Rows represent surfaces and columns represent applicable parameters.</figcaption></figure>
 <h2 id="surface">Edit the selected surface</h2>
 <ol><li>Open Workspace → Extended data editor and select the configuration and optical system.</li><li>Choose By surface and select the target in the surface list. A spherical surface has no aspheric coefficients. Use Open lens data editor to inspect or change its surface type.</li><li>Enter the conic constant K and the coefficients for that surface family. Even, odd and Q-con coefficients have different definitions. Check the coefficient names and normalization before transferring values.</li></ol>
 <h2 id="compare">Compare surfaces</h2>
@@ -18,3 +18,9 @@
 <p>Apply the edit, then open Analysis → Surface sag. The window keeps the initially selected face and refreshes its values after edits. Enable Follow LDE to switch faces as you select rows, including when Enter moves to the next row.</p>
 <p>The map shows the total height z(x, y) of the base surface and its deformations in local millimetres. Positive X points right and positive Y points up. Hover or use the arrow keys on the map to read the nearest measured grid point. The X section follows Y = 0 and the Y section follows X = 0. The minimum, maximum and their difference (PV) are sampled values. Increase the grid density to resolve finer detail.</p>
 <p>Sections places the two central profiles in a table. Grid CSV saves X, Y and SAG with full precision. The height column is empty outside the aperture (outside) and where the height is undefined inside the aperture (undefined). The map covers the clear aperture and excludes mechanical edge flats.</p>
+<h2 id="zones">Design concentric aspheric zones</h2>
+<ol><li>Choose Multi-zone asphere in the lens data editor and open the extended editor. Two initial zones meet halfway to the clear radius.</li>
+<li>Split the selected zone or merge it with its inner neighbour. Keep 1–20 zones. Inner radii increase from zero. The final radius comes from the clear aperture.</li>
+<li>Set c, k and A2 through A12 in even orders. Mark coefficients V for optimization. Each zone is shifted in sag to meet the previous one. Slopes may differ. A ray exactly on an edge uses the outer normal.</li>
+<li>For a power target select the zone, basis, reference, wavelength and target in diopters. Solve for c adjusts only its curvature to match the area mean. Confirm with Apply.</li></ol>
+<p>For example, take an air to N-BK7 surface with a 3 mm clear radius and a 1.5 mm join. At the d line, surface powers of 20 D inside and 22 D outside give a full-area mean of 21.5 D. See the <a href="spherical.html#power">power profile</a> and <a href="requirements.html#zones">zone metrics</a>.</p>

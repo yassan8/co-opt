@@ -1,3 +1,4 @@
+import type { AngularInput, AngularMtfInput, AngularPsfResult, AngularMtfResult } from '../../shared/contracts/optics';
 import { newShape, requireLegacy } from '../../analysis/surface-contract.mjs';
 import { checkAnalysisRows, classicalSeidelRows } from '../../../raytracing/core/versioned-trace.ts';
 import { preloadRustRayTracingWasm as prepareRayKernels } from '../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
@@ -37,7 +38,7 @@ function needsSharedTrace(request: any): boolean {
     return value && !Number.isFinite(Number(value)) && !/^(air|vacuum|empty|mirror|null|-)$/i.test(value);
   });
 }
-import { opticalWorkersEnabled } from "../../shared/optical-worker-mode.ts";
+import { opticalWasmWorkerLimit, opticalWorkersEnabled } from "../../shared/optical-worker-mode.ts";
 import { rustStatistics, transverseStatistics } from "../../../rust-wasm/ts/requirement-kernels.ts";
 import { webSpotRayCount } from "../../shared/spot-sampling.ts";
 import { invoke } from "@tauri-apps/api/core";
@@ -786,14 +787,14 @@ function clonePlain<T>(value: T): T {
 }
 
 function getPrimaryWavelengthFromSourceRows(sourceRows: any[] = []): number {
-  let fallback = 0.5876;
+  let fallback: number | undefined;
 
   for (const row of sourceRows) {
-    const wavelength = Number((row as any)?.wavelength ?? (row as any)?.Wavelength);
+    const wavelength = Number((row as any)?.wavelength ?? (row as any)?.Wavelength ?? row?.wavelengthUm);
     if (!Number.isFinite(wavelength) || wavelength <= 0) continue;
-    fallback = wavelength;
+    fallback ??= wavelength;
 
-    const primaryFlag = (row as any)?.primary ?? (row as any)?.Primary ?? (row as any)?.["Primary Wavelength"] ?? (row as any)?.isPrimary;
+    const primaryFlag = row?.isPrimary === true || row?.isPrimary === 1 ? true : (row as any)?.primary ?? (row as any)?.Primary ?? (row as any)?.["Primary Wavelength"] ?? (row as any)?.isPrimary;
     const isPrimary = typeof primaryFlag === "boolean"
       ? primaryFlag
       : String(primaryFlag ?? "").trim().toLowerCase();
@@ -802,7 +803,7 @@ function getPrimaryWavelengthFromSourceRows(sourceRows: any[] = []): number {
     }
   }
 
-  return fallback;
+  return fallback ?? 0.5876;
 }
 
 function isInfiniteConjugateRows(opticalSystemRows: any[] = []): boolean {
@@ -922,7 +923,7 @@ export async function normalizeTransverseObjectRowsForImageHeight(
 
   const needsExactSolver = !(preferParaxialImageHeight && sharedParaxial);
   if (needsExactSolver) {
-    const [{ convertImageHeightToEffectiveObject: convertFn }, { calculateSurfaceOrigins }, { findStopSurface }] = await Promise.all([
+    const [{ convertImageHeightToEffectiveObject: convertFn, extractStopCenter3d }, { calculateSurfaceOrigins }, { findStopSurface }] = await Promise.all([
       import("../../../optical/ray-renderer.ts"),
       import("../../../raytracing/core/ray-tracing.ts"),
       import("../../../optical/system-renderer.ts"),
@@ -1881,7 +1882,7 @@ async function runSpotWasmWorkerJobs(jobs: any[], completed: Set<Worker>): Promi
   const hardwareConcurrency = typeof navigator !== "undefined" ? Number(navigator.hardwareConcurrency) : jobs.length;
   const workerCount = Math.max(1, Math.min(
     jobs.length,
-    SPOT_WASM_WORKER_MAX_COUNT,
+    opticalWasmWorkerLimit(SPOT_WASM_WORKER_MAX_COUNT),
     Number.isFinite(hardwareConcurrency) ? Math.max(1, Math.floor(hardwareConcurrency)) : jobs.length,
   ));
   const execute = async () => {
@@ -3391,6 +3392,7 @@ function clampIdealParaxialNativeOpdResponse(
   opticalSystemRows: any[] = [],
   response: NativeOpdMapResponse,
 ): NativeOpdMapResponse {
+  if (response?.referenceMode === "afocal-image-space") return response;
   if (!isIdealParaxialOnlyNativeOpdSystem(opticalSystemRows) || !response || typeof response !== "object") {
     return response;
   }
@@ -3456,20 +3458,21 @@ export async function prepareOpdInput(payload: NativeOpdMapRequest, spectralPsf 
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const requestedPupilSamplingMode = (payload?.pupilSamplingMode === "stop" || payload?.pupilSamplingMode === "entrance")
     ? payload.pupilSamplingMode
-    : "stop";
+    : payload.referenceMode === "afocal-image-space" ? "entrance" : "stop";
   const requestedChiefRayMode = sanitizeOpdChiefRayMode(payload?.chiefRayMode);
   const pupilNormalizationMode = sanitizeOpdPupilNormalizationMode(payload?.pupilNormalizationMode);
   const requestedExitPupilReferencePointMode = sanitizeOpdExitPupilReferencePointMode(
     payload?.exitPupilReferencePointMode,
   );
-  const referenceSphereOptions = payload?.referenceSphereOptions || readConfiguredOpdReferenceSphereOptions();
+  const referenceSphereOptions = payload.referenceMode === "afocal-image-space" ? undefined :
+    payload?.referenceSphereOptions || readConfiguredOpdReferenceSphereOptions();
   if (opticalSystemRows.length === 0) throw new Error("runNativeOpdMap(web): opticalSystemRows is empty");
 
   const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
   const inputObjectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
   let objectRows = inputObjectRows;
   const objectIndex = Number.isInteger(payload?.objectIndex) ? Math.max(0, Number(payload.objectIndex)) : 0;
-  let selectedObject = objectRows[objectIndex] || objectRows[0] || {};
+  // Resolve the object only after converting image heights.
   const wavelengthUm = (() => {
     const explicit = Number(payload?.wavelengthUm);
     if (Number.isFinite(explicit) && explicit > 0) return explicit;
@@ -3488,7 +3491,9 @@ export async function prepareOpdInput(payload: NativeOpdMapRequest, spectralPsf 
     return 0.5876;
   })();
   const traceRows = enrichRowsWithResolvedRindex(opticalSystemRows, wavelengthUm);
-  const referenceWavelengthMode = String(referenceSphereOptions.referenceSphereWavelengthMode || "primary-wavelength");
+  const afocal = payload.referenceMode === "afocal-image-space";
+  if (afocal && payload.referenceSphereGeometry) throw new Error("Afocal OPD requires a reference plane.");
+  const referenceWavelengthMode = afocal ? "primary-wavelength" : String(referenceSphereOptions?.referenceSphereWavelengthMode || "primary-wavelength");
   const referenceWavelength = referenceWavelengthMode === "primary-wavelength"
     ? getPrimaryWavelengthFromSourceRows(sourceRows)
     : wavelengthUm;
@@ -3498,16 +3503,18 @@ export async function prepareOpdInput(payload: NativeOpdMapRequest, spectralPsf 
   // Keep the same object for all wavelengths when the reference is primary.
   // An inverse solve seeded from the previously visited edge of a field can
   // select a different branch, even when the two spectra are otherwise equal.
-  const fieldRows = spectralPsf ? (referenceRows ?? traceRows) : opticalSystemRows;
+  const fieldRows = spectralPsf || afocal ? (referenceRows ?? traceRows) : opticalSystemRows;
   objectRows = await normalizeTransverseObjectRowsForImageHeight(
-    fieldRows, sourceRows, inputObjectRows, spectralPsf ? referenceWavelength : wavelengthUm,
-    { preferParaxialImageHeight: false, independentField: spectralPsf, executionOwner },
+    fieldRows, sourceRows, inputObjectRows, spectralPsf || afocal ? referenceWavelength : wavelengthUm,
+    { preferParaxialImageHeight: false, independentField: spectralPsf || afocal, executionOwner },
   );
-  selectedObject = objectRows[objectIndex] || objectRows[0] || {};
-  const objectType = String((selectedObject as any)?.position ?? (selectedObject as any)?.object ?? '').toLowerCase();
+  const selectedObject = (objectRows[objectIndex] || objectRows[0] || {}) as Record<string, unknown> & {
+    __cooptImageHeightTarget?: { x: number; y: number };
+  };
+  const objectType = String(selectedObject?.position ?? selectedObject?.object ?? '').toLowerCase();
   const isAngle = isAngleObjectPositionTagNativeLike(objectType);
-  const xVal = Number((selectedObject as any)?.xHeightAngle ?? (selectedObject as any)?.xFieldAngle ?? (selectedObject as any)?.xHeight ?? (selectedObject as any)?.x ?? 0) || 0;
-  const yVal = Number((selectedObject as any)?.yHeightAngle ?? (selectedObject as any)?.yFieldAngle ?? (selectedObject as any)?.fieldAngle ?? (selectedObject as any)?.yHeight ?? (selectedObject as any)?.y ?? 0) || 0;
+  const xVal = Number(selectedObject?.xHeightAngle ?? selectedObject?.xFieldAngle ?? selectedObject?.xHeight ?? selectedObject?.x ?? 0) || 0;
+  const yVal = Number(selectedObject?.yHeightAngle ?? selectedObject?.yFieldAngle ?? selectedObject?.fieldAngle ?? selectedObject?.yHeight ?? selectedObject?.y ?? 0) || 0;
   const gridSize = Number.isFinite(Number(payload?.gridSize)) ? Math.max(17, Math.floor(Number(payload.gridSize))) : 129;
   const referenceMode = sanitizeOpdReferenceMode(payload?.referenceMode || readConfiguredOpdReferenceMode());
   const opdDisplayMode = String(payload?.opdDisplayMode || "pistonTiltRemoved");
@@ -3523,12 +3530,12 @@ export async function prepareOpdInput(payload: NativeOpdMapRequest, spectralPsf 
       const { generateRayStartPointsForObject } = await import("../../../optical/ray-renderer.ts");
       const chiefRays = withExecution(executionOwner, () => generateRayStartPointsForObject(
         selectedObject,
-        spectralPsf ? traceRows : fieldRows,
+        spectralPsf && !afocal ? traceRows : fieldRows,
         3,
         null,
         {
           pattern: "annular",
-          wavelengthUm,
+          wavelengthUm: afocal ? referenceWavelength : wavelengthUm,
           aimThroughStop: true,
           useChiefRayAnalysis: true,
           allowStopBasedOriginSolve: true,
@@ -3558,6 +3565,7 @@ export async function prepareOpdInput(payload: NativeOpdMapRequest, spectralPsf 
   const request = {
     opticalSystemRows: traceRows,
     referenceOpticalSystemRows: referenceRows,
+    afocalReferencePlane: afocal ? (payload.afocalReferencePlane ?? "exit-pupil") : undefined,
     sourceRows,
     objectRows,
     objectIndex,
@@ -3577,7 +3585,7 @@ export async function prepareOpdInput(payload: NativeOpdMapRequest, spectralPsf 
     exitPupilPositionFromLastSurfaceMm: Number.isFinite(Number(payload?.exitPupilPositionFromLastSurfaceMm))
       ? Number(payload.exitPupilPositionFromLastSurfaceMm)
       : undefined,
-    pupilGridSampling: (payload as any)?.pupilGridSampling,
+    pupilGridSampling: payload?.pupilGridSampling,
     pupilSamplingMode: requestedPupilSamplingMode,
     chiefRayMode: requestedChiefRayMode,
     referenceRayPupilCoordinate: payload?.referenceRayPupilCoordinate,
@@ -3599,6 +3607,57 @@ export async function prepareOpdInput(payload: NativeOpdMapRequest, spectralPsf 
     opdDisplayMode,
   };
   return { request, selectedObject, isAngle, xVal, yVal, referenceWavelength };
+}
+
+// The native kernel transport and the WASM build both dispatch to angular.rs.
+// Prepare dispersion and the same primary object once per spectral line.
+async function angularAnalysis(payload: AngularInput | AngularMtfInput, kind: 'psf' | 'mtf') {
+  const owner = currentExecution();
+  const { wavelengths, weights, fftSize } = payload;
+  if (!wavelengths?.length || wavelengths.length > 64 || wavelengths.some(w => !Number.isFinite(w) || w <= 0)) {
+    throw new Error('Expected 1 to 64 positive wavelengths in µm.');
+  }
+  if (weights && (weights.length !== wavelengths.length || weights.some(w => !Number.isFinite(w) || w < 0) || !weights.some(w => w > 0))) {
+    throw new Error('Provide nonnegative spectral weights including at least one positive weight.');
+  }
+  const mtf = 'frequenciesCyclesPerMrad' in payload ? payload : undefined;
+  const frequenciesCyclesPerMrad = mtf?.frequenciesCyclesPerMrad;
+  if (kind === 'mtf' && (!frequenciesCyclesPerMrad?.length || frequenciesCyclesPerMrad.some(f => !Number.isFinite(f) || f < 0))) {
+    throw new Error('Specify finite, nonnegative frequencies in cycles/mrad.');
+  }
+  const gridSize = payload.gridSize ?? 64;
+  if (!Number.isInteger(gridSize) || gridSize < 17 || gridSize > 512) throw new Error('Angular pupil size must be 17–512.');
+  if (!payload.objectRows?.[payload.objectIndex ?? 0]) throw new Error('Unknown afocal field.');
+  const rust = await prepareRayKernels();
+  await prepareVersionedTrace(payload);
+  if (!rust?.run_native_opd_map_wasm_json) throw new Error('The angular analysis kernel is unavailable.');
+  const angularLines = [];
+  for (let i = 0; i < wavelengths.length; ++i) {
+    if (weights?.[i] === 0) continue;
+    const { request } = await prepareOpdInput({
+      ...payload, sourceRows:payload.sourceRows?.length?payload.sourceRows:[{wavelength:wavelengths[0],isPrimary:true}],
+      gridSize, wavelengthUm: wavelengths[i], opdWaveNormalization: 'trace',
+      referenceMode: 'afocal-image-space', opdDisplayMode: 'raw',
+      pupilSamplingMode: payload.pupilSamplingMode ?? 'entrance',
+      pupilGridSampling: 'cell-centered', pupilNormalizationMode: 'fixed-entrance-pupil',
+    }, true, owner);
+    angularLines.push({ ...request, spectralWeight: weights?.[i] ?? 1 });
+  }
+  const angular = { kind, method: mtf?.method ?? 'diffraction', fftSize, frequenciesCyclesPerMrad, defocusDiopters:payload.defocusDiopters };
+  const result = rust.run_native_opd_map_wasm_json(JSON.stringify({angularAnalysis: angular, angularLines}));
+  const response = typeof result === 'string' ? JSON.parse(result) : result;
+  if (!response?.afocalPlane || response.kind !== kind || !response.lines?.length) {
+    throw new Error('Missing angular analysis result from Rust.');
+  }
+  return { ...response, backend: kernelBackend('-angular') };
+}
+
+export function runAngularPsf(payload: AngularInput): Promise<AngularPsfResult> {
+  return angularAnalysis(payload, 'psf');
+}
+
+export function runAngularMtf(payload: AngularMtfInput): Promise<AngularMtfResult> {
+  return angularAnalysis(payload, 'mtf');
 }
 
 export async function runNativeOpdMap(
@@ -3663,6 +3722,7 @@ export async function runNativeOpdMap(
     }
     const wasmOutRaw = runNativeWasm(JSON.stringify(request));
     const wasmOut = (typeof wasmOutRaw === "string") ? JSON.parse(wasmOutRaw) : wasmOutRaw;
+    if (referenceMode === "afocal-image-space" && !wasmOut?.afocalPlane) throw new Error("Afocal reference plane unavailable. Check the calculation engine version.");
     const rawOpdGrid = Array.isArray(wasmOut?.rawOpdGrid) ? wasmOut.rawOpdGrid : null;
     const displayOpdGrid = Array.isArray(wasmOut?.displayOpdGrid) ? wasmOut.displayOpdGrid : rawOpdGrid;
     const referenceSphereOpdGrid = Array.isArray(wasmOut?.referenceSphereOpdGrid)
@@ -3745,7 +3805,7 @@ export async function runNativeOpdMap(
         ? normalizeNativePoint(wasmOut.chiefImageLocalPoint)
         : undefined,
       wavelengthUm,
-      referenceSphereWavelengthUsed: Number.isFinite(Number(wasmOut?.referenceSphereWavelengthUsed))
+      referenceSphereWavelengthUsed: !wasmOut?.afocalPlane && Number.isFinite(Number(wasmOut?.referenceSphereWavelengthUsed))
         ? Number(wasmOut.referenceSphereWavelengthUsed)
         : undefined,
       primaryReferenceGeometryApplied: wasmOut?.primaryReferenceGeometryApplied === true,
@@ -3786,7 +3846,7 @@ export async function runNativeOpdMap(
       chiefOplUm: Number.isFinite(Number(wasmOut?.chiefOplUm))
         ? Number(wasmOut.chiefOplUm)
         : undefined,
-      chiefReferenceSphereOpdUm: Number.isFinite(Number(wasmOut?.chiefReferenceSphereOpdUm))
+      chiefReferenceSphereOpdUm: !wasmOut?.afocalPlane && Number.isFinite(Number(wasmOut?.chiefReferenceSphereOpdUm))
         ? Number(wasmOut.chiefReferenceSphereOpdUm)
         : undefined,
       opdTermSamples: Array.isArray(wasmOut?.opdTermSamples)
@@ -3795,7 +3855,7 @@ export async function runNativeOpdMap(
       referenceSphereCenter: wasmOut?.referenceSphereCenter && typeof wasmOut.referenceSphereCenter === "object"
         ? normalizeNativePoint(wasmOut.referenceSphereCenter)
         : undefined,
-      referenceSphereRadiusMm: Number.isFinite(Number(wasmOut?.referenceSphereRadiusMm))
+      referenceSphereRadiusMm: wasmOut?.referenceSphereRadiusMm != null && Number.isFinite(Number(wasmOut.referenceSphereRadiusMm))
         ? Number(wasmOut.referenceSphereRadiusMm)
         : undefined,
       referenceSphereDirection: wasmOut?.referenceSphereDirection && typeof wasmOut.referenceSphereDirection === "object"
@@ -3922,7 +3982,9 @@ export async function runNativeOpdMap(
         ? wasmOut.unreferencedOpdGrid
         : undefined,
       displayOpdGrid,
-      referenceSphereOpdGrid,
+      afocalPlane: wasmOut?.afocalPlane ?? undefined,
+      imageSpaceIndex: wasmOut?.imageSpaceIndex ?? undefined,
+      referenceSphereOpdGrid: wasmOut?.afocalPlane ? undefined : referenceSphereOpdGrid,
       message: String(wasmOut?.message || "Computed via Rust-WASM native OPD API"),
     } as NativeOpdMapResponse));
   }
@@ -3945,12 +4007,12 @@ export async function runNativeOpdRmsWaves(
       : pickImageSurfaceIndexNativeLike(Array.isArray((payload as any)?.opticalSystemRows) ? (payload as any).opticalSystemRows : []),
   } as NativeOpdRmsWavesRequest;
   payload = normalizedPayload;
-  if (normalizedPayload.referenceMode === "exit-pupil") {
+  if (normalizedPayload.referenceMode === "exit-pupil" || normalizedPayload.referenceMode === "afocal-image-space") {
     const mapResponse = await runNativeOpdMap(normalizedPayload as NativeOpdMapRequest);
     const displayGrid = Array.isArray(mapResponse.displayOpdGrid)
       ? mapResponse.displayOpdGrid
       : mapResponse.rawOpdGrid;
-    const rmsGrid = String(normalizedPayload.opdDisplayMode || "raw").trim().toLowerCase() === "raw"
+    const rmsGrid = String(normalizedPayload.opdDisplayMode || (mapResponse.afocalPlane ? "pistonTiltRemoved" : "raw")).trim().toLowerCase() === "raw"
       ? mapResponse.rawOpdGrid
       : displayGrid;
     const rmsWaves = computeFiniteGridRmsNativeLike(rmsGrid);
@@ -3998,7 +4060,7 @@ export async function runNativeOpdRmsWaves(
       displayOpdGrid: mapResponse.displayOpdGrid,
       unreferencedOpdGrid: mapResponse.unreferencedOpdGrid,
       opdTermSamples: mapResponse.opdTermSamples,
-      sampleCount,
+      sampleCount: mapResponse.afocalPlane ? mapResponse.sampleCount : sampleCount,
       hitCount: mapResponse.hitCount,
       referenceCorrectedSampleCount: mapResponse.referenceCorrectedSampleCount,
       referenceOpdRmsUm: mapResponse.referenceOpdRmsUm,
@@ -4036,6 +4098,8 @@ export async function runNativeOpdRmsWaves(
       referenceSphereOpdGrid: mapResponse.referenceSphereOpdGrid,
       pupilSamplingMode: mapResponse.pupilSamplingMode,
       referenceMode: mapResponse.referenceMode,
+      afocalPlane: mapResponse.afocalPlane,
+      imageSpaceIndex: mapResponse.imageSpaceIndex,
       rmsWaves,
       message: `${mapResponse.message} (RMS)`,
     } as NativeOpdRmsWavesResponse;
@@ -4263,7 +4327,7 @@ export async function runNativeOpdRmsWaves(
       referenceSphereCenter: wasmOut?.referenceSphereCenter && typeof wasmOut.referenceSphereCenter === "object"
         ? normalizeNativePoint(wasmOut.referenceSphereCenter)
         : undefined,
-      referenceSphereRadiusMm: Number.isFinite(Number(wasmOut?.referenceSphereRadiusMm))
+      referenceSphereRadiusMm: wasmOut?.referenceSphereRadiusMm != null && Number.isFinite(Number(wasmOut.referenceSphereRadiusMm))
         ? Number(wasmOut.referenceSphereRadiusMm)
         : undefined,
       chiefImagePoint: wasmOut?.chiefImagePoint && typeof wasmOut.chiefImagePoint === "object"
@@ -4758,7 +4822,7 @@ export async function runMtfBatchViaWasmWorkerPool(request: any): Promise<any> {
     Number(job?.opdRequest?.gridSize ?? request?.shared?.opdRequest?.gridSize) || 129,
     Number(job?.zeroPadTo ?? request?.shared?.zeroPadTo) || 0), 1);
   const gridLimit = Math.floor(4 * 257 ** 2 / maxGrid ** 2);
-  const capacity = Math.max(1, Math.min(8, gridLimit,
+  const capacity = Math.max(1, Math.min(opticalWasmWorkerLimit(8), gridLimit,
     Number.isFinite(hardwareConcurrency) ? Math.floor(hardwareConcurrency) : 4));
   const { chunks, chunkJobIndexes, strategy } = splitMtfJobsAcrossWorkers(jobs, Math.min(capacity, jobs.length));
   const workerCount = chunks.length;
@@ -5387,7 +5451,9 @@ export async function runNativeThroughFocusMtfMap(
 }
 
 type PhysicalSpectrum = Array<{ wavelength: number; weight: number }>;
+type MtfTransfer = "diffraction" | "geometric";
 type MtfPoint = {
+  method: MtfTransfer;
   backend: string; field: number[]; object: number[]; referenceHit: number[] | null;
   lines: Array<{ wavelengthUm: number; chief: number[]; hits: number; samples: number; mtf: number[][] }>;
   tangential: number[]; sagittal: number[]; idealTangential: number[]; idealSagittal: number[];
@@ -5433,14 +5499,15 @@ export async function runChromaticFocus(
 
 export async function runPhysicalMtf(
   rows: any[], source: any[], fields: any[], spectrum: PhysicalSpectrum,
-  frequencies: number[], grid: number, removeDefocus: boolean,
+  frequencies: number[], grid: number, removeDefocus: boolean, method: MtfTransfer = "diffraction",
 ): Promise<MtfPoint[]> {
-  return runPupilSweep(rows,source,fields,spectrum,frequencies,grid,removeDefocus);
+  await prepareVersionedTrace({opticalSystemRows:rows});
+  return runPupilSweep(rows,source,fields,spectrum,frequencies,grid,removeDefocus,undefined,method);
 }
 
 async function runPupilSweep(
   rows: any[], source: any[], fields: any[], spectrum: PhysicalSpectrum,
-  frequencies: number[], grid: number, removeDefocus: boolean, section?: {zUm:number; yUm:number},
+  frequencies: number[], grid: number, removeDefocus: boolean, section?: {zUm:number; yUm:number}, method: MtfTransfer = "diffraction",
 ) {
   if (!fields.length || !spectrum.length || rows.length < 2 || !frequencies.length ||
       !frequencies.every(f => Number.isFinite(f) && f >= 0) || !Number.isInteger(grid) || grid < 4) {
@@ -5463,7 +5530,7 @@ async function runPupilSweep(
   const resolve = (wavelength: number) => ({ wavelength, rows: enrichRowsWithResolvedRindex(rows, wavelength) });
   const physicalMtf = {
     reference: resolve(primary), lines: spectrum.map(s => ({ ...resolve(s.wavelength), weight: s.weight })),
-    surface: rows.length - 1, infinite, grid, frequencies, removeDefocus, section,
+    surface: rows.length - 1, infinite, grid, frequencies, removeDefocus, section, method,
   };
   const owner = currentExecution();
   // MTF and focus sections use the same physical pupil, one field per task.
@@ -5495,7 +5562,7 @@ async function runPupilSweep(
       }
       return p;
     }
-    if (p?.backend !== "rust-physical-pupil" || p.lines?.length !== spectrum.length ||
+    if (p?.backend !== "rust-physical-pupil" || p.method !== method || p.lines?.length !== spectrum.length ||
         ![p.tangential,p.sagittal,p.idealTangential,p.idealSagittal].every(a =>
           Array.isArray(a) && a.length === frequencies.length && a.every(Number.isFinite))) {
       throw new Error(`MTF (${job.field.join(", ")}): ${p?.error || "Invalid transmitted pupil"}`);
@@ -5540,7 +5607,7 @@ export async function runNativeFieldMtfMap(
   const axisMode = payload?.fieldAxisMode === "height" ? "height" : "angle";
   const firstFrequencyLpmm = Number.isFinite(Number(payload?.firstFrequencyLpmm)) ? Number(payload?.firstFrequencyLpmm) : 10;
   const secondFrequencyLpmm = Number.isFinite(Number(payload?.secondFrequencyLpmm)) ? Number(payload?.secondFrequencyLpmm) : 30;
-  const thirdFrequencyLpmm = Number.isFinite(Number(payload?.thirdFrequencyLpmm)) ? Number(payload?.thirdFrequencyLpmm) : 40;
+  const thirdFrequencyLpmm = Number.isFinite(Number(payload?.thirdFrequencyLpmm)) ? Number(payload?.thirdFrequencyLpmm) : 60;
   const fieldMinRaw = Number.isFinite(Number(payload?.fieldMin)) ? Number(payload?.fieldMin) : 0;
   const fieldMaxRaw = Number.isFinite(Number(payload?.fieldMax)) ? Number(payload?.fieldMax) : 10;
   const fieldMin = Math.min(fieldMinRaw, fieldMaxRaw);
@@ -5557,7 +5624,7 @@ export async function runNativeFieldMtfMap(
     : "hopkins-tcc";
   const onProgress = typeof (payload as any)?.onProgress === "function" ? (payload as any).onProgress : null;
 
-  const physicalPupil = mtfMethod === "hopkins-tcc" && !isIdealParaxialOnlyNativeOpdSystem(opticalSystemRows);
+  const physicalPupil = mtfMethod === "geometric" || (mtfMethod === "hopkins-tcc" && !isIdealParaxialOnlyNativeOpdSystem(opticalSystemRows));
   if (!physicalPupil && !preferSharedFieldMtfRoute && hasOpticalHost()) {
     try {
       const nativePayload: NativeFieldMtfMapRequest = {
@@ -5701,7 +5768,8 @@ export async function runNativeFieldMtfMap(
       return { wavelength, weight: weight > 0 ? weight : 1 };
     });
     const points = await runPhysicalMtf(opticalSystemRows, sourceRows, fields, spectrum,
-      frequencies, samplingSize, opdDisplayMode === "pistonTiltDefocusRemoved");
+      frequencies, samplingSize, opdDisplayMode === "pistonTiltDefocusRemoved",
+      mtfMethod === "geometric" ? "geometric" : "diffraction");
     const xAxis = sampleFromObjectRows ? points.map(p => p.field[1]) : syntheticXAxis;
     const series = wavelengths.map((wavelengthUm, i) => {
       const curve = (axis: number, j: number) => points.map(p => p.lines[i].mtf[axis][j]);
@@ -5713,7 +5781,7 @@ export async function runNativeFieldMtfMap(
       };
     });
     return { backend: "rust-physical-pupil", xAxis, axisMode, series, points,
-      message: "Field MTF from complex pupil transfer" };
+      message: mtfMethod === "geometric" ? "Geometric field MTF from weighted ray intercepts" : "Field MTF from complex pupil transfer" };
   }
 
   const getFieldValueFromObjectRow = (row: any): number => {
@@ -6027,7 +6095,7 @@ export async function runNativeFieldMtfMap(
     if (axisMode === "angle" && isZeroField) {
       const finiteResult = await tryFieldModes({
         objectRowsForCall: cloneObjectRowsForField(0, wl, "height", activeObjectIndex),
-        primaryMode: requestedPupilSamplingMode,
+        primaryMode: requestedPupilSamplingMode || undefined,
         pupilRadiusMm: undefined,
       });
       if (finiteResult.response) return finiteResult;
@@ -6525,7 +6593,7 @@ export async function runNativeFieldMtfMap(
         const regularMtfSurfaceIndex = (() => {
           let imageIndex = -1;
           for (let index = 0; index < opticalSystemRows.length; index += 1) {
-            const row = opticalSystemRows[index] || {};
+            const row = (opticalSystemRows[index] || {}) as Record<string, unknown>;
             const objectType = String(
               row?.["object type"] ?? row?.object ?? row?.Object ?? row?.position ?? "",
             ).trim().toLowerCase();
@@ -7418,7 +7486,7 @@ export async function runNativeDistortion(
           pattern: "cross",
           wavelengthMode: "primary",
           forceRustWasm: true,
-          strictChiefOnly: distortionMetric === "chief-ray",
+          strictChiefOnly: false,
         });
 
         const idealHeights = fieldSamples.map((sample) => computeParaxialIdealHeight(Number(sample)));
@@ -7469,7 +7537,7 @@ export async function runNativeDistortion(
               heightMode,
               paraxialAngleUnit: "radian",
               idealHeightFormula: "tan(w_paraxial_rad) * EFL",
-              distortionDefinition: distortionMetric === "chief-ray" ? "chief-ray" : "spot-gravity-centroid",
+              distortionDefinition: "spot-gravity-centroid",
               centerlinePointCount: fieldSamples.length,
               finitePairCount,
               minimumFinitePairs,
@@ -8192,8 +8260,8 @@ export async function runNativeDistortion(
       message: `Computed via ${opticalRuntimeLabel()} distortion API`,
     };
   }
-  const invokePayload: NativeDistortionRequest = { ...(payload || {}) };
-  delete (invokePayload as any).onProgress;
+  const invokePayload: NativeDistortionRequest = { ...payload };
+  delete invokePayload.onProgress;
   return invokeCommand<NativeDistortionRequest, NativeDistortionResponse>("run_native_distortion", invokePayload);
 }
 
@@ -8262,18 +8330,14 @@ export async function runNativeGridDistortion(
     };
     const focalLengthX = pickFiniteFocalLength(
       paraxial?.focalLengthX,
-      paraxial?.sagittal?.focalLength,
       paraxial?.focalLength,
-      paraxial?.effectiveFocalLength,
     );
     const focalLengthY = pickFiniteFocalLength(
       paraxial?.focalLengthY,
-      paraxial?.tangential?.focalLength,
       paraxial?.focalLength,
-      paraxial?.effectiveFocalLength,
     );
-    const imageDistanceX = Number(paraxial?.imageDistanceX ?? paraxial?.sagittal?.imageDistance ?? paraxial?.imageDistance ?? paraxial?.image_distance);
-    const imageDistanceY = Number(paraxial?.imageDistanceY ?? paraxial?.tangential?.imageDistance ?? paraxial?.imageDistance ?? paraxial?.image_distance);
+    const imageDistanceX = Number(paraxial?.imageDistanceX ?? paraxial?.imageDistance);
+    const imageDistanceY = Number(paraxial?.imageDistanceY ?? paraxial?.imageDistance);
     const magnificationX = (
       gridFieldMode === "height"
       && finiteSystem
@@ -8709,9 +8773,9 @@ export async function runNativeGridDistortion(
       message: `Computed via ${opticalRuntimeLabel()} grid distortion API`,
     };
   }
-  const invokePayload: NativeGridDistortionRequest = { ...(payload || {}) };
-  delete (invokePayload as any).onProgress;
-  delete (invokePayload as any).detailProgress;
+  const invokePayload: NativeGridDistortionRequest = { ...payload };
+  delete invokePayload.onProgress;
+  delete invokePayload.detailProgress;
   return invokeCommand<NativeGridDistortionRequest, NativeGridDistortionResponse>("run_native_grid_distortion", invokePayload);
 }
 

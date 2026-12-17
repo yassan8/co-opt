@@ -8,7 +8,7 @@ ANALYSIS opd</code></pre>
 <p>Read the on-axis RMS wavefront error in waves. In the wavefront map, select the same wavelength, on-axis field and pupil sampling of 32. Display the map to locate the error across the pupil.</p>
 <h2 id="s2-19">Wavefront map — setup and procedure</h2>
 <figure>
-<img src="../images/f772b52ed710.png" alt="Figure 35. Wavefront map settings" loading="lazy">
+<img src="../images/en-wavefront-setup-3a88ff99a213.png" alt="Figure 35. Wavefront map settings" loading="lazy">
 <figcaption>
 <p>Figure 35. Wavefront map settings</p>
 </figcaption>
@@ -22,7 +22,7 @@ ANALYSIS opd</code></pre>
 <p>Removing piston, tilt, and defocus does not change the optical system; it changes the evaluation criteria. Do not interpret the wavefronts that are easily removed as an improvement in the actual image position.</p>
 <h2 id="s2-20">Wavefront map — interpreting the results</h2>
 <figure>
-<img src="../images/a63e382d340b.png" alt="Figure 36. Wavefront map results" loading="lazy">
+<img src="../images/en-wavefront-1-886dc85641b0.png" alt="Figure 36. Wavefront map results" loading="lazy">
 <figcaption>
 <p>Figure 36. Wavefront map results</p>
 </figcaption>
@@ -31,6 +31,9 @@ ANALYSIS opd</code></pre>
 <h3>Try different calculation conditions to verify the results.</h3>
 <p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
 <p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>
+<h3 id="afocal">Afocal image space</h3>
+<p>In Settings → Wavefront / OPD, choose Afocal image space. Start with Exit pupil. Select Image surface for a specific observation surface or if there is no finite exit pupil. At either location, all wavelengths in a field use a plane normal to the primary outgoing chief ray. Expand the reference line to see each origin P in mm and the unit normal.</p>
+<p>Open Afocal Telescope and compare the normals at 0° and 2° in Multi-field Comparison. The OPD display removes piston and tilt. To compare with <a href="zernike.html#compare">Zernike fitting</a>, keep defocus and match the field, wavelength and sampling.</p>
 <h2 id="s5-7">OPD and Wavefront Aberration</h2>
 <h3>Optical Path Difference Relative to the Reference Wavefront</h3>
 <p>OPD is not merely a variation in optical path length, but rather the optical path difference relative to a specified reference wavefront. co-opt includes paths related to the optical path length difference, the reference spherical surface, and the exit pupil. The definition of the reference and pupil affects OPD representation and PSF. When the focal position on the image plane changes, the defocus component of the same lens also changes.</p>
@@ -65,56 +68,5 @@ ANALYSIS opd</code></pre>
 <p><span class="math display">\[W(\rho,\theta) \approx \sum_{j}^{}{c_{j}Z_{j}(\rho,\theta)}\]</span></p>
 <p>Approximate the wavefront using a function on the normalized radius ρ and azimuth angle θ, and separate components such as piston, tilt, defocus, non-point, coma, etc. The coefficients vary depending on the unit, normalization of the base, pupil region, terms to be removed, and adopted degree.</p>
 <p>The concept of weighted least squares is to minimize the sum of squared differences between the sample values and the reconstructed wavefront. Even if the pupil is orthogonal with a circular perfect pupil, the independence between coefficients changes in a pupil with occlusion or aberration. Read the RMS from the coefficients separately from the RMS of the residuals on the sample.</p>
-<h3>Notes on the numbering system in the current code</h3>
-<p>JavaScript’s jToNM starts at 0, and m is arranged from -n to +n in steps of 2. The old nollToNM_deprecated starts at 1 in this arrangement; defocus (n=2, m=0) would be numbered 5. The description section for Requirements should also be numbered 5. However, Native’s noll_to_nm sorts the values in ascending order of |m|, so the defocus will be ranked as 4th. Do not assume that the terms with the same name, such as “Noll”, refer to the same concept.</p>
-<div class="table-wrap"><table>
-
-<thead>
-<tr>
-<th><strong>Components of (n,m)</strong></th>
-<th><strong>JS starts with 0</strong></th>
-<th><strong>Old JS starts with 1</strong></th>
-<th><strong>Native</strong></th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>(0,0) Piston</td>
-<td>0</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr>
-<td>(1,−1) Y-Tilt</td>
-<td>1</td>
-<td>2</td>
-<td>2</td>
-</tr>
-<tr>
-<td>(1,+1) X-Tilt</td>
-<td>2</td>
-<td>3</td>
-<td>3</td>
-</tr>
-<tr>
-<td>(2,−2) Non-point</td>
-<td>3</td>
-<td>4</td>
-<td>5</td>
-</tr>
-<tr>
-<td>(2,0) Defocus</td>
-<td>4</td>
-<td>5</td>
-<td>4</td>
-</tr>
-<tr>
-<td>(2,+2) Non-point</td>
-<td>5</td>
-<td>6</td>
-<td>6</td>
-</tr>
-</tbody>
-</table>
-</div>
-<p>In ZERN_COEFF, the Unit, Sampling, and coefficient numbers are recorded. Number 0 represents the combined value of the coefficients excluding the piston and tilt terms; it is not a separate coefficient number 0. The correspondence to OpTaliX and Zemax is done solely by numbers; it also involves matching (n,m), polynomials, normalization, and symbols.</p>
+<h3>Inspect the fit separately</h3>
+<p>Open <a href="zernike.html">Zernike fitting</a> for the coefficients, polynomials and pyramid. N4 denotes defocus (2, 0), N5 astigmatism (2, −2). Prefix the number with N for Noll order in ZERN_COEFF. Compare basis normalization and phase conventions across tools.</p>

@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { usesFullPolynomial } from './asphere-polynomial.ts';
 import { traversePrescription } from './traverse-prescription';
 /**
@@ -999,16 +1000,27 @@ function __coopt_resolveLabelCollisions(sprite, camera, renderer) {
     }
 }
 
-function __coopt_updateLabelLeaderEndpoint(sprite) {
+function __coopt_updateLabelLeaderEndpoint(sprite, point = sprite.position) {
     const leaderLine = sprite.userData?.leaderLine;
     const positions = leaderLine?.geometry?.attributes?.position;
     if (!positions || positions.count < 2) return;
-    positions.setXYZ(positions.count - 1, sprite.position.x, sprite.position.y, sprite.position.z);
+    positions.setXYZ(positions.count - 1, point.x, point.y, point.z);
     positions.needsUpdate = true;
     leaderLine.geometry.computeBoundingSphere();
 }
 
-function __coopt_addDesignIntentLabelSprite(scene, text, position, style = {}) {
+type LabelStyle = {
+    fillStyle?: string; strokeStyle?: string; lineColor?: number; drawFrame?: boolean;
+    fontPx?: number; paddingX?: number; paddingY?: number; textStyle?: string;
+    fontWeight?: string | number; fontFamily?: string; rotation?: number;
+    leaderLine?: THREE.Line; screenOffsetXPx?: number; screenOffsetYPx?: number;
+    collisionGroup?: THREE.Sprite[]; collisionDirection?: number;
+};
+type SectionLabelOptions = {
+    axis?: string; crossSectionOnly?: boolean; crossSectionCenterOffset?: number; wavelengthUm?: number;
+};
+
+function __coopt_addDesignIntentLabelSprite(scene, text, position, style: LabelStyle = {}) {
     if (!scene || !text || !position) return;
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
@@ -1070,14 +1082,99 @@ function __coopt_addDesignIntentLabelSprite(scene, text, position, style = {}) {
             sprite.userData.screenHeightPx * worldUnitsPerPixel,
             1,
         );
+        const arranged = sprite.userData.annotation && arrangeRouteLabels(sprite.userData.collisionGroup, camera, renderer);
         __coopt_clampLabelToViewport(sprite, camera, renderer);
-        __coopt_resolveLabelCollisions(sprite, camera, renderer);
-        __coopt_updateLabelLeaderEndpoint(sprite);
+        if (!arranged) __coopt_resolveLabelCollisions(sprite, camera, renderer);
+        if (arranged) {
+            const anchor = sprite.position.clone().project(camera);
+            anchor.x += 2*(sprite.userData.leaderInsetPx || 0)/Math.max(1,renderer.domElement.clientWidth);
+            __coopt_updateLabelLeaderEndpoint(sprite,anchor.unproject(camera));
+            sprite.updateMatrixWorld();
+        } else __coopt_updateLabelLeaderEndpoint(sprite);
     };
     scene.add(sprite);
 }
 
-function __coopt_measureDesignIntentLabelWorldSize(text, style = {}) {
+// Arrange dense assemblies in two ordered margins. Positions are recomputed
+// once per camera/viewport change, even with dozens of text sprites.
+const arrangedViews = new WeakMap<THREE.Sprite[], string>();
+function arrangeRouteLabels(labels: THREE.Sprite[], camera: THREE.Camera, renderer: THREE.WebGLRenderer) {
+    if (labels.length < 6) return false;
+    const width = renderer.domElement.clientWidth || renderer.domElement.width;
+    const height = renderer.domElement.clientHeight || renderer.domElement.height;
+    if (!width || !height) return false;
+    const key = [width,height,...camera.projectionMatrix.elements,...camera.matrixWorldInverse.elements].join('/');
+    if (arrangedViews.get(labels) === key) return true;
+    arrangedViews.set(labels,key);
+    const entries = labels.map(sprite => {
+        const data = sprite.userData;
+        const pos = data.labelBasePosition.clone().project(camera);
+        const outside = Math.abs(pos.x) > 1.01 || Math.abs(pos.y) > 1.01 || Math.abs(pos.z)>1;
+        // Keep off-screen labels out of the margins when a lens is enlarged.
+        sprite.material.opacity = outside ? 0 : 1;
+        data.leaderLine.visible = !outside;
+        return { sprite, data, outside, x: (pos.x+1)*width/2, y: (1-pos.y)*height/2 };
+    }).filter(item=>!item.outside);
+    const faces = entries.filter(item=>item.data.annotation==='surface').sort((a,b)=>a.x-b.x);
+    const points = entries.filter(item=>item.data.annotation==='principal');
+    type Entry = typeof entries[number];
+    const set = (item: Entry, x: number, y: number, inset = 0) => {
+        const {data} = item;
+        data.screenOffsetXPx = x-item.x;
+        data.screenOffsetYPx = item.y-y;
+        data.leaderInsetPx = inset;
+    };
+    const half = Math.ceil(faces.length/2);
+    const middle = width/2;
+    for (const [sign, column] of [[-1,faces.slice(0,half)],[1,faces.slice(half)]] as const) {
+        if (!column.length) continue;
+        column.sort((a,b)=>a.y-b.y);
+        const margin = Math.max(6,Math.min(50,height*0.1));
+        const pitch = Math.min(21,(height-2*margin)/column.length);
+        const widest = Math.max(...column.map(item=>item.data.screenWidthPx));
+        const inset = Math.max(0.16*width, Math.min(0.4*width, middle-widest-10));
+        const edge = middle+sign*inset;
+        let previous = margin-pitch/2;
+        column.forEach((item,i)=>{
+            const y = THREE.MathUtils.clamp(item.y,previous+pitch,height-margin-(column.length-i-0.5)*pitch);
+            const r = item.data.screenWidthPx/2;
+            set(item,edge+sign*r,y,-sign*(r+3));
+            previous = y;
+        });
+    }
+    const used: {x:number;y:number}[] = [];
+    for (const item of points) {
+        const side = item.sprite.name.includes('′') ? 1 : -1;
+        const x = THREE.MathUtils.clamp(item.x+side*11, middle-width*0.17, middle+width*0.17);
+        let y = item.y;
+        for (let i=0; i<=points.length+1; i++) {
+            y = THREE.MathUtils.clamp(item.y+side*(22+18*Math.floor(i/2))*(i%2 ? -1 : 1),15,height-30);
+            if (!used.some(p=>Math.abs(p.x-x)<24 && Math.abs(p.y-y)<17)) break;
+        }
+        used.push({x,y});
+        set(item,x,y);
+    }
+    return true;
+}
+
+// Called by imported layouts with the anchor in world coordinates.
+export function addLayoutLabel(parent: THREE.Group, text: string, point: THREE.Vector3,
+    labels: THREE.Sprite[], kind: 'surface' | 'principal', offset: number) {
+    const leaderLine = __coopt_addDesignIntentLabelPolyline(parent, [point,point], kind === 'principal' ? 0x0f766e : 0x62798b);
+    const count = labels.length;
+    __coopt_addDesignIntentLabelSprite(parent, text, point, {
+        leaderLine, fontPx: 11, paddingX: 2, paddingY: 0, textStyle: kind === 'principal' ? '#006f64' : '#173852',
+        screenOffsetYPx: offset, collisionGroup: labels, collisionDirection: Math.sign(offset),
+    });
+    if (labels.length > count) {
+        const sprite = labels[count];
+        sprite.name = text;
+        sprite.userData.annotation = kind;
+        if (leaderLine) leaderLine.material.opacity = 0.42;
+    }
+}
+
+function __coopt_measureDesignIntentLabelWorldSize(text, style: LabelStyle = {}) {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
     if (!context) return { width: 24, height: 6 };
@@ -1099,7 +1196,7 @@ function __coopt_measureDesignIntentLabelWorldSize(text, style = {}) {
     };
 }
 
-function __coopt_addDesignIntentLabelsToScene(scene, opticalSystemData, surfaceOrigins, options = {}) {
+function __coopt_addDesignIntentLabelsToScene(scene, opticalSystemData, surfaceOrigins, options: SectionLabelOptions = {}) {
     if (!scene || !Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return;
     if (!Array.isArray(surfaceOrigins) || surfaceOrigins.length === 0) return;
 
@@ -1201,7 +1298,7 @@ function __coopt_getSurfaceUpperEdgePoint(surface, originEntry, axis) {
     return origin.add(edgeOffset);
 }
 
-function __coopt_addSurfaceNumberLabelsToScene(scene, opticalSystemData, surfaceOrigins, options = {}) {
+function __coopt_addSurfaceNumberLabelsToScene(scene, opticalSystemData, surfaceOrigins, options: SectionLabelOptions = {}) {
     if (!scene || !Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return;
     if (!Array.isArray(surfaceOrigins) || surfaceOrigins.length === 0) return;
 
@@ -1426,6 +1523,24 @@ function __coopt_buildZoomGroupPrincipalPointDescriptors(opticalSystemData, surf
 
             registerGroup(`__fallback_principal__:${entry.blockId}`, zoomGroupLabel, entry.range, entry.range.min);
         }
+    }
+
+    // A lens-data-only file can lack both zoom groups and element IDs.
+    // Use each complete air-to-air singlet or cemented group in that case.
+    if (!groups.size) {
+        let first = -1;
+        opticalSystemData.forEach((row,i) => {
+            const after = String(row?.material || 'AIR').trim().toUpperCase();
+            const glass = !['AIR','VACUUM','0','MIRROR'].includes(after) || Number(row?.rindex)>1.0001;
+            if (glass && first < 0) first = i;
+            if (!glass && first >= 0) {
+                if (after !== 'MIRROR' && row?.['object type'] !== 'Image') {
+                    const name = 'S' + first + '–' + i;
+                    registerGroup(name, name, {min:first,max:i}, first);
+                }
+                first = -1;
+            }
+        });
     }
 
     const orderedGroups = Array.from(groups.values()).sort((a, b) => {
@@ -1710,7 +1825,7 @@ function __coopt_addZoomGroupSpanBrace(scene, axis, verticalCoord, depthCoord, s
     ], color);
 }
 
-function __coopt_addZoomGroupPrincipalPointLabelsToScene(scene, opticalSystemData, surfaceOrigins, options = {}) {
+function __coopt_addZoomGroupPrincipalPointLabelsToScene(scene, opticalSystemData, surfaceOrigins, options: SectionLabelOptions = {}) {
     if (!scene || !Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return;
     if (!Array.isArray(surfaceOrigins) || surfaceOrigins.length === 0) return;
 

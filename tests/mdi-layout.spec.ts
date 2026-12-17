@@ -140,8 +140,18 @@ test('floating navigator leaves the entire desktop available, even on narrow scr
   await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   await expect(button).toHaveAttribute('aria-expanded','false');
   await expect(window).toBeVisible();
+  const initial=(await button.boundingBox())!;
   const closed=await geometry();
+  expect(initial.x-closed[0][0]).toBeCloseTo(4,0);
+  expect(initial.y-closed[0][1]).toBeCloseTo(4,0);
   expect(closed[0]).toEqual(closed[1]);
+  const maximize=window.locator('.win-mdi-controls button').nth(1);
+  await maximize.click();
+  await expect(window).toHaveClass(/is-maximized/);
+  const title=(await window.locator('.win-mdi-title').boundingBox())!;
+  expect(title.x).toBeGreaterThan(initial.x+initial.width);
+  await maximize.click();
+  await expect(window).not.toHaveClass(/is-maximized/);
   await button.click();
   await expect(button).toHaveAttribute('aria-expanded','true');
   expect(await geometry()).toEqual(closed);
@@ -204,7 +214,7 @@ test('a project switch and reload preserve the tab layout and maximize restore b
     await page.waitForFunction(()=>(window as any).replaced);
     await expect(page.locator('.win-statusbar')).toContainText(path.split('/').pop()!);
   };
-  await top('表示');await item('光路図');
+  await top('表示');await item('光学配置');
   await top('最適化');
   await top('ウィンドウ');await item('自動整列');
   await page.locator('.win-mdi-window--system-console .win-mdi-btn').first().click();
@@ -228,7 +238,7 @@ test('a project switch and reload preserve the tab layout and maximize restore b
   const maximized=await layout();
   await load('Examples/JPA1981042208_ex1.json');
   expect(await layout()).toEqual(maximized);
-  await top('表示');await item('光路図');
+  await top('表示');await item('光学配置');
   await expect(render).toHaveClass(/is-maximized/);
   const focused=await layout();
   await page.reload({waitUntil:'domcontentloaded'});
@@ -265,7 +275,7 @@ test('pinning reserves a desktop column until released, including after maximize
   expect(first.treeRight).toBeGreaterThan(150);
   expect(first.left).toBe(first.treeRight);
   expect((await intent.boundingBox())!.x).toBe(origin.x+first.left);
-  await panel.locator('.win-tree-leaf').filter({hasText:/^光路図$/}).click();
+  await panel.locator('.win-tree-leaf').filter({hasText:/^光学配置$/}).click();
   const layout=desktop.locator('[data-mdi-window-id="render"]');
   await expect(layout).toBeVisible();
   await layout.locator('.win-mdi-titlebar').click();

@@ -81,6 +81,13 @@
         ],
         "ja": "Hopkinsの1953年論文は部分コヒーレンスを含む結像理論の背景です。画面の名称から任意の部分コヒーレント照明に対する完全なTCC計算を仮定できません。比較時には照明と計算経路を確認してください。",
         "en": "Hopkins (1953) provides context for partial coherence. The method label alone does not imply a full TCC computation for arbitrary partially coherent illumination. Match illumination and calculation paths across tools."
+      },
+      {
+        "refs": [
+          "R45"
+        ],
+        "ja": "幾何MTFは像面の光線分布から複素振幅を加算します。回折限界の補正を掛ける設定とは値が異なります。",
+        "en": "Geometric MTF uses the complex spatial Fourier sum of ray intercepts. Match diffraction scaling settings when comparing packages."
       }
     ]
   },
@@ -98,6 +105,13 @@
         ],
         "ja": "通常のMTFと同じ複素瞳の相関を使い、指定周波数の値を視野に沿って並べます。単一視野のMTF曲線と照合するときは周波数・方向・焦点を一致させます。",
         "en": "The standard path samples the same pupil correlation at selected frequencies across fields. Match frequency, orientation and focus when checking a single-field MTF."
+      },
+      {
+        "refs": [
+          "R45"
+        ],
+        "ja": "幾何MTFは像面の光線分布から複素振幅を加算します。回折限界の補正を掛ける設定とは値が異なります。",
+        "en": "Geometric MTF uses the complex spatial Fourier sum of ray intercepts. Match diffraction scaling settings when comparing packages."
       }
     ]
   },
@@ -120,7 +134,9 @@
   "spherical": {
     "analysis": "spherical-aberration",
     "files": [
-      "evaluation/aberrations/longitudinal-aberration.ts"
+      "evaluation/aberrations/longitudinal-aberration.ts",
+      "rust-shared/surface_v1/power.rs",
+      "src/app/ZonePowerProfile.tsx"
     ],
     "notes": [
       {
@@ -130,6 +146,14 @@
         ],
         "ja": "瞳上の高さを変えた光線の軸との交点から縦収差を読みます。Bentley・Olsonの17頁を参照してください。比較には基準焦点と符号の一致が必要です。",
         "en": "Longitudinal spherical aberration tracks axial crossings as pupil height changes. See Bentley and Olson, p. 17. Match reference focus and sign."
+      },
+      {
+        "refs": [
+          "R47",
+          "R49"
+        ],
+        "ja": "面単体では周方向の主曲率を使います。系全体では実光線の射出方向と後頂点面での高さを使い、軸上で近軸の後頂点屈折力に接続します。",
+        "en": "Surface power uses circumferential curvature. System power uses the emergent ray and its intercept at the back vertex plane, with the paraxial limit on axis."
       }
     ]
   },
@@ -235,7 +259,9 @@
     "analysis": "opd",
     "files": [
       "evaluation/wavefront/wavefront.ts",
-      "evaluation/wavefront/zernike-fitting.ts"
+      "evaluation/wavefront/zernike-fitting.ts",
+      "rust-wasm/src/lib.rs",
+      "rust-shared/surface_v1/wave.rs"
     ],
     "notes": [
       {
@@ -254,6 +280,13 @@
         ],
         "ja": "波面フィットの実装は、最小二乗計算の前にOPDの大きさを揃える箇所で両書を参照しています。",
         "en": "The wavefront fitter cites these books where it rescales OPD for the least-squares problem."
+      },
+      {
+        "refs": [
+          "R55"
+        ],
+        "ja": "像側アフォーカルの基準平面と角度単位を照合する資料です。現行のOPDは視野ごとのアフォーカル基準面に自動で切り替わりません。",
+        "en": "The guide describes the reference plane and angular units in afocal image space. co-opt does not automatically select this plane for each field."
       }
     ]
   },
@@ -329,7 +362,10 @@
     "analysis": "image-simulation",
     "files": [
       "src/app/ImageSimulationPage.tsx",
-      "rust-wasm/src/image_analysis.rs"
+      "rust-wasm/src/image_analysis.rs",
+      "src/app/iso12233-target.ts",
+      "src/app/EdgeResponse.tsx",
+      "rust-shared/surface_v1/esfr.rs"
     ],
     "notes": [
       {
@@ -339,6 +375,15 @@
         ],
         "ja": "歪曲は像の幾何学的な位置、PSFはその周りへのエネルギーの広がりを表します。像面上の画素寸法を合わせてPSFを再標本化し、画像に畳み込みます。",
         "en": "Distortion determines image position. The PSF distributes energy around it. The simulation resamples the PSF to the image pixel pitch for convolution."
+      },
+      {
+        "refs": [
+          "R52",
+          "R53",
+          "R54"
+        ],
+        "ja": "独自の星形と双曲線くさびを使い、標本化した原図と結像画素から中央の傾斜エッジ応答を比較します。",
+        "en": "The original chart uses slanted stars and hyperbolic wedges. Compare central edge responses of the sampled target and the simulated image."
       }
     ]
   },
@@ -362,8 +407,11 @@
   "interference": {
     "analysis": "coherent-interferometer",
     "files": [
-      "analysis/coherent-interferometer.ts",
-      "src/app/CoherentSignalPage.tsx"
+      "src/app/CoherentSignalPage.tsx",
+      "src/app/PlaneSignalPanel.tsx",
+      "src/app/InterferogramPanel.tsx",
+      "analysis/interferogram.ts",
+      "analysis/interferogram-detector.ts"
     ],
     "notes": [
       {
@@ -372,6 +420,14 @@
         ],
         "ja": "干渉する経路の電場を位相込みで合成してから強度を求めます。位相の基準、光路差、偏光と検出面を揃えて比較します。",
         "en": "Combine coherent path fields with phase before computing intensity. Match reference phase, optical path difference, polarization and detector plane."
+      },
+      {
+        "refs": [
+          "R01",
+          "R56"
+        ],
+        "ja": "OpTaliXのIFGとINT2Pは比較対象です。単一波面は瞳のOPDに基準波の傾きを加え、2光路は観測面の同じ点へ照準して格子の位相を含む光路差を取ります。",
+        "en": "OpTaliX IFG and INT2P are reference modes for comparison. Apply a carrier across the pupil for a single wavefront, or aim both paths at each detector point and include grating phase."
       }
     ]
   },
@@ -528,6 +584,13 @@
         ],
         "ja": "ガラスマップの屈折率・アッベ数には指定された基準線が関係します。組込みの元データとTIE-29の分散の定義を区別し、個々の硝種の出典と波長範囲はガラスエディタで確認します。",
         "en": "Check reference lines for refractive index and Abbe number. The database supplies catalog data and TIE-29 explains dispersion. Inspect each glass and its applicable range in the editor."
+      },
+      {
+        "refs": [
+          "R46"
+        ],
+        "ja": "クラウンとフリントを分ける目安をアッベ図に表示します。各メーカーの銘柄区分と異なる場合があります。",
+        "en": "The Abbe diagram shows a conventional crown/flint guide. The catalogue classification may differ."
       }
     ]
   },
@@ -551,7 +614,9 @@
     "files": [
       "src/ui/components/surface-equations.ts",
       "rust-shared/surface_v1/basis.rs",
-      "rust-shared/surface_v1/nurbs.rs"
+      "rust-shared/surface_v1/nurbs.rs",
+      "src/ui/components/SurfaceZones.tsx",
+      "rust-shared/surface_v1/zones.rs"
     ],
     "notes": [
       {
@@ -586,6 +651,14 @@
         ],
         "ja": "式の配置はamsmathの等号揃えに従います。TeX欄で式をコピーできます。",
         "en": "The display follows amsmath alignment at relation signs. Use TeX to copy the equations."
+      },
+      {
+        "refs": [
+          "R44",
+          "R48"
+        ],
+        "ja": "同心輪帯で非球面を切り替え、境界の高さをそろえます。半径別の屈折力を比較できます。医療機器の性能評価には追加の試験が必要です。",
+        "en": "Each annulus gets its own asphere. Matching sag at boundaries permits radial power comparisons. This design model does not establish clinical performance."
       }
     ]
   },
@@ -610,7 +683,9 @@
   "routes": {
     "files": [
       "analysis/port-routes.ts",
-      "analysis/port-routed-trace.ts"
+      "analysis/port-routed-trace.ts",
+      "analysis/phase-difference.ts",
+      "rust-shared/surface_v1/phase.rs"
     ],
     "notes": [
       {
@@ -620,6 +695,13 @@
         ],
         "ja": "経路の接続順はプロジェクトで定義します。反射・屈折で進行方向を決め、干渉の評価には光路長と位相を保持します。",
         "en": "The project defines the route order. Reflection and refraction determine direction. Optical path length and phase matter for interference."
+      },
+      {
+        "refs": [
+          "R01"
+        ],
+        "ja": "2経路を同じ検出位置に照準します。回折格子の符号規約を照合する際はOpTaliXマニュアルの第8.11節を参照し、格子間隔・次数・ローカル座標をそろえます。",
+        "en": "Aim both paths at one detector point. To compare grating conventions, check pitch, order and local axes against the OpTaliX manual, section 8.11."
       }
     ]
   },
@@ -682,6 +764,42 @@
         ],
         "ja": "他製品との比較では開口、波長、視野、像面、基準球、除去項、標本化と単位を揃えます。機能名だけでは計算条件は決まりません。",
         "en": "Match aperture, spectrum, field, image plane, reference sphere, removed terms, sampling and units across products."
+      }
+    ]
+  },
+  "zernike": {
+    "analysis": "zernike",
+    "files": [
+      "src/app/ZernikeAnalysisPage.tsx",
+      "src/analysis/zernike-terms.ts",
+      "rust-wasm/src/requirements/zernike.rs"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R17",
+          "R18"
+        ],
+        "ja": "Nollの円形瞳に対する規格化を使います。実際に通過した瞳点だけで最小二乗フィットします。遮蔽があっても円形基底を保つため、係数の二乗和だけでは残差は分かりません。",
+        "en": "Real Noll modes have unit RMS over a disk. The fit uses valid samples. Clipping can break orthogonality, so the coefficient norm alone cannot quantify the residual."
+      }
+    ]
+  },
+  "lens-drawing": {
+    "files": [
+      "src/app/drawing/model.ts",
+      "src/app/drawing/sheet.ts",
+      "src/app/drawing/pdf.ts",
+      "rust-shared/surface_v1/sag.rs"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R50",
+          "R51"
+        ],
+        "ja": "断面、光軸、表の区分、曲率の表示を参照しています。単体は左面・材料・右面、組立図は接合面を一面として一欄ずつ示します。",
+        "en": "Section, optical axis, radius and data table conventions. A singlet uses left, material and right columns. Each distinct assembly surface gets one column."
       }
     ]
   }

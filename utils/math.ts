@@ -2,7 +2,7 @@
  * Mathematical utilities for 3D matrix operations and coordinate transformations
  */
 
-// import { calculateSurfaceOrigins } from '../ray-tracing.ts'; // 循環インポートを回避
+import { calculateSurfaceOrigins } from '../raytracing/core/ray-tracing.ts';
 
 /**
  * Matrix multiplication for 3x3 matrices

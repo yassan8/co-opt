@@ -4,7 +4,7 @@ import {newShape,surfaceKey} from './surface-contract.mjs';
 // Names offered by the LDE are shape presets. The storage tag is private to
 // the reader and does not tell a designer which surface is in the lens.
 export const surfaceNames=Object.freeze({
-  plane:'Plane',conic:'Conic',biconic:'Biconic',legacyToric:'Toric (legacy)',toroidalY:'Toroidal Y',
+  multiZone:'Multi-zone asphere',plane:'Plane',conic:'Conic',biconic:'Biconic',legacyToric:'Toric (legacy)',toroidalY:'Toroidal Y',
   xy:'XY',radial:'Radial',zernikeRMS:'Zernike RMS',chebyshev:'Chebyshev',
   qcon:'Forbes Qcon',qbfs:'Forbes Qbfs',q2d:'Forbes Q2D',nurbsHeight:'NURBS H',nurbsPatch:'NURBS XYZ',
 });
@@ -54,7 +54,7 @@ export function curvatureVariables(row,index,choice) {
     const converted=scale/(r*r);
     if (Number.isFinite(converted)&&converted>0)limits.scale=converted;
   }
-  const names=choice==='Biconic'?['cx','cy']:choice==='Toroidal Y'?['a','b']:['c'];
+  const names=choice===surfaceNames.multiZone?['zone.z1.c','zone.z2.c']:choice==='Biconic'?['cx','cy']:choice==='Toroidal Y'?['a','b']:['c'];
   return names.map(name=>({id:surfaceKey(row,index)+'.base.'+name,...limits}));
 }
 function releaseShapeVariables(settings,prefix) {
@@ -114,7 +114,7 @@ export function selectPrescription(row,index,choice,settings) {
     if(wasSpecial) {
       if(row.surfaceOriginal) restoreShape(row);
       else {
-        const base=row.shape?.base,c=base?.c??base?.cy??base?.b;
+        const base=row.shape?.base,c=base?.zones?.[0]?.c??base?.c??base?.cy??base?.b;
         row.radius=c?1/c:'INF';
         delete row.shape;
       }
@@ -130,6 +130,13 @@ export function selectPrescription(row,index,choice,settings) {
   // assembled explicitly in the extended editor, never by accumulating presets.
   const original={...previous,deformations:[]};
   const shape=setBase(original,baseKinds.includes(kind)?kind:'conic',radius);
+  if(kind==='multiZone' && previous.base?.kind==='conic' &&
+    previous.deformations?.length===1 && previous.deformations[0].kind==='radial') {
+    const terms=previous.deformations[0].terms.filter(t=>t.a!==0);
+    if(terms.every(t=>t.p>=2&&t.p<=12&&t.p%2===0)){
+      for (const z of shape.base.zones) for(const t of terms)z['a'+t.p]=t.a;
+    }
+  }
   if(kind==='qbfs'||kind==='q2d')shape.base.k=0;
   if(componentKinds.includes(kind))addComponent(shape,kind,radius);
   setShape(row,shape);

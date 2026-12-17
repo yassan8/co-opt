@@ -20,6 +20,8 @@ export type OpticalSolidScene = {
 export type OpticalSolidDisplayOptions = {
   /** Direction of the removed half around global +Z: 0=+X, 90=+Y. */
   sectionAngleDegrees?: number | null;
+  /** Optional lens-local frames for folded or decentered assemblies. */
+  sectionFrames?: ReadonlyMap<number, THREE.Matrix4>;
 };
 
 type SurfaceMeshData = {
@@ -737,6 +739,12 @@ export function createOpticalSceneSolidGroup(
   solids.forEach((solid, index) => {
     solid.name = `Lens Solid ${String(index + 1).padStart(3, '0')}`;
     solid.userData = { ...solid.userData, type: 'renderSolid', isOpticalElement: true, solidIndex0: index };
+    const frame = sectionEnabled ? options.sectionFrames?.get(solid.userData.frontSurfaceIndex0) : undefined;
+    const inverse = frame?.clone().invert();
+    if (frame && inverse) {
+      solid.geometry.applyMatrix4(inverse);
+      solid.applyMatrix4(frame);
+    }
     if (sectionEnabled) {
       const clipped = clipClosedGeometryForSection(solid.geometry, removedDirection);
       if (clipped) {
@@ -760,6 +768,7 @@ export function createOpticalSceneSolidGroup(
         .filter((point: THREE.Vector3) => Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z))
       : [];
     if (stepRingPoints.length >= 3) {
+      if (inverse) for (const point of stepRingPoints) point.applyMatrix4(inverse);
       const clippedLinePositions = sectionEnabled ? clipLoopForSection(stepRingPoints, removedDirection) : [];
       const ringGeometry = new THREE.BufferGeometry();
       if (sectionEnabled) ringGeometry.setAttribute('position', new THREE.Float32BufferAttribute(clippedLinePositions, 3));

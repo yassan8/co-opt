@@ -1775,6 +1775,19 @@ export function requirement_geometry(rows, op, start, end, maximum, height) {
 }
 
 /**
+ * Largest object-space angle from the axis, in degrees. Each pair is a
+ * pair of meridional field angles, not a vector of two rotations.
+ * @param {Float64Array} angles
+ * @returns {number}
+ */
+export function requirement_hfov(angles) {
+    const ptr0 = passArrayF64ToWasm0(angles, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_hfov(ptr0, len0);
+    return ret;
+}
+
+/**
  * @param {Float64Array} values
  * @param {number} op
  * @param {number} target

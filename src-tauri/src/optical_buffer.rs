@@ -111,6 +111,7 @@ impl View {
                 | "requirement_profile"
                 | "requirement_zernike"
                 | "requirement_endpoints"
+                | "requirement_hfov"
                 | "requirement_chief_angle"
                 | "requirement_spot"
                 | "requirement_seidel_sum"

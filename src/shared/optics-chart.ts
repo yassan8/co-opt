@@ -1,3 +1,4 @@
+import { onMapChange } from './map-palette';
 import { spotGrid, spotTickStep } from './spot-chart';
 import { onPaletteChange, readPalette, traceColours } from './optical-palette';
 import { analysisCaption } from './analysis-language';
@@ -68,6 +69,7 @@ class Chart {
   private traces:Series[]=[];
   private displayColours=new Map<Series,string>();
   private unsubscribePalette:()=>void;
+  private unsubscribeMap:()=>void;
   private drag?:{x:number;y:number;p:Panel;az:number;alt:number;pan:boolean};
   private orbit=baseOrbit();
   private frame=0;
@@ -78,6 +80,15 @@ class Chart {
   private readonly initialMinHeight:string;
   constructor(readonly host:ChartNode){
     const doc=this.doc=host.ownerDocument;
+    this.unsubscribeMap=onMapChange(()=>{
+      let changed=false;
+      for(const series of this.rasters.keys()){
+        if(!series.mapRole)continue;
+        this.rasters.set(series,rasterData(this.doc,series));
+        changed=true;
+      }
+      if(changed)this.queue();
+    },doc.defaultView!);
     this.unsubscribePalette=onPaletteChange('analysis',()=>{
       this.displayColours=traceColours(this.traces,readPalette('analysis'));
       this.queue();
@@ -91,6 +102,7 @@ class Chart {
     this.canvas.tabIndex=0;
     this.canvas.setAttribute('role','img');
     this.tip=doc.createElement('div');
+    this.tip.setAttribute('role','tooltip');
     this.tip.style.cssText='display:none;pointer-events:none;position:absolute;z-index:4;font:12px/1.5 system-ui;white-space:pre-wrap;max-width:260px;background:#152234ed;color:white;border-radius:5px;padding:5px 9px';
     this.tools=doc.createElement('div');
     this.tools.style.cssText='position:absolute;right:6px;top:4px;display:flex;gap:2px;opacity:0;transition:opacity .12s;z-index:3';
@@ -147,7 +159,7 @@ class Chart {
   }
   private emit(name:string,payload:any){this.listeners.get(name)?.forEach(fn=>fn(payload));}
   private panelAt(x:number,y:number){return this.panels.find(p=>inside(p,x,y));}
-  private reset(){this.limits.clear();this.orbit=baseOrbit();this.queue();}
+  reset(){this.limits.clear();this.orbit=baseOrbit();this.tip.style.display='none';this.emit('reset',{});this.queue();}
   private zoom(p:Panel,factor:number,x:number,y:number){
     if(p.series[0]?.type==='surface'){this.orbit.zoom=Math.min(8,Math.max(.15,this.orbit.zoom/factor));}
     else{
@@ -193,7 +205,7 @@ class Chart {
     const z=this.rasters.get(p.series[0])?.sample(a,b);
     const label=hit?.data?.hoverinfo==='text' && hit.data.text?.[hit.pointIndex]
       ?title(hit.data.text[hit.pointIndex]):title(hit?.data?.name);
-    this.tip.textContent=(label?label+'\n':'')+'X '+fmt(a)+'   Y '+fmt(b)+(z!=null?'   '+(Array.isArray(z)?'RGB '+z.join(', '):'Z '+fmt(z)):'');
+    this.tip.textContent=this.layout.pointLabel?.(a,b,hit?.customdata) ?? (label?label+'\n':'')+'X '+fmt(a)+'   Y '+fmt(b)+(z!=null?'   '+(Array.isArray(z)?'RGB '+z.join(', '):'Z '+fmt(z)):'');
     this.tip.style.display='block';
     this.tip.style.left=Math.max(1,Math.min(x+14,this.host.clientWidth-this.tip.offsetWidth-4))+'px';
     this.tip.style.top=Math.max(1,y-this.tip.offsetHeight-10)+'px';
@@ -210,8 +222,12 @@ class Chart {
       this.limits.set(p.key,[[p.xr[0]+a-u,p.xr[1]+a-u],[p.yr[0]+b-v,p.yr[1]+b-v]]);
     }else if(Math.abs(x-d.x)>3&&Math.abs(y-d.y)>3){
       const [a,b]=p.invert(Math.min(d.x,x),Math.max(d.y,y)),[u,v]=p.invert(Math.max(d.x,x),Math.min(d.y,y));
-      if(this.layout.dragmode==='select')this.emit('selection',{range:{x:[Math.min(a,u),Math.max(a,u)],y:[Math.min(b,v),Math.max(b,v)]}});
-      else this.limits.set(p.key,[[a,u],[b,v]]);
+      if (this.layout.dragmode==='select') {
+        this.emit('selection',{range:{x:[Math.min(a,u),Math.max(a,u)],y:[Math.min(b,v),Math.max(b,v)]}});
+      } else if (a!==u && b!==v) {
+        // Preserve reversed axes when zooming in either drag direction.
+        this.limits.set(p.key,[[a,u],[b,v]]);
+      }
     }
     this.queue();
   }
@@ -221,6 +237,7 @@ class Chart {
   }
   dispose(){
     this.unsubscribePalette();
+    this.unsubscribeMap();
     this.observer.disconnect();this.theme.disconnect();this.doc.defaultView?.cancelAnimationFrame(this.frame);
     this.canvas.remove();this.tools.remove();this.tip.remove();
     this.host.classList.remove('optics-chart');this.host.style.position=this.basis;this.host.style.minHeight=this.initialMinHeight;delete this.host.dataset.chartMinHeight;
@@ -549,6 +566,10 @@ class Chart {
         this.text(this.ja?'光線データなし':'No ray samples',p.left+p.width/2,p.top+18,'center',this.faint,p.width-8);
       }
     }
+    if (l.reportViewport && this.panels.length===1) {
+      const p=this.panels[0];
+      if (this.limits.has(p.key)) this.emit('viewport',{range:{x:p.xr,y:p.yr}});
+    }
     this.canvas.dataset.panels=String(this.panels.length);
     this.canvas.dataset.series=String(this.traces.filter(s=>this.shown(s)).length);
   }
@@ -572,6 +593,7 @@ export function inDocument(doc:Document) {
     inDocument,
     render:(t:Target,data:Series[],layout:Spec,_options?:unknown)=>show(t,data,layout),
     update:(t:Target,data:Series[],layout:Spec,_options?:unknown)=>show(t,data,layout,true),
+    reset:(t:Target)=>registry.get(target(t))?.reset(),
     resize:(t:Target)=>registry.get(target(t))?.queue(),
     relayout(t:Target,values:Spec){
       const el=target(t);

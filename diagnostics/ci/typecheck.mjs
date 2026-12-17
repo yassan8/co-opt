@@ -39,7 +39,8 @@ function run() {
   });
   if (process.argv.includes('--record')) {
     if (process.env.GITHUB_ACTIONS) throw Error('CI cannot regenerate the diagnostic baseline');
-    const baseline = { typescript: ts.version, errors: errors.map(d => d.key).sort() };
+    if (errors.length) throw Error('Resolve all TypeScript errors before updating the version.');
+    const baseline = { typescript: ts.version, errors: [] };
     writeFileSync(list, JSON.stringify(baseline, null, 2) + '\n');
     console.log('Recorded', errors.length, 'errors. Review the diff before committing.');
     return;
@@ -51,7 +52,7 @@ function run() {
   console.log('TypeScript', ts.version, 'checked', program.getSourceFiles().length, 'files.', errors.length,
     'errors,', added.length, 'new,', fixed, 'resolved.');
   for (const { key, line } of added.slice(0, 40)) console.error('New at line ' + line + ': ' + key);
-  if (added.length) process.exitCode = 1;
+  if (errors.length) process.exitCode = 1;
   if (fixed) console.warn('Remove resolved entries with npm run verify:types -- --record and review the diff.');
 }
 

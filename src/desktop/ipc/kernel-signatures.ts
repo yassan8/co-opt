@@ -158,6 +158,7 @@ export const nativeSignatures: Record<string,string> = {
   "requirement_profile": "ddnnn",
   "requirement_zernike": "dnnd",
   "requirement_endpoints": "dn",
+  "requirement_hfov": "d",
   "requirement_chief_angle": "nnn",
   "requirement_spot": "dnnn",
   "requirement_seidel_sum": "d",

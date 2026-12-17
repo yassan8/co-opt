@@ -124,7 +124,9 @@ pub(crate) fn evaluate(
         (max[0] - min[0]) / (mesh - 1) as f64,
         (max[1] - min[1]) / (mesh - 1) as f64,
     ];
-    if step.iter().any(|v| !v.is_finite() || *v <= 0.) {
+    // A collimated bundle can still have a geometric OTF. Its angular
+    // spread is only required for rasterizing a diffraction pupil.
+    if !geometric && step.iter().any(|v| !v.is_finite() || *v <= 0.) {
         return Err("Insufficient transmitted pupil".into());
     }
     let mut weights = vec![0.; samples.len()];
@@ -286,6 +288,35 @@ pub(crate) fn evaluate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn geometric_doublet_has_cosine_otf_without_a_diffraction_cutoff() {
+        // A square beam, two equally weighted spots separated by 50 µm.
+        // At f = 10 lp/mm they cancel, and at f = 20 lp/mm they are in phase.
+        let samples = (0..16)
+            .map(|i| {
+                let x = (i % 4) as f64;
+                let y = (i / 4) as f64;
+                Some(Sample {
+                    entrance: [x, y],
+                    angular: [0., 0.],
+                    hit: [1., 2. + if y < 2. { -0.025 } else { 0.025 }],
+                    phase: 5. * x + y,
+                })
+            })
+            .collect::<Vec<_>>();
+        let frequencies = [0., 5., 10., 20., 100.];
+        let transfer = evaluate(
+            &samples, 4, [1.,2.], 0.55,
+            &json!({"method":"geometric","direction":[0.,1.],"frequencies":frequencies,"validateCoverage":true}),
+        ).unwrap();
+        for (i, f) in frequencies.iter().enumerate() {
+            let expected = (TAU * f * 0.025).cos();
+            assert!((transfer["axes"][0]["real"][i].as_f64().unwrap() - expected).abs() < 1e-12);
+            assert!(transfer["axes"][0]["imag"][i].as_f64().unwrap().abs() < 1e-12);
+            assert!((transfer["axes"][1]["real"][i].as_f64().unwrap() - 1.).abs() < 1e-12);
+        }
+    }
+
     #[test]
     fn reject_sparse_mtf_instead_of_plotting_a_curve() {
         let mut samples = vec![None; 32 * 32];

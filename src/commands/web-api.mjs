@@ -26,8 +26,9 @@ export function run(request, options = {}) {
       return {version:1,ok:true,...await runWorkflow(job, options)};
     } catch (error) { return {version:1,ok:false,error:String(error?.message ?? error)}; }
   };
-  queue = queue.then(execute,execute);
-  return queue;
+  const result = queue.then(execute, execute);
+  queue = result.then(() => undefined, () => undefined);
+  return result;
 }
 
 const submissions = new Map();

@@ -299,5 +299,96 @@
     "url": "https://github.com/polyanskiy/refractiveindex.info-database/tree/aa6abb827d852dac62e30a3add14a4bf1b49c176/database/data/specs",
     "section": "optics",
     "basis": "documentation/manual/ja/source-code.html"
+  },
+  {
+    "id": "R44",
+    "title": "Ansys OpticStudio, User Defined surfaces, US_MULTI_ZONE_ASPHERE",
+    "url": "https://ansyshelp.ansys.com/public/views/secured/zemax/v26103/en/opticstudio_user_guide/OpticStudio_Help/topics/User_Defined.html",
+    "section": "surface",
+    "basis": "comparison"
+  },
+  {
+    "id": "R45",
+    "title": "Ansys OpticStudio, Geometric MTF",
+    "url": "https://ansyshelp.ansys.com/public/views/secured/zemax/v26103/en/opticstudio_user_guide/OpticStudio_Help/topics/Geometric_MTF.html",
+    "section": "fourier",
+    "basis": "comparison"
+  },
+  {
+    "id": "R46",
+    "title": "ニューガラスフォーラム、ガラスの分類",
+    "url": "https://www.newglass.jp/interglad_n/glossary/G02_Category_J.htm",
+    "section": "optics",
+    "basis": "related"
+  },
+  {
+    "id": "R47",
+    "title": "Wolfram MathWorld, Surface of Revolution",
+    "url": "https://mathworld.wolfram.com/SurfaceofRevolution.html",
+    "section": "optics",
+    "basis": "theory"
+  },
+  {
+    "id": "R48",
+    "title": "Graefe’s Archive for Clinical and Experimental Ophthalmology, doi 10.1007/s00417-024-06469-y",
+    "url": "https://link.springer.com/article/10.1007/s00417-024-06469-y",
+    "section": "optics",
+    "basis": "related"
+  },
+  {
+    "id": "R49",
+    "title": "BMJ Open Ophthalmology, linear optics and vertex powers, e000932",
+    "url": "https://bmjophth.bmj.com/content/bmjophth/7/1/e000932.full.pdf",
+    "section": "optics",
+    "basis": "theory"
+  },
+  {
+    "id": "R50",
+    "title": "JIS B 0090-1:2007 光学素子及びシステム用の製図手法 第1部 通則",
+    "url": "https://kikakurui.com/b0/B0090-1-2007-01.html",
+    "section": "optics",
+    "basis": "related"
+  },
+  {
+    "id": "R51",
+    "title": "JIS B 0090-10:2007 第10部 光学素子及び接合部品のデータ表示表",
+    "url": "https://kikakurui.com/b0/B0090-10-2007-01.html",
+    "section": "optics",
+    "basis": "related"
+  },
+  {
+    "id": "R52",
+    "title": "ISO 12233:2024, Digital cameras — Resolution and spatial frequency responses",
+    "url": "https://www.iso.org/standard/88626.html",
+    "section": "optics",
+    "basis": "related"
+  },
+  {
+    "id": "R53",
+    "title": "P. D. Burns et al. (2022), Updated camera spatial frequency response for ISO 12233",
+    "url": "https://library.imaging.org/admin/apis/public/api/ist/website/downloadArticle/ei/34/9/IQSP-357",
+    "section": "optics",
+    "basis": "theory"
+  },
+  {
+    "id": "R54",
+    "title": "Recommendations for the Detection and Analysis of the ISO 12233:2023 e-SFR Slanted Star (2024)",
+    "url": "https://library.imaging.org/admin/apis/public/api/ist/website/downloadArticle/ei/36/9/IQSP-271",
+    "section": "optics",
+    "basis": "theory"
+  },
+  {
+    "id": "R55",
+    "title": "Ansys OpticStudio User Guide, Afocal Image Space",
+    "url": "https://ansyshelp.ansys.com/public/Views/Secured/Zemax/v252/en/OpticStudio_User_Guide/OpticStudio_Help/topics/Afocal_Image_Space.html",
+    "section": "optics",
+    "basis": "related"
+  },
+  {
+    "id": "R56",
+    "title": "Ansys OpticStudio User Guide, Interferogram",
+    "url": "https://ansyshelp.ansys.com/public/Views/Secured/Zemax/v251/en/OpticStudio_User_Guide/OpticStudio_Help/topics/Interferogram.html",
+    "section": "optics",
+    "basis": "related"
   }
 ]

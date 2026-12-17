@@ -399,3 +399,13 @@ Definitions (Option B):<br>
 Parameters: Only λ idx (row number of the source table, starting from 1). Empty/0 indicates the primary wavelength.<br>
 <br>
 Note: Currently, only the meridional side is evaluated.</p>
+<h2 id="phase-spectrum">Broadband phase difference for two arms</h2>
+<p>Connect a plane wave to a splitter, two branches and a shared detector. In Constraints, add a row and select the measurement arm after the splitter in Details. Blank uses the first branch. The sign is measurement minus reference.</p>
+<p>At each wavelength both arms are aimed at the same detector point. Phase is the optical path difference divided by vacuum wavelength, plus the difference of reflective grating phases. One cycle equals 2π rad. Integer cycles are retained.</p>
+<div class="table-wrap"><table><thead><tr><th>Operand</th><th>After arm selection</th><th>Quantity in cycles</th></tr></thead><tbody>
+<tr><td>PHASE_DIFF</td><td>Wavelength and reference (nm), X and Y (mm)</td><td>Phase difference at the wavelength, optionally minus the phase difference at the reference. A blank or zero reference omits subtraction.</td></tr>
+<tr><td>PHASE_PV</td><td>Start and end (nm), count, Y (mm)</td><td>Maximum minus minimum on the sampled grid.</td></tr>
+<tr><td>PHASE_RMS</td><td>Same as P-V</td><td>Standard deviation with trapezoidal weights and the imported spectral power density, uniform if no spectrum is loaded.</td></tr>
+</tbody></table></div>
+<p>Band operands use X = 0 mm and 2–2049 evenly spaced samples including both endpoints. Try 500–600 nm and 101 samples for a 1 nm step. Increase the count to resolve narrow extrema. A blocked wavelength invalidates the entire band. Phase CSV includes propagation, grating contributions, optical paths, input and detector coordinates and weights.</p>
+<p>Assumes collimated input and a planar detector. Air defaults to index 1 without a dispersion table. Coating phase, polarization, slit diffraction and pixel integration are excluded. Check fringe visibility separately.</p>

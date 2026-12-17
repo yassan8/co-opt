@@ -1,4 +1,4 @@
-import { opticalWorkersEnabled } from '../../shared/optical-worker-mode.ts';
+import { opticalWasmWorkerLimit, opticalWorkersEnabled } from '../../shared/optical-worker-mode.ts';
 import type { PreparedPsfLine } from './psf-spectrum';
 
 // Independent WASM instances, no shared memory or cross-origin isolation.
@@ -28,7 +28,7 @@ function dispose(disable = false) {
 
 export function psfWorkerLimit() {
   if (unavailable || !opticalWorkersEnabled()) return 0;
-  return Math.min(3,Math.max(1,(navigator.hardwareConcurrency || 2)-1));
+  return Math.min(opticalWasmWorkerLimit(3),Math.max(1,(navigator.hardwareConcurrency || 2)-1));
 }
 
 function newSlot(index: number) {

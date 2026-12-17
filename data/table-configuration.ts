@@ -148,6 +148,9 @@ function backfillMissingGlassPropertiesForConfiguration(cfg: any): void {
 }
 
 interface SystemData {
+  imageSpace?: 'focal' | 'afocal';
+  afocalReferencePlane?: 'exit-pupil' | 'image-plane';
+  literatureImportSummary?: string;
   referenceFocalLength?: string | number;
   optalixReferenceSphereRadiusMm?: number;
   entrancePupilDiameterMm?: number | null;
@@ -155,6 +158,7 @@ interface SystemData {
 }
 
 interface ConfigurationMetadata {
+  literatureImportSummary?: string;
   created: string;
   modified: string;
   optimizationTarget?: any;
@@ -756,6 +760,21 @@ export function saveCurrentToActiveConfiguration(options: SaveConfigurationOptio
   saveSystemConfigurations(systemConfig);
 }
 
+// The lens editor may remount Tabulator while opening a project. Its
+// renderer does not exist until tableBuilt, even though replaceData does.
+export async function waitForLensTableBuild(table: any): Promise<void> {
+  if (!table || table.initialized !== false || table.destroyed) return;
+  await new Promise<void>(resolve => {
+    const ready = () => {
+      table.off('tableBuilt', ready);
+      table.off('tableDestroyed', ready);
+      resolve();
+    };
+    table.on('tableBuilt', ready);
+    table.on('tableDestroyed', ready);
+  });
+}
+
 // アクティブなConfigurationのデータをlocalStorageに展開（各テーブル用）
 export async function loadActiveConfigurationToTables(options: LoadConfigurationOptions = {}): Promise<void> {
   const systemConfig = loadSystemConfigurations();
@@ -835,19 +854,7 @@ export async function loadActiveConfigurationToTables(options: LoadConfiguration
         return;
       }
       const isOpticalSystemTable = table === w.tableOpticalSystem;
-      // The lens editor may remount Tabulator while opening a project. Its
-      // renderer does not exist until tableBuilt, even though replaceData does.
-      if (isOpticalSystemTable && table.initialized === false && !table.destroyed) {
-        await new Promise<void>(resolve => {
-          const ready = () => {
-            table.off('tableBuilt', ready);
-            table.off('tableDestroyed', ready);
-            resolve();
-          };
-          table.on('tableBuilt', ready);
-          table.on('tableDestroyed', ready);
-        });
-      }
+      if (isOpticalSystemTable && table.initialized === false) await waitForLensTableBuild(table);
       if (isOpticalSystemTable && (table.destroyed || table !== w.tableOpticalSystem)) return;
       try {
         if (typeof table.blockRedraw === 'function') table.blockRedraw();

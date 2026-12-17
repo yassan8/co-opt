@@ -1,3 +1,6 @@
+import {isZoneMetric,zoneMetrics} from '../../data/zone-operands';
+import {resolveSequentialRequest as resolveZone} from '../../src/analysis/surface-model.mjs';
+import {invokeSurfaceSync as invokeZone} from '../../src/analysis/surface-kernel.mjs';
 import { evaluateSurfaceSpot, surfaceSpotRequest, usesSurfaceSpot } from '../../src/analysis/surface-spot.mjs';
 import { opticalWorkersEnabled } from '../../src/shared/optical-worker-mode';
 import { hasOpticalHost } from '../../src/desktop/ipc/optical-invoke';
@@ -73,6 +76,12 @@ function tryLoadSystemConfigurations(): any {
     } catch {
         return null;
     }
+}
+
+function wavefrontSystemData(id:unknown): Configuration['systemData'] | undefined {
+    const state=tryLoadSystemConfigurations();
+    const target=id==null||id===''?state?.activeConfigId:id;
+    return state?.configurations?.find((cfg:Configuration)=>String(cfg.id)===String(target))?.systemData;
 }
 
 function isPlainObject(value: any): boolean {
@@ -1066,6 +1075,41 @@ function computeZernikeFitLive({
     }
 }
 
+// The field table stores the two meridional angles separately. In an
+// infinite conjugate, solve an image-height row at the primary wavelength
+// before reducing the field. Never treat a height in mm as an angle.
+function maximumHalfField(object: any[], rows: any[], wavelength: number, configId: unknown): number {
+    const run = requirementWasm()?.requirement_hfov;
+    if (!run || !Array.isArray(object)) return NaN;
+    const angles: number[] = [];
+    for (const entry of object) {
+        if (!entry || entry.enabled === false || /^(?:false|0|off)$/i.test(String(entry.enabled).trim())) continue;
+        const mode = String(entry.position ?? entry.objectType ?? entry.fieldType ?? '').toLowerCase().replace(/[\s_-]/g, '');
+        const x = entry.xHeightAngle ?? entry.xFieldAngle ?? entry.xAngle ?? entry.x ?? entry.fieldAngle?.x;
+        const y = entry.yHeightAngle ?? entry.yFieldAngle ?? entry.yAngle ?? entry.y ?? entry.fieldAngle?.y ?? entry.angle;
+        if ((x == null && y == null) || ![x ?? 0,y ?? 0].every(v => String(v).trim() && Number.isFinite(Number(v)))) return NaN;
+        if (mode === 'angle' || mode === 'fieldangle') {
+            angles.push(Number(x ?? 0), Number(y ?? 0));
+            continue;
+        }
+        if (mode !== 'imageheight' || !isInfiniteSystemFromRows(rows)) return NaN;
+        try {
+            const field = convertImageHeightToEffectiveObject(optimizerSpotField(entry, configId),
+                rows, wavelength, 'infinite', { validationTraceBackend: 'rust' });
+            const solve = field?.__cooptImageHeightSolve;
+            const target = field?.__cooptImageHeightTarget;
+            if (!solve?.hit || !target || ![solve.hit.x, solve.hit.y, target.x, target.y].every(Number.isFinite)
+                || Math.hypot(solve.hit.x - target.x, solve.hit.y - target.y) > 1e-4) return NaN;
+            angles.push(solve.solved.x, solve.solved.y);
+        } catch {
+            return NaN;
+        }
+    }
+    const value = run(Float64Array.from(angles));
+    usedRequirementKernel('HFOV');
+    return value;
+}
+
 function optimizerSpotField(row: any, configId: unknown) {
     if (!row || !(globalThis as any).__cooptMeritFastMode?.imageHeightAngleSeeds) return row;
     const config = String(configId ?? '');
@@ -1073,33 +1117,7 @@ function optimizerSpotField(row: any, configId: unknown) {
     return { ...row, __cooptAngleSeedScope: JSON.stringify([config, scenario]) };
 }
 
-function __cooptBuildPrimaryOnlySourceRows(sourceRows: any[], wavelengthUm: number): any[] {
-    const rows = Array.isArray(sourceRows)
-        ? sourceRows.map((r: any) => (r && typeof r === 'object' ? { ...r } : r))
-        : [];
-    if (rows.length === 0) return rows;
-
-    let bestIdx = -1;
-    let bestDiff = Infinity;
-    const targetWl = Number(wavelengthUm);
-    for (let i = 0; i < rows.length; i++) {
-        const wl = Number(rows[i]?.wavelength);
-        if (!Number.isFinite(wl)) continue;
-        const diff = Number.isFinite(targetWl) ? Math.abs(wl - targetWl) : i;
-        if (diff < bestDiff) {
-            bestDiff = diff;
-            bestIdx = i;
-        }
-    }
-    if (bestIdx < 0) return rows;
-
-    for (let i = 0; i < rows.length; i++) {
-        const row = rows[i];
-        if (!row || typeof row !== 'object') continue;
-        row.primary = (i === bestIdx) ? 'Primary Wavelength' : '';
-    }
-    return rows;
-}
+import { primaryOnlySourceRows as __cooptBuildPrimaryOnlySourceRows, zernikeRequest } from '../../src/analysis/zernike-request';
 
 function fieldSettingCacheKey(fieldSetting: any): string {
     try {
@@ -1854,6 +1872,31 @@ class MeritFunctionEditor {
 
         const opticalSystemData = this.getOpticalSystemDataByConfigId(operand.configId);
         const operandType = String(operand.operand).trim().toUpperCase();
+        if (operandType === 'HFOV') {
+            const {object, source} = this.getConfigTablesByConfigId(operand.configId, {preferConfigTables:true});
+            return maximumHalfField(object, opticalSystemData, this.getPrimaryWavelengthFromSourceRows(source), operand.configId);
+        }
+        // The legacy synchronous OPD calculator has no chief-normal reference.
+        // In afocal mode keep failed rays invalid. The async evaluator handles these three operands.
+        if (['ZERN_COEFF','OPD_RMS_WAVES','OPD_RMS_UM'].includes(operandType)
+            && wavefrontSystemData(operand.configId)?.imageSpace==='afocal') return NaN;
+        if (isZoneMetric(operandType)) {
+            const {source}=this.getConfigTablesByConfigId(operand.configId,{preferConfigTables:true});
+            const metric=zoneMetrics[operandType];
+            const wavelength=this.getSystemWavelengthFromOperandOrPrimary(operand,source);
+            const request=resolveZone({config:{source},rows:opticalSystemData},{
+                op:'zonePower',version:1,wavelengthNm:wavelength*1000,powerMode:String(operand.param2??''),
+                surfaceIndex:Number(operand.param3),innerMm:Number(operand.param4||0),
+                ...(String(operand.param5??'').trim()?{outerMm:Number(operand.param5)}:{}),
+                powerReference:metric.reference,
+            },getRefractiveIndex);
+            const {result,backend}=invokeZone(request,requirementWasm());
+            const value=result.rows.find((r:any)=>r.id===metric.measure)?.value;
+            if(!Number.isFinite(value)) throw Error('Invalid zone power');
+            usedRequirementKernel(operandType);
+            this.executionOwner?.response?.('Zone power',{backend});
+            return value;
+        }
         const usesWeightedAllWavelengths = [
             'FL', 'EFL', 'EFFL', 'PP1', 'PP2', 'BFL',
             'IMD', 'BEXP', 'EXPD', 'EXPP', 'ENPD', 'ENPP', 'ENPM',
@@ -3272,26 +3315,7 @@ class MeritFunctionEditor {
             const param5Raw = (operand.param5 !== undefined && operand.param5 !== null) ? String(operand.param5).trim() : '';
             const nollIndex = (param5Raw === '') ? 0 : Math.floor(Number(param5Raw));
 
-            const imageSurfaceIndex = (() => {
-                for (let i = opticalSystemData.length - 1; i >= 0; i--) {
-                    const row = opticalSystemData[i];
-                    const ot = String(row?.['object type'] || row?.objectType || row?.object || '').trim().toLowerCase();
-                    if (ot === 'image') return i;
-                }
-                return opticalSystemData.length - 1;
-            })();
-
-            const opdResp = await ipcMod.runNativeOpdMap({
-                opticalSystemRows: opticalSystemData,
-                sourceRows: __cooptBuildPrimaryOnlySourceRows(sourceRows, wavelengthUm),
-                objectRows,
-                objectIndex: objectIndex0,
-                surfaceIndex: imageSurfaceIndex,
-                gridSize,
-                wavelengthUm,
-                pupilSamplingMode: 'entrance',
-                opdDisplayMode: 'pistonTiltRemoved'
-            });
+            const opdResp = await ipcMod.runNativeOpdMap(zernikeRequest(opticalSystemData, sourceRows, objectRows, objectIndex0, wavelengthUm, gridSize, wavefrontSystemData(operand.configId)));
             this.executionOwner?.response('Wavefront (OPD)', opdResp);
 
             const grid = Array.isArray(opdResp?.displayOpdGrid) ? opdResp.displayOpdGrid : [];
@@ -3847,26 +3871,9 @@ class MeritFunctionEditor {
             const param3Raw = (operand.param3 !== undefined && operand.param3 !== null) ? String(operand.param3).trim() : '';
             const gridSize = (param3Raw === '') ? 32 : Math.max(8, Math.floor(Number(param3Raw)));
 
-            const imageSurfaceIndex = (() => {
-                for (let i = opticalSystemData.length - 1; i >= 0; i--) {
-                    const row = opticalSystemData[i];
-                    const ot = String(row?.['object type'] || row?.objectType || row?.object || '').trim().toLowerCase();
-                    if (ot === 'image') return i;
-                }
-                return Math.max(0, opticalSystemData.length - 1);
-            })();
-
-            const opdResp = await ipcMod.runNativeOpdRmsWaves({
-                opticalSystemRows: opticalSystemData,
-                sourceRows: __cooptBuildPrimaryOnlySourceRows(sourceRows, wavelengthUm),
-                objectRows,
-                objectIndex: objectIndex0,
-                surfaceIndex: imageSurfaceIndex,
-                gridSize,
-                wavelengthUm,
-                pupilSamplingMode: 'entrance',
-                opdDisplayMode: 'pistonTiltRemoved'
-            });
+            const input=zernikeRequest(opticalSystemData,sourceRows,objectRows,objectIndex0,wavelengthUm,gridSize,
+                wavefrontSystemData(operand.configId));
+            const opdResp=await ipcMod.runNativeOpdRmsWaves(input);
             this.executionOwner?.response('Wavefront (OPD)', opdResp);
             const rmsWaves = Number(opdResp?.rmsWaves);
             if (!Number.isFinite(rmsWaves)) return null;

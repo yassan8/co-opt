@@ -638,11 +638,11 @@ function renderAIPanel() {
 function attachEventListeners() {
     // Modal controls
     const modal = document.getElementById('ai-settings-modal');
-    const closeBtn = modal?.querySelector?.('.close-modal');
+    const closeBtn = modal?.querySelector<HTMLElement>('.close-modal');
     const saveBtn = document.getElementById('save-ai-settings-btn');
     const settingsOpenBtn = document.getElementById('ai-settings-open-btn');
     const providerSelect = document.getElementById('ai-provider');
-    const apiKeyInput = document.getElementById('ai-api-key');
+    const apiKeyInput = document.querySelector<HTMLInputElement>('#ai-api-key');
     const modelSelect = document.getElementById('ai-model-select');
     const modelCustom = document.getElementById('ai-model-custom');
 
@@ -1501,7 +1501,12 @@ async function callGeminiGenerateContent({ apiKey, model, systemInstruction, con
     const modelName = await resolveGeminiModel(apiKey, model);
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
 
-    const body = {
+    const body: {
+        contents: unknown[];
+        systemInstruction?: {parts: {text: string}[]};
+        tools?: unknown[];
+        toolConfig?: {functionCallingConfig: {mode: 'ANY' | 'AUTO'}};
+    } = {
         contents: Array.isArray(contents) ? contents : [],
     };
     if (systemInstruction) {

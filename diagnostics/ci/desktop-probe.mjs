@@ -111,7 +111,7 @@ function physicalResult(model, name, data) {
   return data.responses[0].result;
 }
 
-async function verifyWorkspace({ singlet,interferometer,mtfModels },mac) {
+async function verifyWorkspace({ singlet,interferometer,mtfModels,afocal },mac) {
   const { ids,steps,michelson }=workspaceCases(window.coopt.catalog());
   async function run(model,requests) {
     const reply=await window.coopt.run({model,steps:requests,timeoutMs:mac?240000:120000});
@@ -153,7 +153,16 @@ async function verifyWorkspace({ singlet,interferometer,mtfModels },mac) {
       physicalMtf[key][name]=physicalResult(key,name,data);
     }
   }
-  return { efl:paraxial.result.metrics.EFL,checks,physicalMtf };
+  await stage('angular reference plane');
+  const calc=async(name,parameters)=>(await run(afocal,[{op:'calculate',conditions:{name,parameters}}])).result;
+  const wave=await calc('opd-rms',{wavelengthUm:0.55,opdDisplayMode:'pistonTiltRemoved',gridSize:33,objectIndex:1});
+  const spectrum={objectIndex:0,wavelengths:[.45,.55,.65],weights:[1,2,1],gridSize:32};
+  const psf=await calc('angular-psf',spectrum);
+  const mtf=await calc('angular-mtf',{...spectrum,frequenciesCyclesPerMrad:[0,1,2,4,6,8,10]});
+  const angular={rms:wave.rmsWaves,normal:wave.afocalPlane?.normal,backends:[wave.backend,psf.backend,mtf.backend],
+    pitchMrad:psf.pixelSizeMrad,curve:mtf.tangential};
+  await stage('angular reference plane',{done:true,...angular});
+  return { efl:paraxial.result.metrics.EFL,checks,physicalMtf,angular };
 }
 
 export async function verify({ model, conditions, waves, optimizer, spotRequests, workspace, surfaces }) {

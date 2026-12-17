@@ -302,15 +302,21 @@ async function tryCalculateGridDistortionNative(opticalSystemRows, objectRows, w
   }
 }
 
+type DistortionOptions = {
+    heightMode?: boolean;
+    requireRustWasm?: boolean;
+    onProgress?: (event: { percent: number; message: string }) => void;
+};
+
 /**
  * Calculate distortion data for a list of field angles (degrees, Y-direction) or object heights (mm).
  * @param {Array} opticalSystemRows - optical system definition rows.
  * @param {number[]} fieldSamples - array of field angles (deg) OR heights (mm)
  * @param {number} wavelength - wavelength (μm) for chief ray & paraxial calculation (default primary 0.5876 μm).
- * @param {Object} options - { heightMode?: boolean, objectDistance?: number }
+ * @param {Object} options - Field height mode, backend and progress reporting.
  * @returns {Object} { fieldValues, idealHeights, realHeights, distortion, distortionPercent, meta }
  */
-export async function calculateDistortionData(opticalSystemRows, fieldSamples, wavelength = 0.5876, options = {}) {
+export async function calculateDistortionData(opticalSystemRows, fieldSamples, wavelength = 0.5876, options: DistortionOptions = {}) {
   const { heightMode = false } = options;
   const requireRustWasm = options?.requireRustWasm !== false;
   const onProgress = (options && typeof options === 'object' && typeof options.onProgress === 'function')
@@ -482,7 +488,7 @@ export async function calculateDistortionData(opticalSystemRows, fieldSamples, w
  * @param {number} wavelength - wavelength (μm) for chief ray tracing.
  * @returns {Object} { idealGrid, realGrid, gridSize, maxFieldAngle, meta }
  */
-export async function calculateGridDistortion(opticalSystemRows, gridSize = 20, wavelength = 0.5876, options = {}) {
+export async function calculateGridDistortion(opticalSystemRows, gridSize = 20, wavelength = 0.5876, options: DistortionOptions = {}) {
   const requireRustWasm = options?.requireRustWasm !== false;
   const onProgress = (options && typeof options === 'object' && typeof options.onProgress === 'function')
     ? options.onProgress

@@ -371,8 +371,8 @@ test('lens data entered on screen drives an attached subsystem through save and 
   await connections.getByLabel('接続元（出射面）').selectOption({label:'Second'});
   await expect(connections.getByLabel('接続先（入射面）').locator('option').filter({hasText:'First'})).toHaveCount(0);
   if(await navigator.isVisible())await navigator.click();
-  if (!(await leaf('光路図').count())) await page.locator('.win-tree-subgroup-label').filter({hasText:'光学系'}).click();
-  await leaf('光路図').click();
+  if (!(await leaf('光学配置').count())) await page.locator('.win-tree-subgroup-label').filter({hasText:'光学系'}).click();
+  await leaf('光学配置').click();
   const placement = async () => {
     const handle = await page.locator('iframe[data-coopt-window="render"]').elementHandle();
     return (await handle!.contentFrame())!.evaluate(() => {
@@ -425,8 +425,8 @@ test('independently authored prescriptions share the normal optical layout', asy
   const z = group.getByRole('spinbutton',{name:'Z positionMm',exact:true});
   await z.fill('75'); await z.press('Tab');
   if(await navigator.isVisible())await navigator.click();
-  if (!(await leaf('光路図').count())) await page.locator('.win-tree-subgroup-label').filter({hasText:'光学系'}).click();
-  await leaf('光路図').click();
+  if (!(await leaf('光学配置').count())) await page.locator('.win-tree-subgroup-label').filter({hasText:'光学系'}).click();
+  await leaf('光学配置').click();
   const frame = page.frameLocator('iframe[data-coopt-window="render"]');
   await expect(frame.locator('.subsystem-legend').filter({hasText:'Branch B'})).toBeVisible({timeout:30000});
   const objectPoses = async () => {

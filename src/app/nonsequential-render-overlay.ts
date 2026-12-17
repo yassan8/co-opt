@@ -1,7 +1,9 @@
 import { displayColour, readPalette } from '../shared/optical-palette';
 import { applyLayoutVisibility, layoutFeature, layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility } from './optical-layout-visibility';
+import { beginExecution, currentExecution, executionSnapshot } from '../shared/execution';
 import { buildSubsystemRays, layoutRayInputs } from './subsystem-layout-rays';
-import { buildSubsystemLayout } from './optical-subsystem-layout';
+import { buildSubsystemLayout, drawingTopology } from './optical-subsystem-layout';
+import { drawingOptions, drawingOptionsEvent } from './subsystem-solids';
 import { opticalSubsystems } from '../../data/optical-subsystems';
 import * as THREE from 'three';
 import { projectChannelName } from '../../utils/local-storage-gateway.ts';
@@ -320,7 +322,7 @@ function addGratingGrooveOverlay(
   };
 
   for (let index = 0; index < lineCount; index += 1) {
-    const offset = lineCount === 1 ? 0 : -acrossExtent + (2 * acrossExtent * index) / (lineCount - 1);
+    const offset = -acrossExtent + (2 * acrossExtent * index) / (lineCount - 1);
     const center = acrossGrooves.clone().multiplyScalar(offset);
     const interval = { min: Number.NEGATIVE_INFINITY, max: Number.POSITIVE_INFINITY };
     if (!clipAxis(center.x, grooveDirection.x, halfWidth * 0.94, interval)) continue;
@@ -757,16 +759,17 @@ function fitOrthoFrame(camera: THREE.OrthographicCamera, size: THREE.Vector3, as
   camera.updateProjectionMatrix();
 }
 
-// Keep a fitted section fitted when the MDI viewport changes aspect. A manual
-// pan or zoom opts out. Resizing needs neither a scene walk nor a new trace.
-const fittedSections = new WeakMap<THREE.OrthographicCamera, {
-  axis: SectionAxis; target: THREE.Vector3; size: THREE.Vector3;
+// Keep fitted views framed across MDI resizes until the user pans, zooms or
+// rotates the camera. Resizing needs neither a scene walk nor a new trace.
+const fittedViews = new WeakMap<THREE.OrthographicCamera, {
+  axis?: SectionAxis; target: THREE.Vector3; size: THREE.Vector3; rotation: THREE.Quaternion;
 }>();
-export function resizeFittedSection(camera: THREE.OrthographicCamera, target: THREE.Vector3 | undefined,
+export function resizeFittedView(camera: THREE.OrthographicCamera, target: THREE.Vector3 | undefined,
                                     axis: SectionAxis | undefined, aspect: number): boolean {
-  const fit = fittedSections.get(camera);
+  const fit = fittedViews.get(camera);
   if (!fit || fit.axis !== axis || camera.zoom !== 1 || !target ||
-      fit.target.distanceToSquared(target) > 1e-12) return false;
+      fit.target.distanceToSquared(target) > 1e-12 ||
+      1 - Math.abs(camera.quaternion.dot(fit.rotation)) > 1e-10) return false;
   fitOrthoFrame(camera, fit.size, aspect);
   return true;
 }
@@ -836,8 +839,7 @@ function fitLayoutObjects(group: THREE.Object3D, fitObjects: THREE.Object3D[], s
     ortho.far = Math.max(ortho.far, 2 * distance);
     fitOrthoFrame(ortho, size, aspect);
     const axis = section ?? group.userData.renderSectionAxis;
-    if (axis) fittedSections.set(ortho, {axis, size, target: controls.target.clone()});
-    else fittedSections.delete(ortho);
+    fittedViews.set(ortho, {axis, size, target: controls.target.clone(), rotation: ortho.quaternion.clone()});
   }
   controls.update?.();
 }
@@ -958,9 +960,11 @@ export function installNonSequentialRenderOverlay(): () => void {
   })();
   let hoveredConnectionId: string | null = null;
   let subsystemSignature = '';
+  let drawnConfig: ReturnType<typeof readActiveConfiguration> = null;
+  let drawnTopology = '';
   let raySignature = '';
   let lastAssemblyFitKey: string | null = null;
-  let lastSectionTraceKey: string | null = null;
+  let lastRoutedFitKey: string | null = null;
   let boundCanvas: HTMLCanvasElement | null = null;
   let tooltip: HTMLDivElement | null = null;
 
@@ -1097,9 +1101,19 @@ export function installNonSequentialRenderOverlay(): () => void {
         if (attempt < 80) scheduleDraw(attempt + 1);
         return;
       }
-      const config = readActiveConfiguration();
-      const groups = opticalSubsystems(config);
+      let config = readActiveConfiguration();
+      let groups = opticalSubsystems(config);
       const ownsLayout = hasIndependentLayout(config);
+      const key = ownsLayout ? drawingTopology(config,groups) : '';
+      let live = true;
+      try { live = localStorage.getItem('coopt.render.designIntentLiveSync') !== 'false'; } catch {}
+      if (ownsLayout && !live && drawnConfig && drawnTopology === key) {
+        config = drawnConfig;
+        groups = opticalSubsystems(config);
+      } else {
+        drawnConfig = ownsLayout ? config : null;
+        drawnTopology = key;
+      }
       const previous = scene.getObjectByName('coopt-optical-subsystems');
       if (scene.userData.renderCompareActive) {
         if (previous) { previous.removeFromParent(); disposeObject(previous); }
@@ -1111,18 +1125,37 @@ export function installNonSequentialRenderOverlay(): () => void {
       }
       const sectionAxis=scene.userData.renderSectionAxis as SectionAxis|undefined;
       const projectRays = !!sectionAxis && scene.userData.projectSectionRays !== false;
-      // The primary sequential model is already drawn by the layout window.
-      // Sections still use the stop from the saved prescription.
-      const needsAssembly = groups.length > 0 && (ownsLayout || !!sectionAxis);
-      const signature = needsAssembly ? JSON.stringify([projectRays, config?.id, groups, config?.subsystemConnections, config?.interferometerPrescription?.design, showConnections,sectionAxis]) : '';
+      // A sequential section (including its stop) comes entirely from the
+      // rows drawn in this frame. Rebuilding a second assembly here would
+      // mix an older, persisted stop with the accepted optimizer geometry.
+      const needsAssembly = ownsLayout;
+      const options = drawingOptions(sectionAxis);
+      const geometryKey = needsAssembly ? JSON.stringify([projectRays, config?.id, groups,
+        config?.subsystemConnections, config?.interferometerPrescription?.design, sectionAxis]) : '';
+      const signature = needsAssembly ? JSON.stringify([geometryKey, options, showConnections]) : '';
+      const connectedRays = needsAssembly && !(latestPayload && hasRenderableNonSequentialContent(latestPayload.design));
+      const nextRays = connectedRays ? JSON.stringify([geometryKey,layoutRayInputs(config),
+        opticalRenderRayCount,renderRayLaunchPattern]) : '';
+      // A new display option changes the meshes only. Keep the actual trace
+      // when the prescription, field, aperture sampling and view are unchanged.
+      let retained: THREE.Object3D | undefined;
       if (previous && (signature !== subsystemSignature || !needsAssembly)) {
+        if (nextRays && nextRays === raySignature) {
+          retained = previous.getObjectByName('coopt-subsystem-rays');
+          retained?.removeFromParent();
+        }
         scene.remove(previous);
         disposeObject(previous);
       }
-      const layout = needsAssembly ? (scene.getObjectByName('coopt-optical-subsystems') ?? buildSubsystemLayout(config, groups, showConnections)) as THREE.Group : null;
-      const connectedRays=layout && ownsLayout && !(latestPayload && hasRenderableNonSequentialContent(latestPayload.design));
-      const nextRays=connectedRays ? JSON.stringify([signature,layoutRayInputs(config),opticalRenderRayCount,renderRayLaunchPattern]) : '';
-      if(nextRays!==raySignature || connectedRays && previous!==layout){
+      const layout = needsAssembly ? (scene.getObjectByName('coopt-optical-subsystems')
+        ?? buildSubsystemLayout(config, groups, showConnections, options)) as THREE.Group : null;
+      if (layout && retained) layout.add(retained);
+      // A connected system finishes in this deferred draw, after the empty
+      // sequential render has closed its receipt. Observe only traced rays.
+      const deferredTrace = connectedRays && !currentExecution() &&
+        (nextRays!==raySignature || (previous!==layout && !retained) ||
+          (executionSnapshot().operation==='render' && executionSnapshot().steps.length===0));
+      if(nextRays!==raySignature || connectedRays && previous!==layout && !retained){
         raySignature=nextRays;
         const old=layout?.getObjectByName('coopt-subsystem-rays');
         if(old){old.removeFromParent();disposeObject(old);}
@@ -1131,13 +1164,25 @@ export function installNonSequentialRenderOverlay(): () => void {
           try{
             const rays=buildSubsystemRays(config,groups,{count:opticalRenderRayCount,pattern:renderRayLaunchPattern});
             layout.add(rays);status={wavelengthNm:rays.userData.wavelengthNm};
-          }catch(error){status={error:error instanceof Error?error.message:String(error)};}
+            if (deferredTrace && rays.userData.launched>0) {
+              const result=beginExecution('render');
+              result.add({stage:'Ray tracing',engine:'javascript'});
+              result.finish();
+            }
+          }catch(error){
+            if (deferredTrace) { const result=beginExecution('render'); result.mark('failed'); result.finish(); }
+            status={error:error instanceof Error?error.message:String(error)};
+          }
         }
         window.dispatchEvent(new CustomEvent(SUBSYSTEM_RAY_STATUS_EVENT,{detail:status}));
+      } else if (deferredTrace && layout?.getObjectByName('coopt-subsystem-rays')?.userData.launched>0) {
+        const result=beginExecution('render');
+        result.reuse('Ray tracing');
+        result.finish();
       }
       if (!needsAssembly) { subsystemSignature = ''; lastAssemblyFitKey = null; }
       if (!latestPayload) clearNonSequentialOverlay();
-      const fitLayout = !!layout && (!lastAssemblyFitKey || subsystemSignature !== signature);
+      const fitLayout = !!layout && (!lastAssemblyFitKey || lastAssemblyFitKey !== geometryKey);
       if (layout) {
         if(sectionAxis && (previous!==layout || nextRays!==layout.userData.sectionRaySignature)){
           restrictOpticalGroupToSection(layout,sectionAxis,projectRays);
@@ -1146,20 +1191,9 @@ export function installNonSequentialRenderOverlay(): () => void {
         layout.userData.sectionAxis=sectionAxis;
         layout.visible=true;
         if (!layout.parent) scene.add(layout);
-        if(sectionAxis && !ownsLayout) {
-          // Keep the base section fill and traced rays. Prefer the saved
-          // subsystem's stop over the table projection of the same stop.
-          const stops=new Set<number>();
-          layout.traverseVisible(object=>{
-            if(object.userData.type==='apertureStopChevron') stops.add(object.userData.surfaceIndex);
-            else if((object as THREE.Mesh).geometry) object.visible=false;
-          });
-          for(const child of scene.children){
-            if(child.userData.type==='apertureStopChevron' && stops.has(child.userData.surfaceIndex)) child.visible=false;
-          }
-        } else if (fitLayout && !sectionAxis) fitCameraToAssembly(layout);
+        if (fitLayout && !sectionAxis && !latestPayload) fitCameraToAssembly(layout);
         subsystemSignature = signature;
-        lastAssemblyFitKey = signature;
+        lastAssemblyFitKey = geometryKey;
         if (ownsLayout) {
           setBaseSequentialVisibility(scene, false);
           // Imported routes already contain the original sequential prescription.
@@ -1174,6 +1208,7 @@ export function installNonSequentialRenderOverlay(): () => void {
       // *visible* section after replacing the temporary sequential drawing.
       if (sectionAxis && fitLayout && !latestPayload) fitVisibleCamera(scene, sectionAxis);
       if (layout || !latestPayload) renderScene();
+      if (layout && previous!==layout) window.dispatchEvent(new Event('coopt:layout-geometry-ready'));
       if (!latestPayload) return;
       // Port-routed Render hides the legacy sequential chain, so its first
       // completed trace owns framing for the whole physical assembly.
@@ -1192,17 +1227,16 @@ export function installNonSequentialRenderOverlay(): () => void {
         })(),
         selectedConnectionId,
         selectedRouteId,
-        fitAssembly: !sectionAxis && !layout && !!fitKey && fitKey !== lastAssemblyFitKey,
       });
       // A routed trace may finish after the component layout. Give its
       // first complete ray set the same framing as a manual Fit all.
-      const fitRoutedSection = sectionAxis && (fitLayout || (!!fitKey && fitKey !== lastSectionTraceKey));
-      lastSectionTraceKey = sectionAxis ? fitKey : null;
+      const fitRoutedView = fitLayout || (!!fitKey && fitKey !== lastRoutedFitKey);
+      if (fitKey) lastRoutedFitKey = fitKey;
       if (layout && ownsLayout) setBaseSequentialVisibility(scene, false);
-      else if (fitKey) lastAssemblyFitKey = fitKey;
       applyLayoutVisibility(scene, visibility);
-      if (fitRoutedSection) fitVisibleCamera(scene, sectionAxis);
+      if (fitRoutedView) fitVisibleCamera(scene, sectionAxis);
       renderScene();
+      window.dispatchEvent(new Event('coopt:layout-geometry-ready'));
       const enabledRoutes = (latestPayload.design.portRoutes ?? []).filter((route) => route.enabled !== false);
       const drawableRayCount = latestPayload.result
         ? new Set(latestPayload.result.segments.map((segment) => segment.rayId)).size
@@ -1227,6 +1261,7 @@ export function installNonSequentialRenderOverlay(): () => void {
       && payload.design.components.some((component) => component.kind !== 'sequential-group');
     if (!hasRenderableNonSequentialContent(payload.design) && !hasConnections && !hasPhysicalComponents) {
       latestPayload = null;
+      lastRoutedFitKey = null;
       publishPortRoutedRenderStatus({ active: false, state: 'idle', rayCount: 0, routeCount: 0 });
       scheduleDraw();
       return;
@@ -1297,7 +1332,7 @@ export function installNonSequentialRenderOverlay(): () => void {
     // X-Z bench plane afterwards so sections downstream of fold mirrors remain
     // visibly folded instead of collapsing onto the original straight axis.
     lastAssemblyFitKey = null;
-    lastSectionTraceKey = null;
+    lastRoutedFitKey = null;
     scheduleDraw();
   };
   const visibilityListener = (event: Event) => {
@@ -1339,6 +1374,8 @@ export function installNonSequentialRenderOverlay(): () => void {
     if (scene) { applyLayoutVisibility(scene, visibility); renderScene(); }
   };
   window.addEventListener(layoutVisibilityEvent, updateLayers);
+  const redrawDisplay = () => scheduleDraw();
+  window.addEventListener(drawingOptionsEvent,redrawDisplay);
   const layoutStorageListener = (event: StorageEvent) => {
     if (!event.key || event.key === layoutVisibilityKey) updateLayers();
     if (!event.key || event.key === 'systemConfigurations') scheduleDraw();
@@ -1361,6 +1398,7 @@ export function installNonSequentialRenderOverlay(): () => void {
     if (traceTimer !== null) window.clearTimeout(traceTimer);
     window.removeEventListener('coopt:nonsequential-trace-updated', domListener);
     window.removeEventListener(layoutVisibilityEvent, updateLayers);
+    window.removeEventListener(drawingOptionsEvent,redrawDisplay);
     window.removeEventListener('storage', layoutStorageListener);
     window.removeEventListener('coopt:system-configurations-updated', redrawListener);
     window.removeEventListener('coopt:render-redraw-complete', redrawListener);

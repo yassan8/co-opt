@@ -42,7 +42,12 @@ test('touch lens table edits radii, thickness, air spacing and bounded catalog g
   await expect(map.getByLabel('Vd 最小',{exact:true})).toBeVisible();
   for(const [i,v] of ['1.48','1.56','50','68'].entries()) await map.locator('input').nth(i).fill(v);
   const markedRange=()=>map.locator('.lens-range-plot').evaluate(el=>(el as any).layout.shapes);
-  const expected=[expect.objectContaining({type:'rect',layer:'above',x0:50,x1:68,y0:1.48,y1:1.56})];
+  const expected=[
+    expect.objectContaining({type:'line',x0:55,x1:55,y1:1.6}),
+    expect.objectContaining({type:'line',x0:55,x1:50,y0:1.6,y1:1.6}),
+    expect.objectContaining({type:'line',x0:50,x1:50,y0:1.6}),
+    expect.objectContaining({type:'rect',layer:'above',x0:50,x1:68,y0:1.48,y1:1.56}),
+  ];
   await expect.poll(markedRange).toEqual(expected);
   await map.locator('button[type=submit]').tap();
   await dialog.locator('button[type=submit]').tap();
@@ -51,7 +56,8 @@ test('touch lens table edits radii, thickness, air spacing and bounded catalog g
   await dialog.locator('.lens-glass-range').tap();
   await expect.poll(markedRange).toEqual(expected);
   await map.locator('input').first().fill('1.7');
-  await expect.poll(markedRange).toEqual([]);
+  // The crown/flint guide remains when an invalid interval removes the selection.
+  await expect.poll(markedRange).toEqual(expected.slice(0,3));
   await expect(map.locator('button[type=submit]')).toBeDisabled();
   await map.locator('footer button[type=button]').last().tap();
   await dialog.locator('button[type=button]').filter({hasText:'キャンセル'}).tap();

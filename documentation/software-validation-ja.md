@@ -99,7 +99,9 @@ Run時の最新設定から選択を組み立て直し、Study保存時も最新
 SensitivityのWASM Worker完了、公差100/100試行、Stop→再Run、有効・無効の再切替を確認した。
 詳細は [実ブラウザ検証記録](software-validation-browser-20260909.md) を参照。
 
-### 型検査は別途不合格
+### 型検査の履歴
+
+2026年12月17日の再検証で、TypeScript 5.9.3 のプロジェクト全体を `tsc --noEmit --pretty false` と `npm run verify:types` で確認し、460件のエラーを解消した。現在の合格条件は0件。以下は解消前の記録。
 
 配信用Viteビルドは合格した一方、`tsc --noEmit --pretty false` は全体で不合格だった。
 未定義の名前、型の不一致、重複定義、利用するJavaScript APIとTypeScript lib設定の不一致などを含む。

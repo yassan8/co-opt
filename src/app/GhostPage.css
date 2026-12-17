@@ -44,7 +44,7 @@
 .ghost-frame canvas { display:block; width:100%; cursor:crosshair; }
 .ghost-cross { position:absolute; transform:translate(-50%,-50%); color:#fff; font:23px/1 monospace; text-shadow:0 0 3px #000; pointer-events:none; }
 .ghost-scale { font-size:11px; color:#526781; }
-.ghost-scale i { flex:1; height:7px; background:linear-gradient(to right,#070f22,#173c7b,#07a4b7,#f7c145,#fffde1); }
+.ghost-scale i { flex:1; height:7px;  }
 .ghost-options { flex-wrap:wrap; margin-top:8px; }
 .ghost-options label { display:flex; align-items:center; gap:4px; }
 .ghost-options input[type=range] { width:80px; }

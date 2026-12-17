@@ -1,20 +1,12 @@
 <h1>Broadband sources and sampling</h1>
-<!-- src/app/BroadbandSettingsPanel.tsx -->
+<!-- analysis/broadband-spectrum.ts -->
 <h2 id="command-example">Command example</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
-<p>Open <code>Michelson_Interferometer.json</code> from File → Examples, then run this in View → System Console.</p>
+<p>Open Analysis → Simulation → Interferogram or use the system console.</p>
 <pre><code>ANALYSIS coherent-interferometer</code></pre>
-<p>Set the wavelength range and spectral samples in the window. Run monochromatic and broadband cases at the same OPD and compare fringe contrast.</p>
-<h2 id="s4-4">Setting up the broadband model (development version)</h2>
-<figure>
-<img src="../images/953ef44556b6.png" alt="Figure 59. Broadband settings in the development version." loading="lazy">
-<figcaption>
-<p>Figure 59. Broadband settings in the development version.</p>
-</figcaption>
-</figure>
-<p>Open the Broadband model &amp; sampling settings. Set the Source spectrum, Spectral transfer, Camera &amp; measurement goals in order. After the changes, press Apply Broadband Settings, then run the program again. “Stale” indicates that the current results are under the conditions before the changes.</p>
-<p>In the “Source” field, specify the minimum and maximum nm of the band, the reference wavelength, the power W within the band, the density shape, the integration method, and the number of samples. “Gaussian” and “Flat” are assumptions; these settings do not automatically obtain the actual measured spectrum.</p>
-<p>The spectral efficiency and phase of components, as well as the absolute QE of the Camera, are stored in separate CSV files. Presets assist with known shapes and limits, but they do not automatically guarantee the actual measured spectrum, QE, full well, noise, etc. The meaning of the columns and row definitions can be found in the file format description.</p>
+<p>Use source wavelengths and weights or an imported spectrum. Compare the contrast with monochromatic plane waves at the same OPD.</p>
+<h2 id="s4-4">Broadband optical model data</h2>
+<p>This section describes saved optical models. See <a href="interference.html">Interferogram</a> for plane-wave inputs.</p>
 <h2 id="s5-17">Broadband light sources and sampling</h2>
 <h3>Spectral integral</h3>
 <p>BroadbandSource discretizes a Gaussian, flat or CSV spectrum and normalizes the relative power of the samples.</p>

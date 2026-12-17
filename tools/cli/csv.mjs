@@ -15,8 +15,12 @@ function table(op, data) {
     configurationId: model.configurationId, field: c.field, wavelengthNm: c.wavelengthNm,
     rmsWaves: rms.value, rmsUm: rms.opticalPathRmsUm, gridSize: c.gridSize, validSamples: samples.valid,
     pupilRadiusMm: c.pupilRadiusMm, pupilSampling: c.pupilSampling, imageSurface: c.imageSurface,
-    referenceMode: c.referenceSphere.mode, referenceSphereRadiusMm: c.referenceSphere.radiusMm,
-    radiusSource: c.referenceSphere.radiusSource, removedTerms: c.removedTerms,
+    referenceMode: c.referenceMode ?? c.referenceSphere?.mode, referenceSphereRadiusMm: c.referenceSphere?.radiusMm,
+    radiusSource: c.referenceSphere?.radiusSource, removedTerms: c.removedTerms,
+    ...(data.results.some(item=>item.conditions.afocalPlane)?{
+      afocalReferencePlane:c.afocalPlane?.location, primaryWavelengthUm:c.afocalPlane?.wavelengthUm,
+      pointMm:c.afocalPlane?.pointMm, normal:c.afocalPlane?.normal,
+    }:{}),
     backend: c.backend, documentSha256: model.documentSha256,
   }));
   if (!rows?.length) throw new Error('No rows available for CSV.');
@@ -60,7 +64,8 @@ export function* csvChunks(op,data) {
     return;
   }
   if ((op==='surface' || (['analyze','optimize'].includes(op)&&data.conditions?.requestSha256)) &&
-      ((data.result?.result??data.result)?.rows?.length || data.result?.sagMm?.length)) {
+      ((data.result?.result??data.result)?.rows?.length || data.result?.sagMm?.length ||
+       (data.result?.powerMode && data.result?.points?.length))) {
     yield* surfaceCsv(data);
     return;
   }

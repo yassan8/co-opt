@@ -29,7 +29,10 @@ test('Every saved calculator returns a numerical optical result, including the 1
   const opd={gridSize:17,wavelengthUm:.5875618,objectIndex:0};
   const mtf={steps:3,wavelengths:[.5875618],samplingSize:32,zeroPadTo:64,pixelSizeUm:2,method:'legacy-otf-axis'};
   const opts={spot:{rayCount:128,wavelengthMode:'primary'},'spherical-aberration':{rayCount:65},astigmatism:{pointCount:5,rayCount:65},'opd-map':opd,'opd-rms':opd,psf:{gridOpd:matrix,pupilMask:matrix.map(row=>row.map(()=>true)),wavelengthUm:.5875618,zeroPadTo:64},mtf:{psfData:matrix,pixelSizeUm:2,directEvalOnly:true,sampleFrequenciesLpmm:[0,20],method:'legacy-otf-axis'},'through-focus-mtf':mtf,'field-mtf':{...mtf,fieldMin:0,fieldMax:1},distortion:{fieldSamples:[0,1]},'grid-distortion':{gridSize:5},'lateral-color':{fieldSamples:[0,1],wavelengths:[.4861327,.5875618,.6562725]}};
+  opts['angular-psf']={gridSize:32,wavelengths:[.5875618],objectIndex:0};
+  opts['angular-mtf']={...opts['angular-psf'],method:'geometric',frequenciesCyclesPerMrad:[0,0.1]};
   const checks={
+    'angular-psf':r=>r.pixelSizeMrad,'angular-mtf':r=>r.tangential[1],
     spot:r=>r.series[1].rmsUm,
     'spherical-aberration':r=>r.meridionalData[0].points[0].longitudinalAberration,
     'chief-ray-angle':r=>r.chiefRayAngleDeg,paraxial:r=>r.metrics.EFL,seidel:r=>r.totals.I,

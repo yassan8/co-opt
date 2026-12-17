@@ -32,7 +32,7 @@ async function start(page:Page) {
   await page.locator('.win-tree-leaf').filter({hasText:/^評価・制約$/}).click();
   await page.waitForFunction(()=>(window as any).systemRequirementsEditor.getData().length===27);
 }
-const cell = (page:Page, id:number) => page.getByRole('gridcell',{name:id+' 要件',exact:true});
+const cell = (page:Page, id:number) => page.getByRole('gridcell',{name:id+' 制約',exact:true});
 async function combine(page:Page) {
   await cell(page,3).click();
   await cell(page,25).click({modifiers:['Shift']});

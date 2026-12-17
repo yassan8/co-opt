@@ -1,4 +1,5 @@
 <h1>Point spread function (PSF)</h1>
+<p>The afocal PSF uses the primary chief as zero angle. Both axes are in mrad. Mixing preserves chromatic displacement. Increase sampling and compare results if a half-wave warning appears. <a href="wavefront.html#afocal">Reference plane</a></p>
 <!-- evaluation/psf/psf-calculator.ts, src/app/PsfAnalysisPage.tsx -->
 <h2 id="command-example">Command example</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
@@ -8,7 +9,7 @@ PSF</code></pre>
 <p>Set shared pupil sampling to 64 and open the PSF window. Display the on-axis and 5° fields in turn and compare the intensity peak and spread of its wings. Enter <code>OPTION PUPIL AUTO</code> afterwards to restore the analysis defaults.</p>
 <h2 id="s2-21">Point spread function — setup and procedure</h2>
 <figure>
-<img src="../images/7a8df1ea8c62.png" alt="Figure 37. Point spread function settings" loading="lazy">
+<img src="../images/en-psf-setup-4db9c38e2872.png" alt="Figure 37. Point spread function settings" loading="lazy">
 <figcaption>
 <p>Figure 37. Point spread function settings</p>
 </figcaption>
@@ -22,7 +23,7 @@ PSF</code></pre>
 <p>Zero padding does not increase the actual number of wavefronts samples. For strong aberrations or coarse pupils, Strehl and the fringe structure become unstable. Increase the value to 32 to 64 or more to see convergence.</p>
 <h2 id="s2-22">Point spread function — interpreting the results</h2>
 <figure>
-<img src="../images/33cf397d7545.png" alt="Figure 38. Point spread function results" loading="lazy">
+<img src="../images/en-psf-1-da99e3ee6ef4.png" alt="Figure 38. Point spread function results" loading="lazy">
 <figcaption>
 <p>Figure 38. Point spread function results</p>
 </figcaption>
@@ -45,4 +46,4 @@ PSF</code></pre>
 <h3>Strehl ratio</h3>
 <p>Compare the peak of the PSF with the peak of the ideal PSF under the same effective pupil and normalization conditions. Comparison cannot be made using images where the peaks are normalized to 1 each. Since the Strehl evaluation in Route uses the Maréchal approximation, the results may not be exactly the same as those from comparing PSF peaks.</p>
 <p><span class="math display">\[\text{S} \approx \text{exp}\left( - (2\pi\sigma)^{2} \right)\text{   (σ is RMS wavefront error in waves)}\]</span></p>
-<p>The above formula serves as a guideline for using approximations for small aberrations. For large aberrations, strong occlusion, pupil defects, or asymmetric wavefronts, the PSF itself should be examined. When combining images from multiple wavelengths, ensure that the intensity and coordinate scales are consistent. Interference from phase-locked light sources should be handled using Coherent Signal.</p>
+<p>The above formula serves as a guideline for using approximations for small aberrations. For large aberrations, strong occlusion, pupil defects, or asymmetric wavefronts, the PSF itself should be examined. When combining images from multiple wavelengths, ensure that the intensity and coordinate scales are consistent. Interference from phase-locked light sources should be handled using Interferogram.</p>

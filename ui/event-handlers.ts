@@ -1,3 +1,5 @@
+import { calculateSurfaceOrigins } from '../raytracing/core/ray-tracing.ts';
+import { normalizeOpdDisplayMode } from '../src/shared/opd-display';
 import { storageGetItem } from '../utils/local-storage-gateway.ts';
 import { primaryTraceRows } from '../data/optical-subsystems';
 import { uiText } from '../src/shared/ui-language';
@@ -834,7 +836,7 @@ async function runDesktopNativeThroughFocusMtfForPopup(payload: {
             samplingSize,
             zeroPadTo: requestedFftSize,
             pixelSizeUm,
-            opdDisplayMode: String(payload?.opdDisplayMode || 'pistonTiltRemoved'),
+            opdDisplayMode: normalizeOpdDisplayMode(payload?.opdDisplayMode),
             method: payload?.method || 'hopkins-tcc',
         }, reportProgress);
     } finally {
@@ -892,7 +894,7 @@ async function runPortableThroughFocusMtfForPopup(payload: {
             zeroPadTo: Number.isFinite(Number(payload?.zeroPadTo)) ? Math.floor(Number(payload.zeroPadTo)) : 0,
             containerElement: scratch,
             onProgress: payload?.onProgress as any,
-            opdDisplayMode: String(payload?.opdDisplayMode || 'pistonTiltRemoved'),
+            opdDisplayMode: normalizeOpdDisplayMode(payload?.opdDisplayMode),
         };
         const results: any[] = uniqueWavelengths.length > 1
             ? await Promise.all(uniqueWavelengths.map((wavelength) => showThroughFocusMTFDiagram({ ...runOptions, wavelengthMicrons: wavelength })))
@@ -2033,7 +2035,7 @@ async function runDesktopNativeFieldMtfDiagnosticsForPopup(payload: {
             steps: Number.isFinite(Number(payload?.steps)) ? Number(payload?.steps) : 21,
             samplingSize: Number.isFinite(Number(payload?.samplingSize)) ? Number(payload?.samplingSize) : 32,
             zeroPadTo: Number.isFinite(Number(payload?.zeroPadTo)) ? Number(payload?.zeroPadTo) : 0,
-            opdDisplayMode: String(payload?.opdDisplayMode || 'pistonTiltRemoved'),
+            opdDisplayMode: normalizeOpdDisplayMode(payload?.opdDisplayMode),
             fieldAxisMode: payload?.fieldAxisMode === 'height' ? 'height' : 'angle',
             pupilSamplingMode: payload?.pupilSamplingMode,
         },
@@ -3801,6 +3803,7 @@ function __coopt_applyPopupCrossSectionLensFill(options: {
         });
 
         if (fallbackPoints.length < 2) {
+            const surfaceOrigins = calculateSurfaceOrigins(opticalSystemRows);
             for (let i = 0; i < opticalSystemRows.length; i++) {
                 const row = opticalSystemRows[i];
                 if (!__coopt_isRenderableLensCandidateSurface(row)) continue;
@@ -4088,6 +4091,10 @@ function ensurePopupMessageHandler(): void {
             }
             w.__cooptDrawCrossInFlight = true;
             w.__cooptDrawCrossLastData = null;
+            let restoreRowsOverride = false;
+            let prevRowsOverride: any = null;
+            let restoreObjectRowsOverride = false;
+            let prevObjectRowsOverride: any = null;
             try {
                 const popupWindow = w.popup3DWindow;
                 const viewAxisRaw = (data?.viewAxis || 'YZ').toString().toUpperCase();
@@ -4114,11 +4121,6 @@ function ensurePopupMessageHandler(): void {
                 const isOptimizing = (typeof globalThis !== 'undefined') ? !!w.__cooptOptimizerIsRunning : false;
                 const redrawRows = resolveRenderSnapshotRows(data, popupWindow);
                 const redrawObjectRows = resolveRenderSnapshotObjectRows(data, popupWindow);
-                let restoreRowsOverride = false;
-                let prevRowsOverride: any = null;
-                let restoreObjectRowsOverride = false;
-                let prevObjectRowsOverride: any = null;
-                
                 if (redrawRows) {
                     try {
                         prevRowsOverride = w.__cooptOpticalSystemRowsOverride;
@@ -10256,10 +10258,6 @@ export function setupAnalysisWindows() {
             ${wavefrontGridOptionsHtml}
         </select>
         <label style="display:flex;align-items:center;gap:6px;">
-            <input id="popup-zernike-fit-checkbox" type="checkbox" />
-            Zernike (calc)
-        </label>
-        <label style="display:flex;align-items:center;gap:6px;">
             <input id="popup-opd-remove-ptd-checkbox" type="checkbox" />
             Remove P/T/D
         </label>
@@ -10518,7 +10516,6 @@ export function setupAnalysisWindows() {
             const popupObject = document.getElementById('popup-wavefront-object-select');
             const popupPlotType = document.getElementById('popup-wavefront-plot-type-select');
             const popupGrid = document.getElementById('popup-wavefront-grid-size-select');
-            const popupZernikeFit = document.getElementById('popup-zernike-fit-checkbox');
             const popupRemovePtd = document.getElementById('popup-opd-remove-ptd-checkbox');
 
             try {
@@ -10713,300 +10710,6 @@ export function setupAnalysisWindows() {
                         } catch (_) {}
                     }
                     try { opdStageTrace.push('Wavefront call completed', 'Plot render returned'); } catch (_) {}
-
-                    // Optional: Zernike fit + push report to System Data
-                    const shouldZernikeFit = !!(popupZernikeFit && popupZernikeFit.checked);
-                    if (shouldZernikeFit) {
-                        try {
-                            if (String(plotType) === 'multifield') {
-                                try { opdStageTrace.push('Zernike skipped', 'Not supported for multi-field'); } catch (_) {}
-                                setProgress(100, 'Zernike fit is not available for Multi-field');
-                            } else {
-                                try { opdStageTrace.push('Zernike started'); } catch (_) {}
-                                setProgress(98, 'Zernike fitting...');
-
-                                const opener = window.opener;
-                                const runtimeState = (() => {
-                                    try {
-                                        const key = '__cooptLastWavefrontRuntime';
-                                        const s = opener ? opener[key] : null;
-                                        return (s && typeof s === 'object') ? s : null;
-                                    } catch (_) {
-                                        return null;
-                                    }
-                                })();
-                                const map = runtimeState && runtimeState.map ? runtimeState.map : null;
-                                const meta = runtimeState && runtimeState.meta ? runtimeState.meta : null;
-                                if (!map || map?.error) {
-                                    throw new Error('No valid wavefrontMap to fit');
-                                }
-
-                                const wavelength = (() => {
-                                    const fromMeta = Number(meta?.wavelength);
-                                    if (Number.isFinite(fromMeta) && fromMeta > 0) return fromMeta;
-                                    try {
-                                        const w = Number(opener?.getPrimaryWavelength?.());
-                                        if (Number.isFinite(w) && w > 0) return w;
-                                    } catch (_) {}
-                                    throw new Error('Primary wavelength is unavailable. Please set Source Primary Wavelength.');
-                                })();
-
-                                const opticalSystemRows = (typeof opener?.getOpticalSystemRows === 'function')
-                                    ? opener.getOpticalSystemRows()
-                                    : null;
-                                const host = opener || window;
-                                const calculatorFactory =
-                                    (host && typeof host.createOPDCalculator === 'function' && host.createOPDCalculator)
-                                    || (typeof window.createOPDCalculator === 'function' && window.createOPDCalculator)
-                                    || (typeof createOPDCalculator === 'function' ? createOPDCalculator : null);
-                                const analyzerFactory =
-                                    (host && typeof host.createWavefrontAnalyzer === 'function' && host.createWavefrontAnalyzer)
-                                    || (typeof window.createWavefrontAnalyzer === 'function' && window.createWavefrontAnalyzer)
-                                    || (typeof createWavefrontAnalyzer === 'function' ? createWavefrontAnalyzer : null);
-                                const calculator = calculatorFactory ? calculatorFactory(opticalSystemRows, wavelength) : null;
-                                const analyzer = (calculator && analyzerFactory) ? analyzerFactory(calculator) : null;
-
-                                if (!analyzer || typeof analyzer.generateWavefrontMap !== 'function' || typeof analyzer.formatZernikeReportText !== 'function') {
-                                    throw new Error('Wavefront analyzer is not available for Zernike fitting');
-                                }
-
-                                let reportWavefrontMap = map?.referenceSphereReport || map;
-
-                                const objectRows = (typeof opener?.getObjectRows === 'function')
-                                    ? opener.getObjectRows()
-                                    : [];
-                                const fitObjectIndex = Number.isFinite(Number(objectIndex))
-                                    ? Math.max(0, Math.floor(Number(objectIndex)))
-                                    : 0;
-                                const selectedObject = Array.isArray(objectRows) && objectRows[fitObjectIndex]
-                                    ? objectRows[fitObjectIndex]
-                                    : null;
-                                const fitFieldSetting = (() => {
-                                    if (meta?.fieldSetting && typeof meta.fieldSetting === 'object') {
-                                        return {
-                                            ...meta.fieldSetting,
-                                            objectIndex: fitObjectIndex,
-                                            wavelength
-                                        };
-                                    }
-
-                                    const pos = String(
-                                        selectedObject?.position
-                                        ?? selectedObject?.Position
-                                        ?? selectedObject?.type
-                                        ?? ''
-                                    ).toLowerCase();
-                                    const xVal = Number(selectedObject?.xHeightAngle ?? selectedObject?.x ?? 0) || 0;
-                                    const yVal = Number(selectedObject?.yHeightAngle ?? selectedObject?.y ?? 0) || 0;
-                                    const isAngleMode = pos === 'angle' || pos === 'field angle' || pos === 'angles' || pos === 'point';
-
-                                    return {
-                                        id: selectedObject?.id || fitObjectIndex + 1,
-                                        displayName: 'Object ' + String(fitObjectIndex + 1),
-                                        type: isAngleMode ? 'Angle' : 'Rectangle',
-                                        fieldAngle: isAngleMode ? { x: xVal, y: yVal } : { x: 0, y: 0 },
-                                        xHeight: isAngleMode ? 0 : xVal,
-                                        yHeight: isAngleMode ? 0 : yVal,
-                                        objectIndex: fitObjectIndex,
-                                        wavelength
-                                    };
-                                })();
-
-                                const fitGridSize = Number.isFinite(Number(gridSize))
-                                    ? Math.max(16, Math.floor(Number(gridSize)))
-                                    : 256;
-                                const maxNoll = 37;
-
-                                if (
-                                    reportWavefrontMap?.opdMode === 'native-grid'
-                                    && reportWavefrontMap?.fieldSetting
-                                ) {
-                                    const referenceReportMap = await analyzer.generateWavefrontMap(fitFieldSetting, fitGridSize, 'circular', {
-                                        recordRays: false,
-                                        progressEvery: 0,
-                                        opdMode: 'referenceSphere',
-                                        opdDisplayMode: 'pistonTiltRemoved',
-                                        renderFromZernike: false,
-                                        skipZernikeFit: false,
-                                        zernikeMaxNoll: maxNoll
-                                    });
-                                    if (!referenceReportMap || referenceReportMap?.error) {
-                                        throw new Error(String(referenceReportMap?.error?.message || 'Reference-sphere Zernike wavefront generation failed'));
-                                    }
-                                    reportWavefrontMap = referenceReportMap;
-                                }
-
-                                if (
-                                    !reportWavefrontMap?.zernike
-                                    && Array.isArray(reportWavefrontMap?.pupilCoordinates)
-                                    && Array.isArray(reportWavefrontMap?.raw?.opds)
-                                    && typeof analyzer.fitZernikePolynomials === 'function'
-                                ) {
-                                    const sampleCount = reportWavefrontMap.raw.opds.length;
-                                    const fitOrder = Math.max(1, Math.min(maxNoll, sampleCount));
-                                    if (sampleCount > 0) {
-                                        const fitted = analyzer.fitZernikePolynomials({
-                                            pupilCoordinates: reportWavefrontMap.pupilCoordinates,
-                                            opds: reportWavefrontMap.raw.opds,
-                                            pupilRange: reportWavefrontMap?.pupilRange,
-                                        }, fitOrder);
-                                        reportWavefrontMap = {
-                                            ...reportWavefrontMap,
-                                            zernike: fitted,
-                                        };
-                                    }
-                                }
-
-                                const fit = reportWavefrontMap?.zernike;
-                                if (!fit || !fit.coefficientsMicrons) {
-                                    throw new Error('Reference-sphere Zernike fit did not produce coefficients');
-                                }
-
-                                // Store coefficients for the main window Zernike Fit button
-                                try {
-                                    const key = '__cooptLastWavefrontRuntime';
-                                    const base = (runtimeState && typeof runtimeState === 'object')
-                                        ? runtimeState
-                                        : { map: (map && typeof map === 'object') ? map : {}, meta: meta || null };
-                                    const current = (base.map && typeof base.map === 'object') ? base.map : {};
-                                    current.zernike = fit;
-                                    current.statistics = reportWavefrontMap.statistics || current.statistics || (map?.statistics || {});
-                                    current.raw = reportWavefrontMap.raw || current.raw || (map?.raw || {});
-                                    current.statistics.skipZernikeFit = false;
-                                    if (reportWavefrontMap !== current) {
-                                        current.referenceSphereReport = reportWavefrontMap;
-                                    }
-                                    base.map = current;
-                                    if (opener) opener[key] = base;
-                                } catch (_) {}
-
-                                const reportText = analyzer.formatZernikeReportText(reportWavefrontMap, { maxNoll });
-
-                                const pushSystemData = (text) => {
-                                    const value = String(text || '');
-                                    let wrote = false;
-
-                                    const tryWriteTextarea = (doc, id) => {
-                                        try {
-                                            const ta = doc?.getElementById?.(id);
-                                            if (!ta || typeof ta.value !== 'string') return false;
-                                            ta.value = value;
-                                            return true;
-                                        } catch (_) {
-                                            return false;
-                                        }
-                                    };
-
-                                    try {
-                                        // Keep a fallback cache so System Data windows can read latest text
-                                        // even when opener's hidden textarea is not mounted in this route.
-                                        if (opener) {
-                                            opener.__cooptSystemDataText = value;
-                                            if (typeof opener.__cooptPushSystemDataText === 'function') {
-                                                opener.__cooptPushSystemDataText(value);
-                                                wrote = true;
-                                            }
-                                        }
-                                        wrote = true;
-                                    } catch (_) {}
-
-                                    wrote = tryWriteTextarea(opener?.document, 'system-data') || wrote;
-                                    wrote = tryWriteTextarea(opener?.__systemDataPopup?.document, 'system-data') || wrote;
-                                    wrote = tryWriteTextarea(opener?.__systemDataPopup?.document, 'popup-system-data') || wrote;
-                                    try {
-                                        if (typeof opener?.__systemDataPopup?.__cooptPushSystemDataText === 'function') {
-                                            opener.__systemDataPopup.__cooptPushSystemDataText(value);
-                                            wrote = true;
-                                        }
-                                    } catch (_) {}
-
-                                    return wrote;
-                                };
-
-                                const tryOpenSystemDataWindow = (text) => {
-                                    const value = String(text || '');
-                                    const isModernSystemDataPopup = (popup) => {
-                                        try {
-                                            if (!popup || popup.closed) return false;
-                                            const href = String(popup.location?.href || '');
-                                            return href.includes('coopt_analysis_window=1') && href.includes('coopt_analysis=system-data');
-                                        } catch (_) {
-                                            return false;
-                                        }
-                                    };
-                                    const tryWriteTextarea = (doc, id) => {
-                                        try {
-                                            const ta = doc?.getElementById?.(id);
-                                            if (!ta || typeof ta.value !== 'string') return false;
-                                            ta.value = value;
-                                            return true;
-                                        } catch (_) {
-                                            return false;
-                                        }
-                                    };
-
-                                    try {
-                                        const w = opener?.__systemDataPopup;
-                                        if (w && !w.closed) {
-                                            if (!isModernSystemDataPopup(w)) {
-                                                try { w.close(); } catch (_) {}
-                                                try { opener.__systemDataPopup = null; } catch (_) {}
-                                            } else {
-                                            tryWriteTextarea(w.document, 'popup-system-data');
-                                            tryWriteTextarea(w.document, 'system-data');
-                                            try {
-                                                if (typeof w.__cooptPushSystemDataText === 'function') {
-                                                    w.__cooptPushSystemDataText(value);
-                                                }
-                                            } catch (_) {}
-                                            try { w.focus(); } catch (_) {}
-                                            return true;
-                                            }
-                                        }
-                                    } catch (_) {}
-
-                                    try {
-                                        if (typeof opener?.__cooptOpenSystemDataWindow === 'function') {
-                                            const opened = opener.__cooptOpenSystemDataWindow(value);
-                                            if (opened) {
-                                                try {
-                                                    const w = opener?.__systemDataPopup;
-                                                    if (w && !w.closed) {
-                                                        tryWriteTextarea(w.document, 'system-data');
-                                                        try {
-                                                            if (typeof w.__cooptPushSystemDataText === 'function') {
-                                                                w.__cooptPushSystemDataText(value);
-                                                            }
-                                                        } catch (_) {}
-                                                        try { w.focus(); } catch (_) {}
-                                                    }
-                                                } catch (_) {}
-                                                return true;
-                                            }
-                                        }
-                                    } catch (_) {}
-
-                                    return false;
-                                };
-
-                                const pushed = pushSystemData(reportText);
-                                const opened = tryOpenSystemDataWindow(reportText);
-                                if (pushed && opened) {
-                                    try { opdStageTrace.push('Zernike completed', 'Report pushed to System Data'); } catch (_) {}
-                                    setProgress(100, 'Zernike report pushed to System Data');
-                                } else if (pushed) {
-                                    try { opdStageTrace.push('Zernike completed', 'Report pushed, popup open skipped'); } catch (_) {}
-                                    setProgress(100, 'Zernike report pushed. See System data.');
-                                } else {
-                                    try { opdStageTrace.push('Zernike partial', 'Could not push report to System Data'); } catch (_) {}
-                                    setProgress(100, 'Zernike fit done (could not write System Data). See System data.');
-                                }
-                            }
-                        } catch (e) {
-                            try { opdStageTrace.push('Zernike failed', String(e?.message || e || 'unknown error')); } catch (_) {}
-                            setProgress(100, 'Zernike fit failed. See console.');
-                        }
-                    }
 
                     flushPendingProgress(true);
                     resizePlot();

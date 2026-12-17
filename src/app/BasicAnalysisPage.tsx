@@ -1,3 +1,4 @@
+import { useZonePower } from './ZonePowerProfile';
 import { PupilAnalysisMode } from './SurfaceSession';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { AnalysisOptions } from './AnalysisOptions';
@@ -596,6 +597,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
   const [spotPattern, setSpotPattern] = useState<'annular' | 'grid'>('annular');
 
   const [sphericalRayCount, setSphericalRayCount] = useRayCount(100);
+  const power=useZonePower(type==='spherical-aberration',chartRef,busy,sphericalRayCount);
   const [referenceFocusMode, setReferenceFocusMode] = useState<'primary-paraxial' | 'current-paraxial' | 'chief-ray'>('current-paraxial');
 
   const [lateralRange, setLateralRange] = useState(0.04);
@@ -620,7 +622,8 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
   const [throughFocusPattern, setThroughFocusPattern] = useState<'annular' | 'grid'>('annular');
 
   useEffect(() => {
-  }, []);
+    setError('');
+  }, [power.run]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -672,11 +675,12 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
     setProgress(0);
     setProgressText('Starting...');
     setError('');
+    (window as any).OpticsChart?.purge?.(chartRef.current);
     chartRef.current.innerHTML = '';
 
     try {
       const containerElement = chartRef.current;
-      await preloadRustRayTracingWasm();
+      if (!power.active) await preloadRustRayTracingWasm();
 
       if (type === 'spot-diagram') {
         const options = refreshSurfaceOptions();
@@ -723,6 +727,8 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
             onProgress: reportProgress,
           }));
         }
+      } else if (power.active) {
+        await power.run(containerElement,setProgress);
       } else if (type === 'spherical-aberration') {
         const renderer = await waitForAnalysisFunction('showLongitudinalAberrationDiagram');
         const rayCount = Math.round(clampNumber(sphericalRayCount, 100, 1));
@@ -833,6 +839,8 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
     opdFanGridSize,
     opdFanScale,
     referenceFocusMode,
+    power.active,
+    power.run,
     refreshSurfaceOptions,
     reportProgress,
     sphericalRayCount,
@@ -923,10 +931,11 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
 
           {type === 'spherical-aberration' ? (
             <>
+              {power.controls}
               <AnalysisOptions>
-                <AnalysisRayCountField value={sphericalRayCount} onValueChange={(value) => setSphericalRayCount(Number(value))} />
-                <label className="analysis-window-field"><span>{uiText("Reference focus")}</span><select value={referenceFocusMode} onChange={(event) => setReferenceFocusMode(event.target.value as any)}><option value="primary-paraxial">{uiText("Primary paraxial")}</option><option value="current-paraxial">{uiText("Current paraxial")}</option><option value="chief-ray">{uiText("Chief ray")}</option></select></label>
-                <span className="analysis-window-status">{uiText("(Always normalized by stop diameter)")}</span>
+                <AnalysisRayCountField min={power.active?3:1} max={power.active?2049:undefined} value={sphericalRayCount} onValueChange={(value) => setSphericalRayCount(Number(value))} />
+                {!power.active&&<><label className="analysis-window-field"><span>{uiText("Reference focus")}</span><select value={referenceFocusMode} onChange={(event) => setReferenceFocusMode(event.target.value as any)}><option value="primary-paraxial">{uiText("Primary paraxial")}</option><option value="current-paraxial">{uiText("Current paraxial")}</option><option value="chief-ray">{uiText("Chief ray")}</option></select></label>
+                <span className="analysis-window-status">{uiText("(Always normalized by stop diameter)")}</span></>}
               </AnalysisOptions>
             </>
           ) : null}
@@ -981,6 +990,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
             disabled={type === 'spot-diagram' && !selectedSurface} />
         </div>
         <ExecutionPanel />
+        {power.note}
       {(busy || !!progressText) ? <ProgressBar value={progress} text={progressText || 'Working...'} /> : null}
       <div className="analysis-window-result">
         {error ? <div className="analysis-window-error">{uiText(error)}</div> : null}

@@ -805,10 +805,7 @@ export function calculateFullSystemParaxialTraceWithToric(opticalSystemRows, wav
   
   if (!hasToric) {
     const result = calculateFullSystemParaxialTrace(opticalSystemRows, wavelength, 'average');
-    if (result) {
-      (result as any).hasToric = false;
-    }
-    return result;
+    return result ? { ...result, hasToric: false as const } : null;
   }
   
   // トーリック面がある場合：タンジェンシャルとサジタルの両方向で計算
@@ -823,7 +820,7 @@ export function calculateFullSystemParaxialTraceWithToric(opticalSystemRows, wav
   const astigmatism = tangentialResult.focalLength - sagittalResult.focalLength;
   
   const resultObject = {
-    hasToric: true,
+    hasToric: true as const,
     tangential: tangentialResult,
     sagittal: sagittalResult,
     astigmatism: astigmatism,
@@ -2093,19 +2090,21 @@ export function calculateParaxialData(opticalSystemRows, wavelength = 0.5875618)
     // console.log('=== 新仕様による瞳計算実行 ===');
     const newSpecPupils = calculatePupilsByNewSpec(opticalSystemRows, wavelength);
 
+    const xAxis = fullSystemResult.hasToric ? fullSystemResult.sagittal : fullSystemResult;
+    const yAxis = fullSystemResult.hasToric ? fullSystemResult.tangential : fullSystemResult;
     const result = {
       focalLength: fullSystemResult.focalLength,
-      focalLengthX: fullSystemResult.focalLengthX ?? fullSystemResult.sagittal?.focalLength ?? fullSystemResult.focalLength,
-      focalLengthY: fullSystemResult.focalLengthY ?? fullSystemResult.tangential?.focalLength ?? fullSystemResult.focalLength,
+      focalLengthX: xAxis.focalLength,
+      focalLengthY: yAxis.focalLength,
       backFocalLength: fullSystemResult.backFocalLength,
-      backFocalLengthX: fullSystemResult.backFocalLengthX ?? fullSystemResult.sagittal?.backFocalLength ?? fullSystemResult.backFocalLength,
-      backFocalLengthY: fullSystemResult.backFocalLengthY ?? fullSystemResult.tangential?.backFocalLength ?? fullSystemResult.backFocalLength,
+      backFocalLengthX: xAxis.backFocalLength,
+      backFocalLengthY: yAxis.backFocalLength,
       imageDistance: fullSystemResult.imageDistance,
-      imageDistanceX: fullSystemResult.imageDistanceX ?? fullSystemResult.sagittal?.imageDistance ?? fullSystemResult.imageDistance,
-      imageDistanceY: fullSystemResult.imageDistanceY ?? fullSystemResult.tangential?.imageDistance ?? fullSystemResult.imageDistance,
+      imageDistanceX: xAxis.imageDistance,
+      imageDistanceY: yAxis.imageDistance,
       finalAlpha: fullSystemResult.finalAlpha,
-      finalAlphaX: fullSystemResult.finalAlphaX ?? fullSystemResult.sagittal?.finalAlpha ?? fullSystemResult.finalAlpha,
-      finalAlphaY: fullSystemResult.finalAlphaY ?? fullSystemResult.tangential?.finalAlpha ?? fullSystemResult.finalAlpha,
+      finalAlphaX: xAxis.finalAlpha,
+      finalAlphaY: yAxis.finalAlpha,
       entrancePupilDiameter: EnP,
       exitPupilDiameter: ExP,
       wavelength: wavelength,

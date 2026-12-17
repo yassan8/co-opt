@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 #[derive(Clone)]
 pub enum Base {
+    MultiZone(super::zones::Profile),
     Patch(super::nurbs::Net),
     Plane,
     LegacyToric {
@@ -113,6 +114,7 @@ impl Shape {
                     k: parameter(b, id, a, "k", "1")?,
                 }
             }
+            "multiZone" => Base::MultiZone(super::zones::Profile::read(b, id, a)?),
             "biconic" => {
                 only(a, &["kind", "cx", "cy", "kx", "ky"])?;
                 Base::Biconic {
@@ -267,6 +269,7 @@ impl Shape {
         let mut z = match self.base {
             Base::Patch(_) => return Err(invalid("XYZ height needs inverse projection")),
             Base::Plane => T::zero(),
+            Base::MultiZone(ref profile) => profile.sag(r2, get)?,
             Base::LegacyToric { cx, cy, k, axis } => {
                 // The original row stores a sum of two meridional sections.
                 let (sn, cs) = axis.sin_cos();
@@ -388,6 +391,9 @@ pub fn api(v: &Value) -> Result<Value> {
             domains.push(json!({"chart":"uv","u":[p.u.min(),p.u.max()],"v":[p.v.min(),p.v.max()],"projection":"uniqueRegularOnly"}))
         } else {
             domains.push(json!({"chart":"xyMm","branch":"vertex","requiresRealRadicands":true}))
+        }
+        if let Base::MultiZone(p) = &s.base {
+            domains.push(json!({"innerMm":p.0.iter().map(|z|z.inner).collect::<Vec<_>>(), "continuity":"C0", "boundary":"outerZone"}));
         }
         for d in &s.comps {
             use super::basis::Basis;

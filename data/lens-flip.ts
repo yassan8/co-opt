@@ -16,7 +16,7 @@ function negate(value: number | string) {
 }
 
 function copyField(to: Row, from: Row, key: string) {
-  if (Object.hasOwn(from,key)) to[key] = from[key];
+  if (Object.prototype.hasOwnProperty.call(from, key)) to[key] = from[key];
   else delete to[key];
 }
 

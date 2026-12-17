@@ -132,7 +132,7 @@ function getWavelengthRangeAfocal() {
         let minW = Infinity;
         let maxW = -Infinity;
         for (const row of sourceData) {
-            const w = parseFloat(row.wavelength);
+            const w = parseFloat(String(row.wavelength));
             if (isFinite(w)) {
                 if (w < minW) minW = w;
                 if (w > maxW) maxW = w;
@@ -158,13 +158,12 @@ function computeAngularMagnification(normalizedRows, wavelength, s1) {
     let n = getRefractiveIndexFromSurface(normalizedRows[0], wavelength) || 1.0;
     for (let i = 1; i < normalizedRows.length; i++) {
         const n_prev = n;
+            const surf = normalizedRows[i];
+            const prevSurf = normalizedRows[i - 1];
+            const thickness = (i === 1) ? s1 : parseFloat(prevSurf.thickness);
         if (isFinite(thickness) && thickness !== 0) {
             h = h - thickness * alpha / n_prev;
         }
-            const surf = normalizedRows[i];
-            const prevSurf = normalizedRows[i - 1];
-            const isStop = surf['object type'] === 'Stop' || surf.object === 'Stop';
-            const thickness = (i === 1) ? s1 : parseFloat(prevSurf.thickness);
             const N_after = getRefractiveIndexFromSurface(surf, wavelength) || 1.0;
             const radius = surf.radius === 'INF' ? Infinity : parseFloat(surf.radius);
         if (isFinite(radius) && radius !== 0) {

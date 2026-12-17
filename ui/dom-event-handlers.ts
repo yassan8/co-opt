@@ -137,6 +137,7 @@ import {
     saveSystemConfigurations as saveSystemConfigurationsFromTableConfig,
     saveCurrentToActiveConfiguration as saveCurrentToActiveConfigurationFromTableConfig,
     loadActiveConfigurationToTables as loadActiveConfigurationToTablesFromTableConfig,
+    waitForLensTableBuild,
     clearAllPersistedState,
     getLensSectionInputBinding,
     normalizeLensSectionAnalysisInputs,
@@ -1772,10 +1773,14 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
             } catch (_) {}
             try {
                 const tableOptical = w.tableOpticalSystem || w.opticalSystemTabulator;
-                if (tableOptical && typeof tableOptical.replaceData === 'function') {
-                    await Promise.resolve(tableOptical.replaceData(Array.isArray(effectiveOpticalSystem) ? effectiveOpticalSystem : []));
-                } else if (tableOptical && typeof tableOptical.setData === 'function') {
-                    await Promise.resolve(tableOptical.setData(Array.isArray(effectiveOpticalSystem) ? effectiveOpticalSystem : []));
+                if (tableOptical?.initialized === false) await waitForLensTableBuild(tableOptical);
+                if (isStaleLoadSession()) return false;
+                if (tableOptical && !tableOptical.destroyed && tableOptical === (w.tableOpticalSystem || w.opticalSystemTabulator)) {
+                    if (typeof tableOptical.replaceData === 'function') {
+                        await tableOptical.replaceData(Array.isArray(effectiveOpticalSystem) ? effectiveOpticalSystem : []);
+                    } else if (typeof tableOptical.setData === 'function') {
+                        await tableOptical.setData(Array.isArray(effectiveOpticalSystem) ? effectiveOpticalSystem : []);
+                    }
                 }
             } catch (_) {}
             try {

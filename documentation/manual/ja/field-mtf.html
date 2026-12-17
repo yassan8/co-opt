@@ -1,5 +1,7 @@
 <h1>視野別MTF</h1>
+<p>像側アフォーカルでは評価周波数を cycles/mrad で最大6個、コンマで区切って入力します。横軸はXまたはY軸上の角度視野では画角、それ以外は視野番号です。 <a href="wavefront.html#afocal">基準平面の選び方</a></p>
 <!-- src/app/MtfAnalysisPage.tsx -->
+<p>初期周波数は10、30、60 lp/mmです。<a href="mtf.html#methods">MTFの計算法</a>と同じ回折・幾何の選択ができます。</p>
 <h2 id="command-example">コマンドで試す</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
 <p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
@@ -7,7 +9,7 @@
 <p>周波数の一つを20 lp/mmに設定して表示します。同じ周波数の曲線を視野中心から周辺へたどり、コントラストの変化を読みます。</p>
 <h2 id="s2-25">視野に対するMTFの設定と操作</h2>
 <figure>
-<img src="../images/ce1e8a35f20f.png" alt="図41 視野に対するMTFの設定画面" loading="lazy">
+<img src="../images/ja-field-mtf-setup-6c39570427d0.png" alt="図41 視野に対するMTFの設定画面" loading="lazy">
 <figcaption>
 <p>図41　視野に対するMTFの設定画面</p>
 </figcaption>
@@ -19,7 +21,7 @@
 </ol>
 <h2 id="s2-26">視野に対するMTFの結果の読み方</h2>
 <figure>
-<img src="../images/72f40f1acf7b.png" alt="図42 視野に対するMTFの解析結果" loading="lazy">
+<img src="../images/ja-field-mtf-1-2f9265841553.png" alt="図42 視野に対するMTFの解析結果" loading="lazy">
 <figcaption>
 <p>図42　視野に対するMTFの解析結果</p>
 </figcaption>

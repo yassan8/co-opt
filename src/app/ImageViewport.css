@@ -18,7 +18,8 @@
 .image-viewport:focus-visible {outline:2px solid #2563eb; outline-offset:1px;}
 .image-viewport[data-overflow=true] {cursor:grab;}
 .image-viewport[data-overflow=true]:active {cursor:grabbing;}
-.image-simulation-page .image-viewport > :is(.image-simulation-wipe,.image-simulation-single,canvas) {
+.image-simulation-page .image-target-svg { display:block; width:100%; height:auto; pointer-events:none; }
+.image-simulation-page .image-viewport > :is(.image-simulation-wipe,.image-simulation-single,canvas,.image-target-svg) {
   width:var(--image-display-width);
   max-width:none;
   height:auto;

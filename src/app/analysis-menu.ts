@@ -2,10 +2,10 @@ export const WIN_ANALYSIS_GROUPS = [
   {
     id: 'image-quality', label: 'Image Quality', items: [
       { value: 'spot-diagram', label: 'Spot Diagram' },
-      { value: 'psf', label: 'PSF', beta: true },
+      { value: 'psf', label: 'PSF' },
       { value: 'multi-field-psf', label: 'Multi-Field PSF' },
-      { value: 'mtf', label: 'MTF', beta: true },
-      { value: 'field-mtf', label: 'Field MTF', beta: true },
+      { value: 'mtf', label: 'MTF' },
+      { value: 'field-mtf', label: 'Field MTF' },
       { value: 'relative-illumination', label: 'Relative Illumination' },
     ],
   },
@@ -17,8 +17,9 @@ export const WIN_ANALYSIS_GROUPS = [
       { value: 'chromatic-focus', label: 'Chromatic Aberration Map' },
       { value: 'transverse-aberration', label: 'Transverse Aberration' },
       { value: 'integrated-aberration', label: 'Integrated Aberration' },
-      { value: 'opd-fan', label: 'OPD Fan', beta: true },
-      { value: 'opd', label: 'OPD', beta: true },
+      { value: 'opd-fan', label: 'OPD Fan' },
+      { value: 'opd', label: 'OPD' },
+      { value: 'zernike', label: 'Zernike fitting' },
     ],
   },
   {
@@ -26,20 +27,20 @@ export const WIN_ANALYSIS_GROUPS = [
       { value: 'distortion', label: 'Distortion' },
       { value: 'distortion-grid', label: 'Grid Distortion' },
       { value: 'through-focus-spot', label: 'Through-Focus Spot' },
-      { value: 'through-focus-mtf', label: 'Through-Focus MTF', beta: true },
+      { value: 'through-focus-mtf', label: 'Through-Focus MTF' },
     ],
   },
   {
     id: 'simulation', label: 'Simulation', items: [
-      { value: 'image-simulation', label: 'Image Simulation', beta: true },
+      { value: 'image-simulation', label: 'Image Simulation' },
       { value: 'ghost', label: 'Ghost Analysis' },
-      { value: 'coherent-interferometer', label: 'Coherent Signal', beta: true },
+      { value: 'coherent-interferometer', label: 'Interferogram', beta: true },
     ],
   },
   {
     id: 'engineering', label: 'Engineering', items: [
-      { value: 'sensitivity-analysis', label: 'Sensitivity Analysis', beta: true },
-      { value: 'tolerance-analysis', label: 'Tolerance Analysis', beta: true },
+      { value: 'sensitivity-analysis', label: 'Sensitivity Analysis' },
+      { value: 'tolerance-analysis', label: 'Tolerance Analysis' },
     ],
   },
 ];

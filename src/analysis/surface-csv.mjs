@@ -2,8 +2,18 @@
 // Numerical cells keep the full round-trip representation.
 export function* surfaceRows(data) {
   const value=data.result?.result??data.result;
+  if (value?.powerMode && Array.isArray(value.points)) {
+    const {surfaceId,powerMode,powerReference,wavelengthNm}=value;
+    for (const {radiusMm,powerDptr,issue} of value.points) {
+      yield {surfaceId,powerMode,powerReference,wavelengthNm,radiusMm,powerDptr,
+        status:powerDptr!=null?'ok':issue?.code??'undefined',configurationId:data.model.configurationId,
+        backend:data.conditions.backend,requestSha256:data.conditions.requestSha256,documentSha256:data.model.documentSha256};
+    }
+    return;
+  }
   if (value?.sagMm) {
-    const {surfaceId,xMm,yMm,sagMm,invalidIndices}=value;
+    const {surfaceId,yMm,sagMm,invalidIndices}=value;
+    const xMm=Array.isArray(value.xMm)?value.xMm:[value.xMm];
     const invalid=new Set(invalidIndices);
     for(let j=0;j<yMm.length;j++) for(let i=0;i<xMm.length;i++) {
       const index=j*xMm.length+i;

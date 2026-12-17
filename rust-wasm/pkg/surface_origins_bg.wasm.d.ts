@@ -105,6 +105,7 @@ export const requirement_edge_shapes: (a: number, b: number, c: number, d: numbe
 export const requirement_endpoints: (a: number, b: number, c: number) => [number, number];
 export const requirement_fringe: (a: number, b: number, c: number) => number;
 export const requirement_geometry: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+export const requirement_hfov: (a: number, b: number) => number;
 export const requirement_limits: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const requirement_mtf: (a: number, b: number, c: number) => number;
 export const requirement_paraxial: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];

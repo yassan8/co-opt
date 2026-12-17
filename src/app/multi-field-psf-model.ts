@@ -1,3 +1,4 @@
+import {mapPixel,type MapRamp} from '../shared/map-palette.ts';
 import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { PSFPlotter } from '../../evaluation/psf/psf-plot.ts';
 
@@ -32,7 +33,23 @@ export type MultiFieldPsfImage = {
   };
 };
 
-export type FieldPsfRaster = MultiFieldPsfImage & { pixelSizeUm: number };
+export type FieldPsfRaster = MultiFieldPsfImage & { pixelSizeUm: number;intensityMap?:boolean };
+// intensity_rgba encodes the scalar PSF as blue → green → red. Its piecewise
+// linear code is (255 + R - B) / 510 on both halves, also after the linear
+// rotation filter. Keep RGB wavelength images completely outside this path.
+export function fieldPsfPixels(image:FieldPsfRaster,ramp:MapRamp) {
+  const {rgba}=image;
+  if(!image.intensityMap)return rgba.buffer instanceof ArrayBuffer
+    ? new Uint8ClampedArray(rgba.buffer,rgba.byteOffset,rgba.length)
+    : new Uint8ClampedArray(rgba);
+  const out=new Uint8ClampedArray(rgba.length);
+  for(let i=0;i<out.length;i+=4) {
+    if(!(rgba[i]||rgba[i+1]||rgba[i+2])){out[i+3]=255;continue;}
+    mapPixel(ramp.bytes,out,i,(255+rgba[i]-rgba[i+2])/510);
+  }
+  return out;
+}
+
 
 // Raster edges enclose N pixel cells. The hybrid detector can choose a
 // different pitch at each field, even when the arrays have identical sizes.

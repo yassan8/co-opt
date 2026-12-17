@@ -1,3 +1,5 @@
+import {mapRamp} from '../shared/map-palette';
+import {useMapPalette} from '../shared/use-map-palette';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { displaySurfaceNumber, surfaceIdentity } from '../../data/optical-subsystems';
 import { useSurfaceContext } from './SurfaceSession';
@@ -10,7 +12,7 @@ import { surfaceCsv } from '../analysis/surface-csv.mjs';
 import { runSurfaceWorker } from '../analysis/surface-worker-client.mjs';
 import { executionReport, type Engine } from '../shared/execution';
 import { ExecutionDetails } from './ExecutionPanel';
-import { color, paintMap, section, type SagGrid, type ClearAperture } from './sag-plot';
+import { paintMap, section, type SagGrid, type ClearAperture } from './sag-plot';
 import './surface-sag.css';
 
 const divisions=[0,0.25,0.5,0.75,1];
@@ -30,7 +32,9 @@ function HeightMap({grid:g,aperture}:{grid:SagGrid;aperture:ClearAperture}) {
   const {gridSize:n,xMm,yMm,minMm:lo,maxMm:hi}=g;
   const canvas=useRef<HTMLCanvasElement>(null);
   const [index,setIndex]=useState((n*n-1)/2);
-  useEffect(()=>{if(canvas.current)paintMap(canvas.current,g,aperture);},[g,aperture]);
+  const name=useMapPalette();
+  const ramp=useMemo(()=>mapRamp(name,lo<0&&hi>0?'signed':'intensity',lo,hi),[name,lo,hi]);
+  useEffect(()=>{if(canvas.current)paintMap(canvas.current,g,aperture,ramp);},[g,aperture,ramp]);
   const i=index%n,j=Math.floor(index/n);
   const x=xMm[n-1],y=yMm[n-1];
   // Draw one millimetre equally long in both directions.
@@ -48,8 +52,8 @@ function HeightMap({grid:g,aperture}:{grid:SagGrid;aperture:ClearAperture}) {
         event.preventDefault();
         setIndex(clamp(j+d[1])*n+clamp(i+d[0]));
       }}>
-      <defs><linearGradient id={id}>{Array.from({length:6},(_,k)=>
-        <stop key={k} offset={k/5} stopColor={'rgb('+color(hi===lo?0.5:k/5).join(',')+')'}/>)}</linearGradient></defs>
+      <defs><linearGradient id={id}>{ramp.colors.map((v,k)=>k%5===0&&
+        <stop key={k} offset={k/255} stopColor={hi===lo?ramp.colors[128]:v}/>)}</linearGradient></defs>
       <text x={left} y={top-6}>Y (mm)</text>
       <text x="201" y={top+height+33} textAnchor="middle">X (mm)</text>
       <rect className="sag-frame" x={left} y={top} width={width} height={height}/>

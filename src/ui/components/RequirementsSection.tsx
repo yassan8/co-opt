@@ -1,6 +1,7 @@
+import {isZoneMetric} from '../../../data/zone-operands';
+import { zernikeOptions } from '../../analysis/zernike-terms';
 import { ParaxialEstimate, usesVertexPower } from './ParaxialEstimate';
 import {SurfaceSession} from '../../app/SurfaceSession';
-import { DiagramTarget } from './DiagramTarget';
 import { isDiagramMetric } from '../../../data/curve-operand-definitions';
 import { PhoneRequirements,PhoneField } from './PhoneRequirements';
 import { usePhoneLayout } from '../../app/PhoneLayout';
@@ -12,23 +13,12 @@ import { useEffect, useRef, useState } from 'react';
 import { LensSheet, type SheetCell, type SheetEdit } from './LensSheet';
 import { InspectorManager, OPERAND_DEFINITIONS } from '../../../ui/editors/merit-function-inspector';
 import { connectedRequirementOptions } from '../../../ui/editors/connected-requirement-options';
-import { isConnectedOperand } from '../../../data/connected-operand-definitions';
+import { PhaseDetails } from './PhaseDetails';
+import { isConnectedOperand, isPhaseOperand } from '../../../data/connected-operand-definitions';
 
 type RequirementRow = Record<string, any>;
 type SelectOption = { value: string; label: string };
 const REQUIREMENT_OPERAND_KEYS = InspectorManager.getAvailableOperands();
-const ZERNIKE_NOLL_LABELS = [
-  '0: RMS (Remove P&T)', '1: Piston [0,0]', '2: Tilt Y [1,-1]', '3: Tilt X [1,1]',
-  '4: Astigmatism [2,-2]', '5: Defocus [2,0]', '6: Astigmatism [2,2]',
-  '7: Coma Y [3,-1]', '8: Coma X [3,1]', '9: Trefoil Y [3,-3]', '10: Trefoil X [3,3]',
-  '11: Spherical [4,0]', '12: Secondary Astig [4,2]', '13: Secondary Astig [4,-2]',
-  '14: Secondary Coma [4,4]', '15: Secondary Coma [4,-4]', '16: [5,-1]', '17: [5,1]',
-  '18: [5,-3]', '19: [5,3]', '20: [5,-5]', '21: [5,5]', '22: Secondary Spherical [6,0]',
-  '23: [6,2]', '24: [6,-2]', '25: [6,4]', '26: [6,-4]', '27: [6,6]', '28: [6,-6]',
-  '29: [7,-1]', '30: [7,1]', '31: [7,-3]', '32: [7,3]', '33: [7,-5]', '34: [7,5]',
-  '35: [7,-7]', '36: [7,7]', '37: Tertiary Spherical [8,0]'
-];
-
 const cloneRows = (rows: any): RequirementRow[] => {
   try { return JSON.parse(JSON.stringify(Array.isArray(rows) ? rows : [])); } catch (_) { return []; }
 };
@@ -168,6 +158,9 @@ const getHeightOptions = (row: RequirementRow): SelectOption[] | null => {
 
 const getOperandDefaults = (operand: string, row: RequirementRow): RequirementRow => {
   if (['MTFT', 'MTFS', 'MTFA'].includes(operand)) return { param1: '', param2: '1', param3: '', param4: '10', param5: '32' };
+  if (operand==='PHASE_DIFF')return {param1:'',param2:'550',param3:'',param4:'0',param5:'0'};
+  if (operand==='PHASE_PV'||operand==='PHASE_RMS')return {param1:'',param2:'500',param3:'600',param4:'101',param5:'0'};
+  if (isZoneMetric(operand)) return {param1:'',param2:'surface',param3:'1',param4:'0',param5:'',wavelengthScope:'PRIMARY'};
   if (isDiagramMetric(operand)) return {param1:'',param2:'',param3:'0.5',param4:'',param5:''};
   if (operand === 'TA_RMS_UM') return { param1: '', param2: '1', param3: '', param4: '' };
   if (operand === 'OPD_RMS_WAVES') return { param1: '', param2: '1', param3: '', param4: '' };
@@ -195,7 +188,6 @@ function optionCell(raw:unknown, options:SelectOption[], allowText=false, litera
 
 export default function RequirementsSection() {
   const phone=usePhoneLayout();
-  const [diagram,setDiagram]=useState(false);
   const [full,setFull]=useState(false);
   const [rows, setRows] = useState<RequirementRow[]>([]);
   const [matrixOpen,setMatrixOpen] = useState(false);
@@ -437,11 +429,7 @@ export default function RequirementsSection() {
   };
   const compact=phone && !full;
   return <>
-    {diagram && <DiagramTarget close={()=>setDiagram(false)} save={row=>{
-      commitRows([...rows,{...row,id:rows.length+1}]);
-      setDiagram(false);setSelection(new Set());setSelectedId(null);setExpandedId(null);
-    }}/>}
-    {compact && <PhoneRequirements rows={rows} cells={cells} headings={headings} diagram={()=>setDiagram(true)}
+    {compact && <PhoneRequirements rows={rows} cells={cells} headings={headings}
       selected={selectedIndex} select={id=>{setSelectedId(id);setExpandedId(id);setMatrixOpen(false);setSelection(new Set());}}
       add={addRequirement} change={applyEdits} remove={deleteSelected} save={commitRows}
       recalculate={recalculate} full={()=>setFull(true)}
@@ -453,7 +441,6 @@ export default function RequirementsSection() {
       {phone && <div className="phone-target-tools"><button type="button" onClick={()=>setFull(false)}>{uiText('Compact columns')}</button></div>}
       <div className="merit-function-buttons-container ide-toolbar window-commandbar" role="toolbar" aria-label={uiText("Requirements controls")}>
         <button className="window-primary-action" type="button" onClick={addRequirement}>{uiText("Add requirement")}</button>
-        <button type="button" onClick={()=>setDiagram(true)}>{uiText("Target on diagram")}</button>
         <button type="button" className="requirements-react-detailsButton" disabled={!rows.some(row=>row.rowType!=='memo') || selected?.rowType==='memo'}
           aria-expanded={!!detailed} onClick={()=>{
             setMatrixOpen(false);
@@ -581,6 +568,11 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     const description = String(parameter?.description ?? '');
     const connected=connectedRequirementOptions(row,key);
     if(connected) return connected;
+    if (isZoneMetric(operand)) {
+      if(key==='param2')return [{value:'surface',label:uiText('Surface only')},{value:'system',label:uiText('Entire system')}];
+      if(key==='param3')return getOpticalRows(row.configId).slice(1,-1).map((r,i)=>({value:String(i+1),
+        label:'S'+(i+1)+(r?.comment?' · '+r.comment:'')}));
+    }
     if ((label === 'Field idx' || label === 'Object idx') && fieldOptions.length > 0) return fieldOptions;
     if (label === 'Axis') return [{ value: '', label: '(Default)' }, { value: 'X', label: 'X' }, { value: 'Y', label: 'Y' }];
     if (label === 'MTF Type') return ['MTFT', 'MTFS', 'MTFA'].map((value) => ({ value, label: operandLabel(value) }));
@@ -589,7 +581,7 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     if (label === 'Raynum') return ['11', '21', '51', '101', '501'].map((value) => ({ value, label: value }));
     if (label === 'Unit') return [{ value: '', label: '(default waves)' }, { value: 'waves', label: 'waves' }, { value: 'um', label: 'µm' }];
     if (label === 'Sampling') return ['16', '32', '64', '128', '256', '512', '1024', '2048', '4096'].map((value) => ({ value, label: `${value}×${value}` }));
-    if (label === 'n (Noll)') return ZERNIKE_NOLL_LABELS.map((option, index) => ({ value: String(index), label: option.replace(/^(\d+: )([^[]+?)(\s*\[.*|$)/,(_,n,term,indices)=>n+uiText(term)+indices) }));
+    if (operand === 'ZERN_COEFF' && key === 'param5') return zernikeOptions(String(row[key]??''),uiText);
     if (label === 'Mode' && ['GAP', 'THIC', 'ALL_EDGE_AIR', 'ALL_EDGE_ELEMENT', 'RADI_ALL'].includes(operand)) return [{ value: 'MIN', label: 'Min' }, { value: 'MAX', label: 'Max' }];
     if (label === 'Mode') {
       if (operand === 'PP1' || operand === 'PP2') return [{ value: '', label: 'Surface Range' }, { value: 'ZG', label: 'Zoom Group' }];
@@ -651,12 +643,24 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     ...parameters.filter((parameter:any)=>![wavelengthParamKey,fieldParamKey].includes(String(parameter?.key??'')))
       .map(parameterControl).filter((item:ReturnType<typeof parameterControl>)=>item!==null)
   ];
+  const powerRow=isZoneMetric(row.operand)?getOpticalRows(row.configId)[Number(row.param3)]:null;
+  const zones=powerRow?.shape?.base?.zones;
+  const zonePick=Array.isArray(zones)&&<label className="requirement-rationale">{uiText('Use zone radii')}
+    <select value="" onChange={e=>{if(e.target.value==='')return;
+      const i=Number(e.target.value);patch({param4:String(zones[i].innerMm),param5:String(zones[i+1]?.innerMm??powerRow.semidia)});
+    }}>
+      <option value="">—</option>
+      {zones.map((z:any,i:number)=><option key={z.id} value={String(i)}>{i+1} · {z.innerMm} – {zones[i+1]?.innerMm??powerRow.semidia} mm</option>)}
+    </select>
+  </label>;
   const estimate=usesVertexPower(row.operand) && <ParaxialEstimate rows={getOpticalRows(row.configId)} />;
   const rationale=<label className="requirement-rationale">{uiText('Rationale')}<textarea value={String(row.rationale??'')}
       onChange={event=>patch({rationale:event.target.value},false)}/></label>;
   if (compact) return <>
     {fields.map(({label,cell,key})=><PhoneField key={key} cell={cell} label={label} change={value=>patch({[key]:value})}/>)}
     {estimate}
+    {zonePick}
+    {isPhaseOperand(row.operand)&&<PhaseDetails row={{...row,operand:row.operand}}/>}
     {rationale}
   </>;
   return <div className="requirement-detail-sheet record-sheet">
@@ -665,6 +669,7 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
       selectedRow={Math.min(selectedParam,fields.length-1)} onSelectRow={setSelectedParam}
       apply={edits=>patch(Object.fromEntries(edits.map(edit=>[fields[edit.r].key,edit.value])))}/>
     {estimate}
-    {rationale}
+    {zonePick}
+    {isPhaseOperand(row.operand)?<div className="phase-detail-side"><PhaseDetails row={{...row,operand:row.operand}}/><details><summary>{uiText('Rationale')}</summary>{rationale}</details></div>:rationale}
   </div>;
 }

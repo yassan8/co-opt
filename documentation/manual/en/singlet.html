@@ -1,21 +1,19 @@
 <h1>Enter and verify a singlet</h1>
 <!-- raytracing/core/ray-paraxial.ts, src/ui/components/DesignIntentSection.tsx -->
-<h2 id="s1-13">Enter a single lens using Blocks.</h2>
+<h2 id="s1-13">Read the singlet in the lens data editor</h2>
+<p>Download the <a href="../examples/bk7-singlet.json" download>singlet design</a> and open it with File → Open. In Design Intent select the BK7 singlet configuration. The four rows use millimetres.</p>
 <figure>
-<img src="../images/2a4b58b837d1.png" alt="Figure 10. A singlet defined using design blocks" loading="lazy">
-<figcaption>
-<p>Figure 10. A singlet defined using design blocks</p>
-</figcaption>
+<img src="../images/en-singlet-0-7c98af30831c.png" loading="lazy" alt="Figure 10. S1 and S2 bound the N-BK7 lens. S3 is the image plane.">
+<figcaption>Figure 10. S1 and S2 bound the N-BK7 lens. S3 is the image plane.</figcaption>
 </figure>
-<ol><li>In Design Intent’s Lens train, arrange Object Surface, Stop, Lens, Gap, and Image Surface in the correct order.</li>
-<li>Enter R1=50, R2=-50, CT=5, and Glass=N-BK7 for the lens. Set the SD of the Stop to 5, and the SDs of the Lenses to 6 for SD1 and SD2 to 6.</li>
-<li>Set the Gap to 47.54, and the radius of the image plane to 8. Assume the ObjectSurface is at infinity.</li>
-</ol>
-<p>R represents the radius of curvature, CT represents the central thickness, and SD represents the radius, not the diameter. The two Lens surfaces are arranged as Surf 2 and Surf 3, and the Image becomes Surf 4. The Gap is reflected from the distance between the previous surface and the next surface, rather than being added to the surface itself.</p>
-<p>The System Check at the bottom of the screen may indicate a shortage of physical Sources/Detectors. In conventional sequential lens analysis, Sources and Fields are used. If calculating physical interference signals, add Detectors such as BroadbandSources. It is necessary to distinguish between the inputs required for each type of analysis.</p>
-<h2 id="s1-14">Align the numerical values with those from single-lens experiments.</h2>
+<ul><li>S0 is an object at infinity.</li>
+<li>S1 has radius +50, thickness 5 and material N-BK7. The stop radius is 5, giving a diameter of 10.</li>
+<li>S2 has radius −50, material AIR and aperture radius 10. The gap to the image plane is 47.536224.</li>
+<li>S3 is a plane with aperture radius 10. INF denotes a plane radius.</li></ul>
+<p>In View → System Console, run <code>FIR</code> at the primary wavelength of 0.5875618 µm.</p>
+<h2 id="s1-14">Check the paraxial data</h2>
 <figure>
-<img src="../images/7007b8d5cb01.png" alt="Figure 11. Paraxial data for the singlet" loading="lazy">
+<img src="../images/en-singlet-1-6e31fea6a312.png" alt="Figure 11. Paraxial data for the singlet" loading="lazy">
 <figcaption>
 <p>Figure 11. Paraxial data for the singlet</p>
 </figcaption>
@@ -25,7 +23,7 @@
 <thead>
 <tr>
 <th><strong>Item</strong></th>
-<th><strong>Results of the exercises in this book.</strong></th>
+<th><strong>Reference value</strong></th>
 </tr>
 </thead>
 <tbody>
@@ -52,5 +50,5 @@
 </tbody>
 </table>
 </div>
-<p>System Data serves as a way to verify the near-axis length at the standard wavelength. The input image plane distance of 47.54 mm is close to the BFL calculated here. Since the best focal point of actual rays is affected by spherical aberration, the minimum position of the near-axis BFL and spot may not always coincide perfectly.</p>
-<p>An example where the default FL is displayed as 49.117998 in Requirements may occur when the evaluation range, such as Wave=ALL, differs from the System Data. When making comparisons, ensure that the same wavelength, axis, target surface, and configuration are used. Before assuming a difference in numerical digits as a calculation error, confirm the conditions.</p>
+<p>Effective focal length (EFL) and back focal length (BFL) are paraxial quantities at the primary wavelength. The image plane is at the paraxial focus. Spherical aberration may shift the minimum spot away from that plane.</p>
+<p>Match configuration, surfaces and wavelength when checking Requirements. For the three-wavelength analysis use the <a href="source.html">source example</a>.</p>

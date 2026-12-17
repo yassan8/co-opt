@@ -1,5 +1,7 @@
 #![recursion_limit = "512"]
 
+mod angular;
+mod afocal;
 mod pupil_transfer;
 mod wire;
 pub mod parallel;
@@ -1972,6 +1974,8 @@ mod wavefront_reference_tests {
 struct NativeOpdMapWasmResponseForScalar {
     backend: String,
     reference_mode: String,
+    #[serde(default)]
+    afocal_plane: Option<afocal::Plane>,
     #[serde(default)]
     chief_reference_mode: Option<String>,
     #[serde(default)]
@@ -9998,6 +10002,7 @@ pub fn trace_image_height_finite_candidate_with_rows(
 /// object (including on errors) or serializing diagnostic matrices.
 #[derive(Default)]
 pub struct PsfPupil {
+    angular_rays: Vec<Option<angular::Ray>>,
     pub raw: Vec<Vec<Option<f64>>>,
     pub display: Vec<Vec<Option<f64>>>,
     pub hit_x_mm: Vec<Vec<Option<f64>>>,
@@ -10116,6 +10121,10 @@ fn run_native_opd_map_value_with_rows(
     let mut primary_reference_geometry_applied = false;
     let chief_image_point_mode = reference_option("chiefImagePoint", "chief-ray-image-point");
     let optalix_reference = reference_mode == "optalix-direct";
+    let afocal_image = reference_mode == "afocal-image-space";
+    if afocal_image && (!req["referenceSphereGeometry"].is_null() || !req["pupilTransfer"].is_null()) {
+        return Err("Afocal OPD requires a plane and an angular transfer request".into());
+    }
     let reference_sphere_evaluation_surface = reference_option(
         "evaluationSurface", if optalix_reference { "target" } else { "pre-target" },
     );
@@ -10370,9 +10379,9 @@ fn run_native_opd_map_value_with_rows(
     )
     .unwrap_or(0.0);
     let height_object_x =
-        get_object_numeric(selected_object_map, &["xHeight", "x", "X"]).unwrap_or(0.0);
+        get_object_numeric(selected_object_map, &["xHeight", "xHeightAngle", "x", "X"]).unwrap_or(0.0);
     let height_object_y =
-        get_object_numeric(selected_object_map, &["yHeight", "y", "Y", "height"]).unwrap_or(0.0);
+        get_object_numeric(selected_object_map, &["yHeight", "yHeightAngle", "y", "Y", "height"]).unwrap_or(0.0);
 
     let (used_object_x, used_object_y) = if use_infinite_mode {
         if is_angle_object {
@@ -10409,29 +10418,6 @@ fn run_native_opd_map_value_with_rows(
         .unwrap_or_else(|| estimate_entrance_radius_from_rows(&rows))
         .clamp(0.01, 500.0);
     let sampling_radius = stop_radius.min(entrance_radius).max(0.01);
-
-    let finite_object_distance = {
-        let t0 = rows
-            .first()
-            .map(get_safe_thickness)
-            .unwrap_or(f64::NAN)
-            .abs();
-        if t0.is_finite() && t0 > 1e-9 {
-            t0
-        } else {
-            let z0 = packed_meta.row_origins.get(2).copied().unwrap_or(0.0).abs();
-            if z0.is_finite() && z0 > 1e-9 {
-                z0.max(1.0)
-            } else {
-                let stop_z = stop_center[2].abs();
-                if stop_z.is_finite() {
-                    (stop_z + 25.0).max(25.0)
-                } else {
-                    100.0
-                }
-            }
-        }
-    };
 
     let requested_pupil_sampling_mode = req_obj
         .get("pupilSamplingMode")
@@ -10816,7 +10802,14 @@ fn run_native_opd_map_value_with_rows(
                 ]);
             }
 
-            let object_pos = [used_object_x, used_object_y, -finite_object_distance];
+            // Packed vertices already include the distance from the object
+            // surface to S1. Launch on the actual object instead of subtracting
+            // that distance a second time.
+            let object_pos = [
+                used_object_x,
+                used_object_y,
+                object_plane_z + compute_object_surface_sag_native(&rows, used_object_x, used_object_y),
+            ];
             let mut aimed_stop = stop_target;
             let mut ray_dir = normalize3(
                 aimed_stop[0] - object_pos[0],
@@ -11690,7 +11683,22 @@ fn run_native_opd_map_value_with_rows(
             previous_state[7],
         ])
     });
+    let afocal_plane = if afocal_image {
+        let chief = chief_target_state.as_ref().ok_or("Afocal chief direction unavailable")?;
+        let plane = afocal::reference(req, rows, &packed_target, stop_surface_index, target_surface_index,
+            chief, wavelength_um, primary_reference_wavelength, used_object_index)?;
+        if req["__cooptAfocalPlaneOnly"] == true {
+            return serde_json::to_value(&plane).map_err(|e| e.to_string());
+        }
+        Some(plane)
+    } else { None };
+    let afocal_chief_distance = if let Some(plane) = &afocal_plane {
+        let state = chief_target_state.as_ref().ok_or("Missing chief ray")?;
+        plane.project(chief_image_point, [state[5],state[6],state[7]])
+            .ok_or("The chief ray cannot reach its afocal reference plane")?.0
+    } else { 0.0 };
     let focus_point_for_axis = |axis: usize| -> Option<[f64; 3]> {
+        if afocal_image { return None; }
         let chief_state = chief_prev_state.as_ref()?;
         if target_surface_index == 0 {
             return None;
@@ -11772,7 +11780,7 @@ fn run_native_opd_map_value_with_rows(
     };
     let (rms_best_focus_point, rms_best_focus_diagnostics) = {
         let chief_state = chief_prev_state.as_ref();
-        if target_surface_index == 0 || chief_state.is_none() {
+        if afocal_image || target_surface_index == 0 || chief_state.is_none() {
             (None, None)
         } else {
             let base_z = paraxial_image_point[2];
@@ -12006,6 +12014,7 @@ fn run_native_opd_map_value_with_rows(
         .and_then(value_to_f64)
         .filter(|position| position.is_finite());
     let derived_exit_pupil_position = configured_exit_pupil_position.or_else(|| {
+        if afocal_image { return None; }
         if reference_mode == "exit-pupil" {
             // EXPP is relative to paraxial focus. This plane, however, is
             // translated from the last vertex. An explicit position wins.
@@ -12162,7 +12171,7 @@ fn run_native_opd_map_value_with_rows(
             .and_then(|(center, _, _, exit_pupil_point)| {
                 reference_sphere_geometry_from_chief(*center, *exit_pupil_point)
             });
-    let primary_reference_geometry = if (reference_sphere_wavelength_mode == "primary-wavelength"
+    let primary_reference_geometry = if !afocal_image && (reference_sphere_wavelength_mode == "primary-wavelength"
         || reference_sphere_wavelength_mode == "fixed-primary"
         || reference_sphere_wavelength_mode == "fixed-midpoint")
         && req_obj
@@ -12313,7 +12322,7 @@ fn run_native_opd_map_value_with_rows(
     } else {
         None
     };
-    let axis_reference_geometry = if req_obj.get("referenceSphereGeometry").is_none()
+    let axis_reference_geometry = if !afocal_image && req_obj.get("referenceSphereGeometry").is_none()
         && req_obj
             .get("__cooptReferenceGeometryOnly")
             .and_then(|value| value.as_bool())
@@ -12687,6 +12696,8 @@ fn run_native_opd_map_value_with_rows(
     let mut pupil_mask_grid = vec![vec![None::<bool>; grid_size]; grid_size];
     let transfer_options=req_obj.get("pupilTransfer");
     let mut transfer_samples=transfer_options.map(|_| vec![None; grid_size*grid_size]);
+    let mut angular_rays = (afocal_image && psf_grid.is_some() && req.get("angularAnalysis").is_some())
+        .then(|| vec![None; grid_size*grid_size]);
     // Use the transmitted entrance pupil for collimated illumination. A disk
     // centered on the paraxial stop can miss an off-axis pupil entirely.
     let transfer_box = if transfer_options.is_some() && use_infinite_mode {
@@ -12924,6 +12935,40 @@ fn run_native_opd_map_value_with_rows(
                 }
             }
             if transfer_samples.is_some() {continue;}
+            if let Some(plane) = &afocal_plane {
+                let Some(state) = trace_checkpoints.previous_state else { continue; };
+                let p = [target_hit[2],target_hit[3],target_hit[4]];
+                let d = [state[5],state[6],state[7]];
+                let Some((distance,position,angle)) = plane.project(p,d) else { continue; };
+                // Subtract the phase of the incident plane wave if the launch
+                // origins were not already in a plane normal to its direction.
+                let incident = if use_infinite_mode {
+                    let delta = std::array::from_fn(|k| ray[k]-chief_start_dir[k]);
+                    1000.0 * object_space_n * afocal::dot(delta, infinite_direction)
+                } else { 0.0 };
+                let absolute = chief_opl - ray_opl - incident;
+                let corrected = absolute + 1000.0 * image_space_n * (afocal_chief_distance-distance);
+                let denominator = if opd_wave_normalization == "trace" {wavelength_um} else {opd_reference_wavelength_um};
+                if !corrected.is_finite() {continue;}
+                if let Some(rays) = &mut angular_rays {
+                    let incident = if use_infinite_mode {
+                        let delta = std::array::from_fn(|k| ray[k]-chief_start_dir[k]);
+                        [afocal::dot(delta,infinite_u_axis),afocal::dot(delta,infinite_v_axis)]
+                    } else {
+                        [ray[3],ray[4]]
+                    };
+                    rays[y*grid_size+x]=Some(angular::Ray {position,angle,incident,opd:corrected/wavelength_um});
+                }
+                unreferenced_grid[y][x] = Some(absolute/denominator);
+                raw_grid[y][x] = Some(corrected/denominator);
+                pupil_mask_grid[y][x] = Some(true);
+                reference_opd_sum_sq_um += corrected*corrected;
+                reference_corrected_sample_count += 1;
+                tracked_opd_sum_sq_um += absolute*absolute;
+                tracked_opd_sample_count += 1;
+                hit_count += 1;
+                continue;
+            }
             if let Some(chief_first_opl) = chief_first_surface_opl {
                 let marginal_first_state = trace_checkpoints.first_state;
                 if let Some(marginal_first_state) = marginal_first_state {
@@ -13454,6 +13499,7 @@ fn run_native_opd_map_value_with_rows(
     } else {
         0.0
     };
+    if afocal_image && hit_count == 0 { return Err("No transmitted rays reach the afocal plane".into()); }
     let mut sparse_entrance_warning: Option<String> = None;
     if use_infinite_mode && effective_pupil_sampling_mode == "entrance" && hit_rate < 0.35 {
         if hit_count == 0 {
@@ -13476,6 +13522,7 @@ fn run_native_opd_map_value_with_rows(
         &opd_display_mode,
     );
     if let Some(grid) = psf_grid {
+        grid.angular_rays = angular_rays.unwrap_or_default();
         grid.raw = raw_grid;
         grid.display = display_grid;
         grid.hit_x_mm = target_hit_x_grid_mm;
@@ -13484,6 +13531,10 @@ fn run_native_opd_map_value_with_rows(
             "wavelengthUm": wavelength_um,
             "opdReferenceWavelengthUm": opd_reference_wavelength_um,
             "referenceMode": reference_mode,
+            "afocalPlane": afocal_plane,
+            "imageSpaceIndex": image_space_n,
+            "usedObjectX": used_object_x,
+            "usedObjectY": used_object_y,
             "chiefReferenceMode": chief_reference_mode,
             "referenceSphereRadiusMm": selected_reference_geometry.as_ref().map(|(_, r, _)| *r),
             "referenceSphereCenter": selected_reference_geometry.as_ref().map(|(p, _, _)| *p),
@@ -13665,6 +13716,8 @@ fn run_native_opd_map_value_with_rows(
         "pupilNormalizationMode": pupil_normalization_mode,
         "exitPupilReferencePointMode": exit_pupil_reference_point_mode,
         "referenceMode": reference_mode,
+        "afocalPlane": afocal_plane,
+        "imageSpaceIndex": image_space_n,
         "referenceSphereCenter": selected_reference_geometry.as_ref().map(|(center, _, _)| *center),
         "referenceSphereRadiusMm": selected_reference_geometry.as_ref().map(|(_, radius, _)| *radius),
         "referenceSphereDirection": selected_reference_geometry.as_ref().map(|(_, _, direction)| *direction),
@@ -13696,7 +13749,7 @@ fn run_native_opd_map_value_with_rows(
         "transmittedPupilCenterUv": transmitted_pupil_center_uv.map(|(u, v)| [u, v]),
         "rawOpdGrid": to_json_grid(&raw_grid),
         "unreferencedOpdGrid": to_json_grid(&unreferenced_grid),
-        "referenceSphereOpdGrid": if omit_reference_sphere_opd_grid { Value::Null } else { to_json_grid(&reference_sphere_grid) },
+        "referenceSphereOpdGrid": if afocal_image || omit_reference_sphere_opd_grid { Value::Null } else { to_json_grid(&reference_sphere_grid) },
         "displayOpdGrid": to_json_grid(&display_grid),
         "message": if let Some(warn) = sparse_entrance_warning.as_deref() {
             if prefer_entrance_sampling {
@@ -13770,7 +13823,11 @@ fn run_native_opd_map_value(req: &Value) -> Result<Value, String> {
 pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<KernelValue, KernelError> {
     let req: Value = serde_json::from_str(&req_json)
         .map_err(|e| wire::error(&format!("invalid request json: {}", e)))?;
-    let response = run_native_opd_map_value(&req).map_err(|message| wire::error(&message))?;
+    let response = if req.get("angularAnalysis").is_some() {
+        angular::run(&req)
+    } else {
+        run_native_opd_map_value(&req)
+    }.map_err(|message| wire::error(&message))?;
     wire::object(&response)
 }
 
@@ -13794,6 +13851,8 @@ pub fn run_native_opd_rms_waves_wasm_json(req_json: String) -> Result<KernelValu
     wire::object(&serde_json::json!({
         "backend": format!("{}+scalar-rms", map_response.backend),
         "chiefReferenceMode": map_response.chief_reference_mode,
+        "referenceMode": map_response.reference_mode,
+        "afocalPlane": map_response.afocal_plane,
         "transmittedPupilCenterUv": map_response.transmitted_pupil_center_uv,
         "chiefRayLaunchOrigin": map_response.chief_ray_launch_origin,
         "sampleRayLaunchOriginApplied": map_response.sample_ray_launch_origin_applied,

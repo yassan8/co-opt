@@ -18,7 +18,7 @@ This model reconstructs Example 1 from the published patent application. The pro
 
 ## Design on a phone
 
-In the Web app select Settings → View → Workspace layout → Phone layout. Tap cells to edit curvature radii, thicknesses, air gaps and glass ranges. Open Targets to set effective focal length limits or pick a point on an aberration diagram. [Requirements guide](https://yassan8.github.io/co-opt/manual/en/requirements.html)
+In the Web app select Settings → View → Workspace layout → Phone layout. Tap cells to edit curvature radii, thicknesses, air gaps and glass ranges. Open Targets to set effective focal length limits and edit numeric constraints. [Requirements guide](https://yassan8.github.io/co-opt/manual/en/requirements.html)
 
 ## Analyze and optimize
 

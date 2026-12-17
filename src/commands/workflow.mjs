@@ -1,3 +1,4 @@
+import { imageSpaceInput } from '../analysis/image-space.mjs';
 import { openSurfaceProject, saveSurfaceProject, checkSurfaceRow } from '../analysis/surface-contract.mjs';
 import { savedOperations } from '../analysis/operation-schema.mjs';
 import { WIN_ANALYSIS_ITEMS } from '../app/analysis-menu';
@@ -23,13 +24,13 @@ async function load(model) {
     'active configuration', timeoutDefault);
 }
 
-function design(id) {
+function design(id, name, parameters) {
   const system = window.loadSystemConfigurations();
   const config = system.configurations.find(c => String(c.id) === String(id ?? system.activeConfigId));
   if (!config) throw new Error('No matching configuration: ' + id);
   const opticalSystemRows=primaryTraceRows(config) ?? config.opticalSystem ?? [];
   opticalSystemRows.forEach(checkSurfaceRow);
-  return { opticalSystemRows,
+  return { ...imageSpaceInput(config.systemData,name,parameters), opticalSystemRows,
     objectRows: config.object ?? [], sourceRows: config.source ?? [] };
 }
 
@@ -94,7 +95,7 @@ export async function runWorkflow(job, options) {
         case 'compute': {
           if (!Object.hasOwn(calculators,step.name)) throw Error('Unknown calculator: '+step.name);
           const client=await import('../desktop/ipc/client.ts');
-          data=captureValue(await client[calculators[step.name]]({...design(step.configurationId),...step.parameters}));
+          data=captureValue(await client[calculators[step.name]](design(step.configurationId, step.name, step.parameters)));
           break;
         }
         case 'surface':

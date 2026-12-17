@@ -1,21 +1,19 @@
 <h1>単レンズの入力と確認</h1>
 <!-- raytracing/core/ray-paraxial.ts, src/ui/components/DesignIntentSection.tsx -->
-<h2 id="s1-13">単レンズをBlocksで入力する</h2>
+<h2 id="s1-13">レンズデータエディタで単レンズを確認する</h2>
+<p><a href="../examples/bk7-singlet.json" download>単レンズの設計ファイル</a>を保存し、［ファイル］→［開く…］で読み込みます。［光学系編集］で構成を「BK7 singlet」に切り替え、次の4行を確認します。長さの単位は mm です。</p>
 <figure>
-<img src="../images/d9bd939279b8.png" alt="図10 単レンズをBlocksで入力します" loading="lazy">
-<figcaption>
-<p>図10　単レンズをBlocksで入力します</p>
-</figcaption>
+<img src="../images/ja-singlet-0-5ee01fa4dbe8.png" loading="lazy" alt="図10　S1とS2がN-BK7のレンズ、S3が像面です。">
+<figcaption>図10　S1とS2がN-BK7のレンズ、S3が像面です。</figcaption>
 </figure>
-<ol><li>光学系編集のLens trainでObject Surface、Stop、Lens、Gap、Image Surfaceの順を作ります。</li>
-<li>LensのR1=50、R2=-50、CT=5、Glass=N-BK7を入力します。StopのSD=5、LensのSD1とSD2=6とします。</li>
-<li>Gapを47.54、像面の半径を8にします。ObjectSurfaceは無限遠とします。</li>
-</ol>
-<p>Rは曲率半径、CTは中心厚、SDは半径であり直径ではありません。二つのLens面がSurf 2とSurf 3に展開され、ImageはSurf 4になります。Gapは面そのものを追加せず、直前の面から次の面への距離に反映されます。</p>
-<p>画面下のSystem Checkが物理Source/Detector不足を示すことがあります。通常の逐次レンズ解析ではSourceとFieldを用います。物理的な干渉信号を計算する場合はBroadbandSource等とDetectorを追加します。どちらの解析で必要な入力かを区別します。</p>
+<ul><li>S0 は無限遠物体です。</li>
+<li>S1 は曲率半径 +50、面間隔 5、媒質 N-BK7 です。絞りの開口半径は 5 で、直径は 10 です。</li>
+<li>S2 は曲率半径 −50、媒質 AIR です。次の像面までの距離は 47.536224、開口半径は 10 です。</li>
+<li>S3 は開口半径 10 の平面です。平面の曲率半径は INF と表示されます。</li></ul>
+<p>［表示］→［システムコンソール］で <code>FIR</code> を実行します。光源の基準波長は 0.5875618 µm です。</p>
 <h2 id="s1-14">単レンズ実習の数値を照合する</h2>
 <figure>
-<img src="../images/b3e59e676684.png" alt="図11 単レンズ実習の数値を照合します" loading="lazy">
+<img src="../images/ja-singlet-1-3002b4174c62.png" alt="図11 単レンズ実習の数値を照合します" loading="lazy">
 <figcaption>
 <p>図11　単レンズ実習の数値を照合します</p>
 </figcaption>
@@ -52,5 +50,5 @@
 </tbody>
 </table>
 </div>
-<p>System Dataは基準波長での近軸量を確認する入口です。入力した像面距離47.54 mmは、ここで求めたBFLに近い値です。実光線の最良焦点は球面収差の影響を受けるため、近軸BFLとスポットの最小位置が完全に一致するとは限りません。</p>
-<p>評価・制約で既定のFLが49.117998と表示される例は、Wave=ALLなどの評価範囲がSystem Dataと異なります。比較の際は同じ波長、軸、対象面、Configに揃えます。桁数の違いを計算誤差と判断する前に条件を確認します。</p>
+<p>有効焦点距離 EFL とバックフォーカス BFL は基準波長の近軸量です。ここでは像面を近軸焦点に置きました。球面収差があるため、スポットが最小になる位置は近軸焦点からずれることがあります。</p>
+<p>［評価・制約］で照合するときは、構成、対象面と波長をそろえます。3波長の解析は<a href="source.html">光源の設定例</a>を使います。</p>

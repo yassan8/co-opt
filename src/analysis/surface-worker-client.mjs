@@ -18,7 +18,7 @@ export function runSurfaceWorker(request,signal,onProgress=undefined) {
       if(data.progress){onProgress?.(data.progress);return;}
       dispose();
       if (data.error) reject(Object.assign(new Error(data.error),{diagnostic:data.diagnostic}));
-      else resolve(request.op==='sagMap'?{...data,webWorkersObserved:1}:data);
+      else resolve(['sagMap','zonePower'].includes(request.op)?{...data,webWorkersObserved:1}:data);
     };
     worker.onerror=e=>{dispose();reject(new Error(e.message||'Surface worker failed'));};
     try {worker.postMessage({request,expected:desktopKernels()?'native-rust':'rust-wasm'});}

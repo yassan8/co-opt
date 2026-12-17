@@ -48,6 +48,7 @@ export type RustRayTracingWasm = {
   requirement_profile?: typeof import('../../pkg/surface_origins.js').requirement_profile;
   requirement_zernike?: typeof import('../../pkg/surface_origins.js').requirement_zernike;
   requirement_endpoints?: typeof import('../../pkg/surface_origins.js').requirement_endpoints;
+  requirement_hfov?: typeof import('../../pkg/surface_origins.js').requirement_hfov;
   requirement_chief_angle?: typeof import('../../pkg/surface_origins.js').requirement_chief_angle;
   requirement_spot?: typeof import('../../pkg/surface_origins.js').requirement_spot;
   requirement_seidel_sum?: typeof import('../../pkg/surface_origins.js').requirement_seidel_sum;
@@ -625,6 +626,7 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           requirement_profile: mod.requirement_profile,
           requirement_zernike: mod.requirement_zernike,
           requirement_endpoints: mod.requirement_endpoints,
+          requirement_hfov: mod.requirement_hfov,
           requirement_chief_angle: mod.requirement_chief_angle,
           requirement_spot: mod.requirement_spot,
           requirement_seidel_sum: mod.requirement_seidel_sum,

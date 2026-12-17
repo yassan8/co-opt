@@ -22,7 +22,18 @@ function commit(configId:unknown, initial:Data, draft:SurfaceDraft, restore:bool
     commitDraft(group.rows,group,initial,draft,restore);
   },title);
 }
-const session={active:getActiveConfiguration,commit};
+function editSpace(id:unknown, enabled:boolean, plane:'exit-pupil'|'image-plane', title:string) {
+  commitSubsystemChange(project=>{
+    const c=project.configurations.find(cfg=>String(cfg.id)===String(project.activeConfigId));
+    if (!c || c.id!==id) throw Error('The active configuration changed. / 構成が変更されました。');
+    if (c.metadata?.locked) throw Error('Locked configuration / 読取専用の構成です。');
+    c.systemData = {...c.systemData, imageSpace:enabled?'afocal':'focal',afocalReferencePlane:plane};
+  },title);
+}
+const session={active:getActiveConfiguration,commit,editSpace};
+export function changeImageSpace(...args: Parameters<typeof editSpace>) {
+  connect().editSpace(...args);
+}
 type Workspace=Window&{__cooptSurfaceSession?:typeof session};
 export function installSurfaceSession(){
   const host=window as Workspace;
@@ -106,6 +117,7 @@ export function SurfaceSession({view,children}:{view:Exclude<SurfaceView,'shape'
   const {context,selected:quadrature,choose}=useSurfaceContext();
   if (!context) return view==='pupil'?<p>{t('逐次光学系を開いてください。','Open a sequential prescription.')}</p>:children;
   const {config,group,special,configured,revision}=context;
+  if(view==='opd' && config.systemData?.imageSpace==='afocal')return children;
   if(view!=='pupil'&&!special&&!configured)return children;
   const panel=<SurfaceEditor key={revision} view={view} config={config} group={group} start={1}/>;
   if(view==='pupil')return panel;

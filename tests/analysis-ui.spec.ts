@@ -61,7 +61,44 @@ test('glass map is reachable from the navigator and Analysis menu without a popu
   await page.mouse.down();
   await page.mouse.move(box.x+box.width*.65,box.y+box.height*.7,{steps:6});
   await page.mouse.up();
-  await expect(window.frameLocator('iframe').locator('output')).toContainText('Vd');
+  const mapDoc=window.frameLocator('iframe');
+  await expect(mapDoc.locator('output')).toContainText('νd');
+  await expect(mapDoc.getByText('クラウン／フリント境界',{exact:false})).toBeVisible();
+  const values=await chart.evaluate(el=>{
+    const host=el.parentElement as any;
+    return {shapes:host.layout.shapes.map(({x0,y0,x1,y1}:any)=>[x0,y0,x1,y1]),
+      title:host.layout.xaxis.title,measure:host.layout.yaxis.title};
+  });
+  expect(values.title).toContain('νd');expect(values.measure).toContain('nd');
+  expect(values.shapes.slice(0,3)).toEqual([[55,0,55,1.6],[55,1.6,50,1.6],[50,1.6,50,5]]);
+  expect(values.shapes).toHaveLength(3);
+  const displayed=mapDoc.locator('output');
+  const span=async()=>{
+    const range=(await displayed.innerText()).match(/νd ([\d.]+) – ([\d.]+)/);
+    return range?Number(range[2])-Number(range[1]):NaN;
+  };
+  const firstSpan=await span();
+  expect(firstSpan).toBeLessThan(40);
+  const bounds=(await chart.boundingBox())!;
+  await page.mouse.move(bounds.x+bounds.width*.75,bounds.y+bounds.height*.75);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x+bounds.width*.23,bounds.y+bounds.height*.35,{steps:6});
+  await page.mouse.up();
+  await expect.poll(span).toBeLessThan(firstSpan*.8);
+  await mapDoc.getByRole('button',{name:'全体表示',exact:true}).click();
+  await expect(displayed).toHaveCount(0);
+  // Sweep the visible chart until the pointer reaches a real catalog entry.
+  const found=await chart.evaluate((c)=>{
+    const canvas=c as HTMLCanvasElement, b=c.getBoundingClientRect();
+    const tip=c.parentElement!.querySelector('[role="tooltip"]')!;
+    for(let y=b.height*.5;y<b.height-54;y+=6) for(let x=b.width*.25;x<b.width-38;x+=8){
+      canvas.dispatchEvent(new PointerEvent('pointermove',{clientX:b.left+x,clientY:b.top+y,bubbles:true}));
+      const label=tip.textContent??'';
+      if(label.includes('\n')&&label.includes('νd '))return label;
+    }
+    return '';
+  });
+  expect(found).toMatch(/^.+  .+\nnd \d\.\d{5} +νd \d+\.\d{2}$/);
   expect(context.pages()).toHaveLength(1);
   await page.screenshot({path:info.outputPath('glass.png')});
 });

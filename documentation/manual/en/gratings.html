@@ -1,35 +1,25 @@
 <h1>Reflection gratings and RCWA</h1>
-<!-- analysis/grating-response.ts, analysis/rcwa-grating.ts, src/app/BroadbandSettingsPanel.tsx -->
-<h2 id="s4-5">Choosing a reflection grating model (development version)</h2>
+<!-- analysis/grating-response.ts, analysis/rcwa-grating.ts -->
+<p>This section describes saved optical models. See <a href="interference.html">Interferogram</a> for plane-wave inputs.</p>
+<h2 id="s4-5">Locate a reflective grating</h2>
+<p>This example uses a saved reflecting surface with a groove density and a diffraction order. Check the material and interaction in Design Intent. The two grating fields are hidden for ordinary spherical surfaces.</p>
 <figure>
-<img src="../images/f63afb2cec62.png" alt="Figure 60. Design Intent showing the optical path with a reflection grating in the development version." loading="lazy">
-<figcaption>
-<p>Figure 60. Design Intent showing the optical path with a reflection grating in the development version.</p>
-</figcaption>
+<img src="../images/en-gratings-0-b1afe932a1e5.png" loading="lazy" alt="Figure 60. The reflecting grating is on S1 in the lens data editor.">
+<figcaption>Figure 60. The reflecting grating is on S1 in the lens data editor.</figcaption>
 </figure>
-<p>For gratings, separate the geometric parameters that determine the diffraction direction from the response models that determine the efficiency and phase for different orders. Check the line density, order, incident direction, and the configuration of the Camera where the reflection occurs. Ensure that the units are consistent, matching lines/mm with nm or µm.</p>
-<p>Fixed efficiency is based on simple assumptions; the spectral table is a response measured or calculated under specific conditions; scalar-profile represents the phase screen of the groove shape; RCWA is the electromagnetic field calculation for periodic structures. Changing the model changes the meaning of the results.</p>
-<p>The example of Reflection_Grating_RCWA is used to verify the incident power and dispersion. Due to a single path, the System Check will display “Only one arm reaches the Detector”. This indicates that there are no conditions for obtaining interference signals from two beams. It does not mean that the calculation of reflection and refraction is invalid.</p>
-<h2 id="s4-6">Specifying RCWA geometry and polarization (development version)</h2>
+<h2 id="s4-6">Read the groove density and diffraction order</h2>
+<p>Open the extended data editor and select S1 in the per-surface view. A density of 300 lines/mm gives a period of 1/300 mm, about 3.33 µm. The order in the example is +1. Check the sign in the local surface frame.</p>
 <figure>
-<img src="../images/e5f2a74439a7.png" alt="Figure 61. Reflection grating controls in the development version." loading="lazy">
-<figcaption>
-<p>Figure 61. Reflection grating controls in the development version.</p>
-</figcaption>
+<img src="../images/en-gratings-1-302545e76dea.png" loading="lazy" alt="Figure 61. The surface equation and the two grating parameters on S1.">
+<figcaption>Figure 61. The surface equation and the two grating parameters on S1.</figcaption>
 </figure>
-<p>In Profile, choose a rectangle or wedge shape, and specify the groove depth, film thickness, and duty. Distinguish between Grooved film and Semi-infinite substrate in terms of their complex refractive indices. The figure shows a rectangular shape with grooves; this differs from a film with a uniform surface.</p>
-<p>TE refers to an electric field parallel to the groove, while TM refers to the corresponding orthogonal polarization. This is a hypothesis related to the local polarization basis of the grating, not the Jones calculation for the entire optical system. Do not force conical incidence or substrate imperfections to be replaced by a single TE/TM.</p>
-<p>For Half-orders N, use 2N+1 Fourier frequencies. In convergence checks, compare values with N+2 for wedges, and double the number of slices for wedges. Tolerance is the allowable difference in complex amplitudes. It does not guarantee the experimental error in product efficiency.</p>
-<h2 id="s4-7">Checking RCWA convergence (development version)</h2>
+<h2 id="s4-7">Compare surfaces</h2>
+<p>In Compare surfaces, a dash marks an inapplicable field. Order 0 is a valid value for specular reflection.</p>
 <figure>
-<img src="../images/ce0f42e10cc7.png" alt="Figure 62. Inspecting polarization-dependent efficiency and convergence in the development version." loading="lazy">
-<figcaption>
-<p>Figure 62. Inspecting polarization-dependent efficiency and convergence in the development version.</p>
-</figcaption>
+<img src="../images/en-gratings-2-57195d85adb9.png" loading="lazy" alt="Figure 62. Only S1 has a groove density and diffraction order.">
+<figcaption>Figure 62. Only S1 has a groove density and diffraction order.</figcaption>
 </figure>
-<p>Check TE/TM efficiency and convergence. Verify the reflection, transmission, absorption residuals, and efficiency/phase for each polarization. Ensure that increasing N stabilizes the complex amplitude. Especially in interferometers, if the power is consistent but the phase is unstable, it should not be used.</p>
-<p><span class="math inline">\(A = 1 - R - T\)</span> is defined from the residual, and it is not the value obtained by independently integrating the loss within the metal. Distinguish between the propagation order and the evanescent order, as well as the boundary of Rayleigh. There are paths in Camera propagation that do not use non-convergent results.</p>
-<p>The low-density shooting in this book was performed with 17 wavelengths and 9 spatial samples reduced. This is for confirmation purposes. In the final evaluation, the number of wavelengths and spatial samples will be increased, and the convergence of light reception power, phase, and pixel distribution will be checked separately.</p>
+<p>These parameters determine diffraction direction. Efficiency and phase require a separate response model. The following sections describe the saved data and calculation models. The public extended data editor has no RCWA profile or polarization convergence controls.</p>
 <h2 id="s5-18">Approximate reflection grating model</h2>
 <h3>Refraction direction and response model</h3>
 <p><span class="math display">\[\frac{m\lambda}{d} = \text{sin}(\alpha) + \text{sin}(\beta)\]</span></p>

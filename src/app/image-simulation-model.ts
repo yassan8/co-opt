@@ -1,3 +1,4 @@
+import { iso12233TargetSvg } from './iso12233-target.ts';
 import { yieldAnalysis } from '../shared/analysis-task.ts';
 import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import {
@@ -17,7 +18,7 @@ export type ImageSimulationImage = {
   rgba: Uint8ClampedArray;
 };
 
-export type ImageSimulationTargetKind = 'optical-showcase' | 'field-chart' | 'usaf-array' | 'grid-points';
+export type ImageSimulationTargetKind = 'optical-showcase' | 'iso-12233' | 'field-chart' | 'usaf-array' | 'grid-points';
 
 export type ImageSimulationScaleMode = 'field-fit' | 'sensor-width' | 'pixel-pitch';
 export type ImageSimulationDistortionMap = DistortionGridMapLike;
@@ -66,10 +67,10 @@ const IMAGE_SIMULATION_SVG_EDGE_GUARD = 16;
 
 const svgNumber = (value: number) => Number(value.toFixed(3)).toString();
 const escapeSvgText = (value: string) => value
-  .replaceAll('&', '&amp;')
-  .replaceAll('<', '&lt;')
-  .replaceAll('>', '&gt;')
-  .replaceAll('"', '&quot;');
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;');
 
 export type Usaf1951ElementGeometry = {
   group: number;
@@ -218,15 +219,14 @@ function createSvgPointConstellation(x: number, y: number, scale: number): strin
 export function generateImageSimulationTargetSvg(
   kind: ImageSimulationTargetKind = 'field-chart',
 ): string {
+  if (kind === 'iso-12233') return iso12233TargetSvg();
   if (kind === 'optical-showcase') return generateOpticalShowcaseTargetSvg();
   if (kind === 'field-chart') return generateCalibratedCameraResolutionTargetSvg();
   const size = IMAGE_SIMULATION_SVG_VIEWBOX;
   const margin = size * 0.055;
   const patternSpan = size - IMAGE_SIMULATION_SVG_EDGE_GUARD * 2;
   const elements: string[] = [];
-  const title = kind === 'field-chart'
-    ? 'CO-OPT VECTOR FIELD IMAGE TARGET'
-    : kind === 'usaf-array'
+  const title = kind === 'usaf-array'
       ? 'USAF VECTOR FIELD ARRAY'
       : 'VECTOR GRID / POINT FIELD';
   const targetDescription = kind === 'grid-points'
@@ -248,38 +248,6 @@ export function generateImageSimulationTargetSvg(
         radial > 0.9 ? 0.88 : 1,
       ));
     }));
-  } else if (kind === 'field-chart') {
-    const positions = [
-      [-0.78, 0.78], [0, 0.82], [0.78, 0.78],
-      [-0.82, 0.38], [-0.4, 0.4], [0.4, 0.4], [0.82, 0.38],
-      [-0.82, 0], [-0.42, 0], [0.42, 0], [0.82, 0],
-      [-0.82, -0.38], [-0.4, -0.4], [0.4, -0.4], [0.82, -0.38],
-      [-0.78, -0.78], [0, -0.82], [0.78, -0.78],
-    ];
-    positions.forEach(([nx, ny], index) => {
-      elements.push(createSvgUsafCluster(
-        size * (0.5 + nx * 0.47),
-        size * (0.5 - ny * 0.47),
-        'F' + String(index + 1).padStart(2, '0'),
-        index % 3 === 2 ? 45 : 0,
-      ));
-    });
-    elements.push(createSvgSiemensStar(size / 2, size / 2, size * 0.085));
-    elements.push(createSvgPointConstellation(size * 0.5, size * 0.26, size / 510));
-    elements.push(createSvgPointConstellation(size * 0.5, size * 0.74, size / 510));
-    elements.push('<rect x="' + svgNumber(size * 0.09) + '" y="' + svgNumber(size * 0.38)
-      + '" width="' + svgNumber(size * 0.1) + '" height="' + svgNumber(size * 0.24)
-      + '" fill="#111827" transform="rotate(5 ' + svgNumber(size * 0.14) + ' ' + svgNumber(size * 0.5) + ')"/>');
-    elements.push('<rect x="' + svgNumber(size * 0.81) + '" y="' + svgNumber(size * 0.38)
-      + '" width="' + svgNumber(size * 0.1) + '" height="' + svgNumber(size * 0.24)
-      + '" fill="#111827" transform="rotate(-5 ' + svgNumber(size * 0.86) + ' ' + svgNumber(size * 0.5) + ')"/>');
-    const colors = ['#ef4444', '#22c55e', '#3b82f6', '#ffffff', '#94a3b8', '#111827'];
-    const patchWidth = size * 0.055;
-    colors.forEach((color, index) => {
-      elements.push('<rect x="' + svgNumber(size * 0.5 + (index - 3) * patchWidth)
-        + '" y="' + svgNumber(size * 0.934) + '" width="' + svgNumber(patchWidth)
-        + '" height="' + svgNumber(size * 0.025) + '" fill="' + color + '" stroke="#334155" stroke-width="2"/>');
-    });
   } else {
     const positions = [-0.75, -0.38, 0, 0.38, 0.75];
     positions.forEach((ny) => positions.forEach((nx) => {

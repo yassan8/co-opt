@@ -1,49 +1,33 @@
-<h1>Coherent signal and Michelson interferometry</h1>
-<!-- analysis/port-routed-trace.ts, src/app/CoherentSignalPage.tsx -->
-<h2 id="command-example">Command example</h2>
-<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
-<p>Open <code>Michelson_Interferometer.json</code> from File → Examples, then run this in View → System Console.</p>
-<pre><code>EVAL ROUTE_OPD param1=michelson-camera param4=25 param5=1
-ANALYSIS coherent-interferometer</code></pre>
-<p>Check that the signed OPD is about +0.561 µm. Select the same route set in the analysis window, press Run and inspect the interference fringes on the detector.</p>
-<h2 id="s4-2">Running Coherent Signal</h2>
+<h1>Interferogram</h1>
+<!-- src/app/InterferogramPanel.tsx -->
+<h2 id="command-example">Open the analysis</h2>
+<p>Open Analysis → Simulation → Interferogram. Select a mode at the top left. You can also open it from the system console.</p>
+<pre><code>ANALYSIS coherent-interferometer</code></pre>
+<h2 id="single-wavefront">Single wavefront</h2>
+<p>Select a field and wavelength of a sequential system. At each entrance pupil sample the analysis uses the OPD relative to the reference sphere for imaging systems or the field-specific reference plane for afocal image space. Piston and tilt are removed by default. Select None or Piston to retain wavefront tilt.</p>
+<p>Set X fringes to 4 to add four cycles across the pupil diameter. OPD factor scales the measured wavefront. Exported OPD is after term removal and before scaling or adding a carrier.</p>
 <figure>
-<img src="../images/024bcd4582ad.png" alt="Figure 57. Coherent Signal before calculation" loading="lazy">
-<figcaption>
-<p>Figure 57. Coherent Signal before calculation</p>
-</figcaption>
+<img src="../images/en-interference-0-f3d1959c667f.png" loading="lazy" alt="Single wavefront of Afocal Telescope with four X fringes, referenced to the field’s plane.">
+<figcaption>Single wavefront of Afocal Telescope with four X fringes, referenced to the field’s plane.</figcaption>
 </figure>
-<ol><li>Open Coherent Signal from Analysis. Select Field and Detector.</li>
-<li>In Display, choose ADU, Electrons, and W/pixel. Scale can be Linear or Log.</li>
-<li>Press Run and wait until Detector signal ready. The status should not include figures that are still being calculated as final results.</li>
+<h2 id="two-path">Two paths (configurations)</h2>
+<ol>
+<li>Open <code>Interferogram Two Paths.json</code> from the samples. Select Two paths (configurations). A has a weakly curved test surface and B is a plane plate of equal center thickness. You can also select separate arms of a single connected configuration.</li>
+<li>Use the last surface on each path, 550 nm and 129 × 129 samples. The concentric fringes have a bright center. Change Phase to 180° and run again to see a dark center.</li>
+<li>Choose OPD to inspect the underlying optical path difference. Width and height specify the full field on the target. Blank entries use the smaller aperture along each axis. Missing, clipped and detected multiple arrivals are masked.</li>
 </ol>
-<p>PSF pupil sampling is used for individual successive PSFs. In physically routed signals, the invalid column should be ignored; instead, adjust the detectorSpatialSamples of the Source. Do not attempt to change the invalid column; instead, adjust the detectorSpatialSamples of the Source.</p>
-<p>After running, check the number of received photons, number of launches, hit rate, and OPL for each path. In the path that aggregates the complex electric field passing through the ports to the Camera, do not multiply the independent Lens PSFs again. The Right-side Single-group PSF reference is for diagnostic purposes.</p>
-<h2 id="s4-3">Reading Michelson interference fringes</h2>
+<p>Both paths use the same incident plane wave with the angular field and wavelength selected from A. Match the origin and axes of both entrance planes and both observation planes. Rays are aimed at identical physical detector points. The optical path difference retains the piston between the arms.</p>
+<p>Supported optics include plane and spherical surfaces, supported toric sections, folding mirrors and reflection gratings with local Y phase variation. Polarization, coating phase, diffractive amplitudes and multiple arrivals near caustics are outside this model. Use the phase and intensity ratio fields for constant offsets.</p>
 <figure>
-<img src="../images/85fb77f51609.png" alt="Figure 58. Michelson interference fringes" loading="lazy">
-<figcaption>
-<p>Figure 58. Michelson interference fringes</p>
-</figcaption>
+<img src="../images/en-interference-1-589e964a679f.png" loading="lazy" alt="Two paths at 550 nm on a 129 × 129 grid with phase 0°. The centre has zero path difference and unit relative intensity.">
+<figcaption>Two paths at 550 nm on a 129 × 129 grid with phase 0°. The centre has zero path difference and unit relative intensity.</figcaption>
 </figure>
-<p>The Michelson example produces bright and dark fringes on the detector. Select W/pixel to read the peak pixel power. Record it separately from the total detected power in watts.</p>
-<p>Read the optical path length for each arm in its OPL field. Physical OPD is the physical path difference. Calibrated OPD includes the route calibration. Record the reference used for a comparison.</p>
-<p>The stripes of light are interference patterns caused by electric field interactions. The number of stripes, curvature, and brightness depend on the power, QE, and exposure conditions. Ray-based wavefront reconstruction retains the tracked OPLs, but it doesn’t include all vectors and discontinuities, nor does it account for aberrations like aperture diffraction.</p>
-<h2 id="s5-16">Calculation of Coherent Signals</h2>
-<h3>Convert the optical path difference into phase.</h3>
-<p><span class="math display">\[\varphi(\lambda) = \frac{2\pi\text{OPL}}{\lambda} + \varphi_{\text{source}} + \varphi_{\text{component}}\]</span></p>
-<p><span class="math display">\[I = \left| E_{\text{measurement}} + E_{\text{reference}} \right|^{2}\]</span></p>
-<p>Calculate the amplitude and phase from the optical path length of each optical path and the complex responses of the components. Add the electric fields of the same interference mode to convert them into intensity. The sum of the intensities of the measured light and the reference light does not produce interference fringes. It is necessary to align the sign of the phase, λ, and the unit of OPL.</p>
-<p>In the calculation, distinguish between the light source, frequency components, and coherence group. By matching the same spatial sample with the light source mode, we can prevent the interference of unrelated light rays. Do not confuse the components of broadband light or the frequency components of the coherence group with static interference at a single wavelength.</p>
-<h3>Operations</h3>
-<ol><li>Prepare the necessary physical blocks, connections, Routes, and Route Sets for the active configuration.</li>
-<li>Open the Coherent Signal in Analysis, and confirm the light path combinations of the light source, detector, and analyzer.</li>
-<li>Set the number of spatial rays and the spectral sample, and execute the process.</li>
-<li>Check the reachability, light reception distribution, W/pixel, phase/optical path difference, time signals, and warnings.</li>
-</ol>
-<h3>Visibility</h3>
-<p><span class="math display">\[V = \frac{I_{\text{max}} - I_{\text{min}}}{I_{\text{max}} + I_{\text{min}}}\]</span></p>
-<p>Even with ideal two-beam illumination, visibility decreases if the power is unevenly distributed. The overlap of image planes, wavelength bands, the integral of detectors, and the dispersion of phase also have an impact. It is necessary to distinguish between the evaluation conditions of ROUTE_VIS and the standard for displaying camera images.</p>
-<p>The source spectral phase includes the initial and relative phase, the relative delay and the group delay dispersion (GDD).</p>
-<p><span class="math display">\[\varphi_{\text{source}} = \varphi_{0} + \tau\Delta\omega + \frac{\text{GDD}}{2}(\Delta\omega)^{2}\]</span></p>
-<p>Δω is the angular-frequency offset from the reference and τ is the relative delay. For the calculation, delay in fs and GDD in fs² are converted to s and s², respectively.</p>
+<h2 id="s5-16">Fringe intensity and optical path difference</h2>
+<p><span class="math display">\[ W = \frac{\mathrm{OPL}_A-\mathrm{OPL}_B}{\lambda} + g_A-g_B,\qquad \Phi = 2\pi\left(m W + F_x \frac{x}{L_x}+F_y\frac{y}{L_y}\right)+\phi_0 \]</span></p>
+<p><span class="math display">\[ V=\frac{2\sqrt{r}}{1+r},\qquad I=\frac{1+V\cos\Phi}{1+V}\]</span></p>
+<p>W is OPD in waves. In two-path mode, g represents grating phase in cycles and m is one. In single-wavefront mode, W is the measured wavefront after the selected term removal. F sets the fringe count over full width L, φ₀ sets the phase bias and r the intensity ratio. In-phase intensity is one.</p>
+<p>Increase sampling if the phase step reaches half a wave. Save PNG exports the current map. Save CSV exports coordinates, wavelength, OPD, intensity, validity and settings. X increases rightwards and Y upwards. Masked values are blank.</p>
+<h2 id="s4-2">Plane wave synthesis</h2>
+<p>Enter the waves arriving at a detector directly. Specify the pixel count, pitch and a single wavelength, design wavelengths or imported spectrum. For each beam set the group, relative intensity, OPD in µm, phase in degrees and X/Y angles. Fields add within a group and intensities add across groups.</p>
+<h3 id="s4-3">Two beams</h3>
+<p>At 550 nm, give two beams equal angles, unit intensities, zero phases and the same group. They add constructively at zero OPD and cancel at 0.275 µm OPD. An angle difference produces spatial fringes.</p>

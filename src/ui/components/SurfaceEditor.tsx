@@ -12,6 +12,7 @@ import {surfaceKey,newShape} from '../../analysis/surface-contract.mjs';
 import {serialize} from '../../analysis/surface-kernel.mjs';
 import {runSavedSurface} from '../../analysis/surface-v1.mjs';
 import {runSurfaceWorker} from '../../analysis/surface-worker-client.mjs';
+import {zoneSources} from '../../analysis/zone-sources';
 import './SurfaceEditor.css';
 
 type Props={config:Data;group:Data;start:number;view:SurfaceView};
@@ -25,6 +26,7 @@ export default function SurfaceEditor({config,group,start:index,view}:Props) {
   const [initial]=useState(()=>structuredClone(group));
   const [draft,setDraft]=useState(()=>defaultEditorState(config,initial));
   const [dirty,mark]=useState(false);
+  const [power,previewPower]=useState<Data>();
   const results=useRef<HTMLDivElement>(null);
   const [busy,working]=useState(false),[error,fail]=useState('');
   const [data,show]=useState<Data>(null);
@@ -38,6 +40,9 @@ export default function SurfaceEditor({config,group,start:index,view}:Props) {
   catch(e){shapeError=String(e.message??e);}
   const invalidScale=shapeView && shape?.deformations?.some(d=>d.kind==='xy' &&
     !(Number.isFinite(d.Lx)&&d.Lx>0&&Number.isFinite(d.Ly)&&d.Ly>0));
+  const invalidZones=shapeView && shape?.base?.kind==='multiZone' &&
+    !shape.base.zones.every((z:Data,j:number,all:Data[])=>Number.isFinite(z.innerMm)&&
+      (j?z.innerMm>all[j-1].innerMm:z.innerMm===0)&&z.innerMm<radius);
   const update=(fn:(d:SurfaceDraft)=>void)=>{
     if (job.current) return;
     try {
@@ -45,11 +50,14 @@ export default function SurfaceEditor({config,group,start:index,view}:Props) {
       fn(d);
       show(null);
       fail('');
+      previewPower(undefined);
       setDraft(d);
       mark(true);
     } catch(e) {fail(String(e.message??e));}
   };
-  const ctx:Controls={id,index,shape,radius,settings,update,edit:fn=>update(d=>{
+  const ctx:Controls={id,index,shape,radius,settings,update,
+    sources:zoneSources(config),previewPower:power,
+    setPower:conditions=>void run('zonePower',conditions),edit:fn=>update(d=>{
     const r=d.group.rows[index];
     const s=rowShape(r,index);
     fn(s);
@@ -57,7 +65,7 @@ export default function SurfaceEditor({config,group,start:index,view}:Props) {
   })};
   const revert=()=>{
     job.current?.abort();
-    setDraft(defaultEditorState(config,initial));mark(false);show(null);fail('');
+    previewPower(undefined);setDraft(defaultEditorState(config,initial));mark(false);show(null);fail('');
   };
   const apply=(legacy=false)=>{
     applySurfaceDraft(config,initial,draft,legacy,title);
@@ -68,7 +76,7 @@ export default function SurfaceEditor({config,group,start:index,view}:Props) {
       'Clear quadrature, evaluation and shape optimization settings for this configuration?')))return;
     try{apply(true);}catch(e){fail(String(e.message??e));}
   };
-  const run=async(op:string)=>{
+  const run=async(op:string,options?:Data)=>{
     if (job.current) return;
     const ctrl=job.current=new AbortController();
     try {
@@ -82,6 +90,24 @@ export default function SurfaceEditor({config,group,start:index,view}:Props) {
       }
       const model=previewDocument(config,trace?undefined:draft);
       const exec=(conditions:Data)=>runSavedSurface(model,conditions,{},ctrl.signal,runSurfaceWorker);
+      if(op==='zonePower' && options){
+        previewPower(undefined);
+        const {result,conditions}=await exec({op,surfaceId:id,...options});
+        ctrl.signal.throwIfAborted();
+        const d=structuredClone(draft);
+        const r=d.group.rows[index];
+        const next=rowShape(r,index);
+        const z=next.base.zones.find((item:Data)=>result.variableId===id+'.base.zone.'+item.id+'.c');
+        if(!z||!Number.isFinite(result.curvature))throw Error('Invalid zone adjustment');
+        const variable=settings.optimization.variables.find((k:Data)=>k.id===result.variableId);
+        if((variable?.lower!=null&&result.curvature<variable.lower)||(variable?.upper!=null&&result.curvature>variable.upper))
+          throw Error(t('目標値に必要な曲率がVの範囲外です。','The requested curvature exceeds the variable bounds.'));
+        z.c=result.curvature;
+        setShape(r,next);
+        setDraft(d);show(null);mark(true);
+        previewPower({...result,wavelengthNm:options.wavelengthNm,backend:conditions.backend});
+        return;
+      }
       if (op==='apply') {
         // Validate without modifying the current prescription or active scenario.
         const minimum=settings.optimization.minimumThroughput;
@@ -169,14 +195,14 @@ export default function SurfaceEditor({config,group,start:index,view}:Props) {
       error&&<div className="sv-error" role="alert">{error}</div>}
     <footer className="sv-line">
       {busy?<><span role="status">{t('計算中…','Running…')}</span><button type="button" onClick={()=>job.current?.abort()}>{t('停止','Stop')}</button></>:<>
-        {shapeView&&<button type="button" disabled={!!invalidScale} onClick={()=>run('compileShape')}>{t('面を確認','Inspect shape')}</button>}
+        {shapeView&&<button type="button" disabled={!!invalidScale||!!invalidZones} onClick={()=>run('compileShape')}>{t('面を確認','Inspect shape')}</button>}
         {trace&&<button type="button" className="sv-primary" onClick={()=>run('traceWithJacobian')}>{t('表示','Display')}</button>}
         {trace&&<button type="button" onClick={()=>run('checkConvergence')}>{t('収束確認','Convergence')}</button>}
       </>}
       {!trace&&<>
         <div className="sv-space"/>
         <button type="button" disabled={!dirty||busy} onClick={revert}>{t('変更を破棄','Discard changes')}</button>
-        <button type="button" className="sv-primary" disabled={busy||locked||!!shapeError||!!invalidScale||(!dirty&&!pupil)} onClick={()=>run('apply')}>{t('適用','Apply')}</button>
+        <button type="button" className="sv-primary" disabled={busy||locked||!!shapeError||!!invalidScale||!!invalidZones||(!dirty&&!pupil)} onClick={()=>run('apply')}>{t('適用','Apply')}</button>
       </>}
     </footer>
   </section>;
