@@ -1790,13 +1790,15 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
                 }
             } catch (_) {}
             try {
+                // Install the saved operands once, before the user can edit the new
+                // project. Only calculation may be deferred. An editor mounted later
+                // initializes from the same rows persisted above.
+                if (isStaleLoadSession()) return false;
+                w.systemRequirementsEditor?.setData?.(Array.isArray(effectiveSystemRequirements) ? effectiveSystemRequirements : []);
+
                 const runRequirementSyncSequence = async () => {
                     const reqEditor = w.systemRequirementsEditor;
                     if (!reqEditor || isStaleLoadSession()) return;
-
-                    if (typeof reqEditor.setData === 'function') {
-                        reqEditor.setData(Array.isArray(effectiveSystemRequirements) ? effectiveSystemRequirements : []);
-                    }
 
                     const evaluateNow = async (reason: string) => {
                         try {
@@ -1833,8 +1835,6 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
                     }
                 } catch (_) {}
             }
-            scheduleDeferredLoadWork(() => {
-            }, 90);
             try {
                 if (typeof w.updateTransformSurfaceSelect === 'function') {
                     w.updateTransformSurfaceSelect();

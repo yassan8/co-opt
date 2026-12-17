@@ -1485,6 +1485,29 @@ test('multi-zone saved design, physical radius selector, three merit functions a
   }
   const doc=await exportProject(page);
   writeFileSync(info.outputPath('Two-zone-20-22D.json'),JSON.stringify(doc,null,2)+'\n');
+  // Hold the file's idle work until the user has changed the first operand.
+  // The calculation must read the edit, even if the file had the same row IDs.
+  await page.evaluate(()=>{
+    const w=window as any, idle=w.requestIdleCallback;
+    const pending:Array<()=>void>=[];
+    w.requestIdleCallback=(cb:IdleRequestCallback,options?:IdleRequestOptions)=>{
+      if(options?.timeout!==250 && idle) return idle.call(window,cb,options);
+      pending.push(()=>cb({didTimeout:true,timeRemaining:()=>0}));
+      return -pending.length;
+    };
+    w.resumeFileEvaluation=()=>new Promise<void>(resolve=>{
+      w.requestIdleCallback=idle;
+      const editor=w.systemRequirementsEditor, evaluate=editor.evaluateAndUpdateNow;
+      editor.evaluateAndUpdateNow=async function(options:any){
+        await evaluate.call(this,options);
+        if(options?.reason==='load-file-seq-initial'){
+          editor.evaluateAndUpdateNow=evaluate;
+          resolve();
+        }
+      };
+      pending.forEach(run=>run());
+    });
+  });
   await load(page,doc);
   expect(await zoneMean(page,'system')).toBeCloseTo(system,9);
   expect(await zoneMean(page,'surface')).toBeCloseTo(22,8);
@@ -1492,6 +1515,7 @@ test('multi-zone saved design, physical radius selector, three merit functions a
   await page.locator('button.requirements-react-detailsButton').click();
   const selector=page.getByLabel('ゾーンから半径を入力');
   await selector.selectOption('0');
+  await page.evaluate(()=>(window as any).resumeFileEvaluation());
   const after=await zoneValues(page);
   expect(after[0]).toMatchObject({inner:'0',outer:'1.5'});
   expect(after[0].value).toBeCloseTo(20,8);
