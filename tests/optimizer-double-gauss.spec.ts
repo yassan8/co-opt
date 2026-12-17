@@ -27,19 +27,27 @@ for (const wide of [false,true]) test('Double Gauss F/'+(wide?'2.8':'4.6')+' · 
     const before = await w.__cooptEvaluateCommittedRequirements(conditions);
     const grid = wide ? await w.__cooptEvaluateCommittedRequirements(conditions.slice(-3).map((r:any) =>
       ({...r,operand:'SPOT_SIZE_RECT',param4:'32'}))) : [];
+    const accepted: any[] = [];
     const t = performance.now();
     const r = await w.OptimizationMVP.run({
       method: 'kkt-sqp', maxIterations: iterations, profile: true, kktRequirementsAsConstraints: true,
       kktUseAutoDiff: true, kktStrictRayGridSize: 32, spotRayCountFast: 1024,
       kktStrictMtfSamplingSize: 32, mtfSamplingSizeFast: 32, kktUseWasmPilotOptimizer: true,
       systemRequirementsRows: model.systemRequirements,
+      onProgress(event: any) {
+        if (event.phase !== 'iter' || !event.accepted) return;
+        const measurements = event.requirementSnapshots;
+        const matrix = measurements?.find((row:any) => row.operand === 'SPOT_SIZE_ANNULAR')?.result?.cells;
+        accepted.push({score:event.requirementScore, matrix,
+          sum:measurements?.reduce((sum:number, row:any)=>sum+row.contribution,0)});
+      },
     });
     const ms = performance.now() - t;
     const profile = w.OptimizationMVP.getLastProfile();
     const final = await read();
     const after = wide ? await w.__cooptEvaluateCommittedRequirements(conditions) : [];
     const rows = w.loadSystemConfigurations().configurations[0].opticalSubsystems[0].rows;
-    return {ok: r.ok, reason: r.reason, strict: r.strictValidation, ms, start, before, grid, after, final, rows, profile};
+    return {ok: r.ok, reason: r.reason, strict: r.strictValidation, ms, start, before, grid, after, final, rows, profile, accepted};
   }, {model, name, wide, iterations});
   writeFileSync(info.outputPath('gauss.json'), JSON.stringify(out, null, 2));
   model.configurations.configurations[0].opticalSubsystems[0].rows = out.rows;
@@ -75,6 +83,15 @@ for (const wide of [false,true]) test('Double Gauss F/'+(wide?'2.8':'4.6')+' · 
     expect(Math.max(...initial)).toBeCloseTo(metric(out.start,'SPOT_SIZE_ANNULAR'),5);
     expect(Math.max(...final)).toBeCloseTo(score,5);
     const excess = (samples:number[]) => samples.reduce((s,v)=>s+Math.max(0,v-10),0);
+    const total = (rows:any[]) => rows.reduce((sum, row) => sum+row._contribution, 0);
+    expect(total(out.start)).toBeCloseTo(excess(initial),5);
+    expect(total(out.final)).toBeCloseTo(excess(final),5);
+    expect(out.accepted.length).toBeGreaterThan(0);
+    for (const {score,sum,matrix} of out.accepted) {
+      expect(matrix).toHaveLength(24);
+      expect(score).toBeCloseTo(sum,9);
+      expect(score).toBeCloseTo(excess(values(matrix)),5);
+    }
     expect(strict.score).toBeCloseTo(excess(final),5);
     expect(strict.score).toBeLessThan(excess(initial));
     expect(score).toBeLessThan(Math.max(...initial));
@@ -98,7 +115,7 @@ for (const wide of [false,true]) test('Double Gauss F/'+(wide?'2.8':'4.6')+' · 
   expect(metric(out.final, 'FNO_IMG')).toBeCloseTo(wide ? 2.8 : 4.6, 6);
 });
 
-test.describe('Blocked spot reference', () => {
+test.describe('Double Gauss requirement matrix', () => {
   test.use({locale:'ja-JP'});
   test('the outer field reports the blocking aperture and clears it on reloading',async({page})=>{
     const filename = 'Double Gauss Optimization Start.json';
@@ -128,6 +145,7 @@ test.describe('Blocked spot reference', () => {
       await expect(matrix.locator('td')).toHaveCount(24);
       if (radius<16) {
         await expect(matrix.locator('td').filter({hasText:'FAIL'})).toHaveCount(3);
+        await expect(page.locator('output.requirements-total strong')).toHaveText('—');
         await expect(cell).toHaveAttribute('title',/視野 8.*S1/);
         await expect(matrix.locator('td').last()).toHaveAttribute('title',/波長 3.*S1/);
       } else {
@@ -136,5 +154,73 @@ test.describe('Blocked spot reference', () => {
         await expect(matrix).not.toContainText('FAIL');
       }
     }
+  });
+  test('each accepted design updates the score, current value and 24 conditions together',async({page})=>{
+    test.setTimeout(145_000);
+    const filename = 'Double Gauss Optimization Start.json';
+    const model = JSON.parse(readFileSync('Examples/'+filename,'utf8'));
+    page.on('dialog',d=>d.accept());
+    await page.goto('./',{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp==='function');
+    await page.evaluate(({filename,model})=>window.__loadAllDataObjectIntoApp(model,{filename}),{filename,model});
+    const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+    if(await nav.isVisible())await nav.click();
+    await page.locator('.win-tree-leaf').filter({hasText:/^評価・制約$/}).first().click();
+    const total=page.locator('output.requirements-total strong');
+    const refresh=()=>page.evaluate(()=>(window as any).systemRequirementsEditor.evaluateAndUpdateNow({reason:'update-button'}));
+    await expect(total).toBeVisible();
+    await refresh();
+    await expect(total).toHaveText('1984.882318');
+    const current=page.locator('#table-system-requirements tbody tr').nth(2).locator('[data-column=Current]');
+    await current.click();
+    const matrix=page.locator('.requirement-matrix tbody td');
+    if(!await matrix.first().isVisible())await page.getByRole('button',{name:/内訳/}).click();
+    await expect(matrix).toHaveCount(24);
+    await page.getByRole('menubar').getByRole('button',{name:'最適化',exact:true}).click();
+    const frame=page.frameLocator('iframe[src*="coopt_optimize_window"]');
+    const score=frame.locator('.optimize-progress-metrics dd').first();
+    const run=frame.locator('button[data-coopt-action=calculate]');
+    await expect(run).toBeEnabled();
+    await frame.locator('.optimize-progress-field select').first().selectOption('kkt-sqp');
+    const iterations=frame.locator('[data-coopt-optimize-iterations]');
+    await iterations.fill('2');
+    await iterations.press('Tab');
+    await expect(score).toHaveText('1984.882318');
+    // Read both windows in the same browser callback, even on a fast machine.
+    await page.evaluate(()=>{
+      const w=window as any;
+      const output=document.querySelector('output.requirements-total')!;
+      const frame=document.querySelector<HTMLIFrameElement>('iframe[src*="coopt_optimize_window"]')!;
+      w.acceptedScores=[];
+      w.scoreObserver=new MutationObserver(()=>{
+        if(output.getAttribute('data-preview')!=='true')return;
+        const total=output.querySelector('strong')?.textContent;
+        if(!total||total==='1984.882318'||w.acceptedScores.at(-1)?.total===total)return;
+        const score=frame.contentDocument?.querySelector('.optimize-progress-metrics dd')?.textContent;
+        const cells=Array.from(document.querySelectorAll('.requirement-matrix tbody td'),
+          td=>Number(td.textContent?.replace(/^!\s*/,'')));
+        w.acceptedScores.push({total,score,cells});
+      });
+      w.scoreObserver.observe(output,{attributes:true,childList:true,subtree:true,characterData:true});
+    });
+    await run.press('Enter');
+    await expect(frame.locator('.optimize-progress-status')).toHaveText(/完了/,{timeout:110_000});
+    const steps=await page.evaluate(()=>{
+      (window as any).scoreObserver.disconnect();
+      return (window as any).acceptedScores;
+    });
+    expect(steps.length).toBeGreaterThan(0);
+    for (const {score,total,cells} of steps) {
+      expect(score).toBe(total);
+      expect(cells).toHaveLength(24);
+      const sum=cells.reduce((s:number,v:number)=>s+Math.max(0,v-10),0);
+      expect(Math.abs(sum-Number(total))).toBeLessThan(0.000013);
+    }
+    const end=steps.at(-1);
+    await expect(total).toHaveText(end.total);
+    await expect(score).toHaveText(end.total);
+    await expect(current).toHaveText(Math.max(...end.cells).toFixed(6));
+    await refresh();
+    await expect(total).toHaveText(end.total);
   });
 });

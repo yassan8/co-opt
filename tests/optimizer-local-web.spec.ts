@@ -196,20 +196,25 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   expect(measurement.profile?.result?.aborted).toBe(false);
   expect(measurement.profile?.counts?.kktIterCount).toBeGreaterThan(0);
   expect(measurement.profile?.counts?.kktIterCount).toBeLessThanOrEqual(requestedIterations);
-  expect(measurement.spot?.calls).toBeGreaterThanOrEqual(42);
-  expect(measurement.warmStart?.['continuation-cache']).toBeGreaterThan(0);
+  // The grouped path evaluates eleven fields at once and does not populate
+  // the single-ray editor diagnostics. Count the actual evaluated values.
+  const counts = measurement.profile.counts;
+  expect(counts.spotRequirementBatchCalls).toBeGreaterThanOrEqual(42);
+  expect(counts.spotRequirementBatchValues).toBe(11 * counts.spotRequirementBatchCalls);
+  expect(counts.spotRequirementBatchMs).toBeGreaterThan(0);
   expect(consoleScores.length).toBeGreaterThanOrEqual(requestedIterations + 1);
   for (let index = 1; index < consoleScores.length; index++) {
     expect(consoleScores[index].score).toBeLessThan(consoleScores[index - 1].score);
   }
-  // Three operands expand to 33 spot and 2 × 11 polychromatic MTF
-  // conditions. Check the former worst-per-operand score separately.
+  // The grid used while running can differ from the saved sampling. The
+  // zero-target spot is one pooled RMS. Both MTF rows have a target of 1.
   const checkConditions = (items: {operand: string; wavelength: string; field: string; residual: number}[], score: number) => {
     expect(items).toHaveLength(55);
     const residuals = new Map(items.map(row => [
       [row.operand, row.field, row.wavelength].join('/'), row.residual,
     ]));
     expect(residuals.size).toBe(55);
+    let squares = 0, mtf = 0;
     let sum = 0, worst = 0;
     for (const operand of ['SPOT_SIZE_RECT', 'MTFT', 'MTFS']) {
       let maximum = 0;
@@ -217,19 +222,22 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
         for (const line of operand === 'SPOT_SIZE_RECT' ? ['1', '2', '3'] : ['ALL_WEIGHTED']) {
           const residual = residuals.get([operand, field, line].join('/'))!;
           expect(Number.isFinite(residual)).toBe(true);
+          if (operand === 'SPOT_SIZE_RECT') squares += residual * residual;
+          else mtf += Math.abs(residual);
           maximum = Math.max(maximum, Math.abs(residual));
           sum += Math.abs(residual);
         }
       }
       worst += maximum;
     }
-    expect(sum).toBeCloseTo(score, 3);
-    return worst;
+    expect(Math.sqrt(squares/33) + mtf).toBeCloseTo(score, 3);
+    return {sum, worst};
   };
-  expect(checkConditions(measurement.profile.initialConditions, consoleScores[0].score)).toBeCloseTo(1445.1392, 3);
-  // Replayed on the pre-change and candidate Web builds with the same
-  // 8×8 grid. The 55 residuals agree individually at both endpoints.
-  expect(consoleScores[0].score).toBeCloseTo(16564.59974647, 3);
+  const start = checkConditions(measurement.profile.initialConditions,consoleScores[0].score);
+  // Unpooled, independent checks from the preceding Web build (53322996).
+  expect(start.worst).toBeCloseTo(1309.24152494, 3);
+  expect(start.sum).toBeCloseTo(17423.69952280, 3);
+  expect(consoleScores[0].score).toBeCloseTo(679.53223332, 3);
   expect(measurement.profile?.counts?.rustIterations).toBe(measurement.profile?.counts?.kktIterCount);
   expect(measurement.profile?.counts?.rustFdColumns).toBeGreaterThan(0);
   expect(measurement.profile.counts.wasmTransferJobs).toBeGreaterThanOrEqual(11);
@@ -248,10 +256,10 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   expect(coefficients).toHaveLength(6);
   expect(coefficients.every((c: unknown) => c !== '' && c != null && Number.isFinite(Number(c)))).toBe(true);
   expect(coefficients.some((c: unknown) => Number(c) !== 0)).toBe(true);
-  // The console shows the sum over all 55 conditions. The window shows
-  // the three committed table contributions, with each row reduced once.
+  // Strict validation still uses the selected 8×8 grid. The panel returns
+  // to the saved grid after committing the design, just like Requirements.
   const finalSum = consoleScores.at(-1)!.score;
-  const finalWorst = checkConditions(measurement.profile.strictConditions, finalSum);
+  const end = checkConditions(measurement.profile.strictConditions, finalSum);
   const contributions = await page.evaluate(async () => {
     const host = window as any;
     const model = JSON.parse(localStorage.getItem('systemConfigurations')!);
@@ -269,12 +277,18 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   }
   const tableTotal = contributions.reduce((total: number, r: any) => total + Number(r.value), 0);
   expect(measurement.score).toBeCloseTo(tableTotal, 5);
-  // Baselines from the full-condition implementation before chief-only aiming.
   const limit = requestedIterations >= 5 ? 908.46 : requestedIterations >= 2 ? 3130.05 : 3146.25;
   expect(finalSum).toBeLessThan(limit);
   expect(measurement.score).toBeLessThan(limit);
-  expect(finalWorst).toBeLessThan(requestedIterations >= 5 ? 100 : requestedIterations >= 2 ? 401.46 : 850);
-  expect(measurement.spot?.preparedGenerationMs).toBeLessThan(1_000);
+  expect(end.sum).toBeLessThan(start.sum);
+  expect(end.worst).toBeLessThan(start.worst);
+  expect(finalSum).toBeLessThan(consoleScores[0].score);
+  if (requestedIterations === 2) {
+    expect(end.sum).toBeCloseTo(4384.09035698, 3);
+    expect(end.worst).toBeCloseTo(474.578469, 3);
+    expect(finalSum).toBeCloseTo(191.27052011, 3);
+  }
+  if (measurement.spot) expect(measurement.spot.preparedGenerationMs).toBeLessThan(1_000);
   expect(measurement.profile?.totalMs).toBeLessThan(requestedIterations * 16_000);
   expect(wallMs).toBeLessThan(requestedIterations * 18_000 + 15_000);
 

@@ -1,21 +1,26 @@
 import { useSyncExternalStore } from 'react';
 import type { Configuration } from '../../data/table-configuration';
+import type { RequirementSnapshot } from '../../optimization/requirement-snapshot';
 
 type LensConfiguration = Pick<Configuration, 'id' | 'opticalSubsystems'>;
 export type LensPreviewUpdate =
   | { runId: string; phase: 'start' | 'end' }
-  | { runId: string; phase: 'accepted'; configurations: LensConfiguration[] };
+  | { runId: string; phase: 'evaluation'; requirements: RequirementSnapshot[] }
+  | { runId: string; phase: 'accepted'; configurations: LensConfiguration[]; requirements?: RequirementSnapshot[] };
 
 export const lensPreviewEvent = 'coopt:optimizer-lens-preview';
 let activeRun: string | null = null;
 let accepted: LensConfiguration[] = [];
+let measurements: ReadonlyMap<string, RequirementSnapshot> | undefined;
 const listeners = new Set<() => void>();
 
 export function receiveLensPreview(update: LensPreviewUpdate) {
   if (update.phase === 'start') activeRun = update.runId;
   if (update.runId !== activeRun) return;
   if (update.phase === 'end') activeRun = null;
-  accepted = update.phase === 'accepted' ? update.configurations : [];
+  if (update.phase !== 'evaluation') accepted = update.phase === 'accepted' ? update.configurations : [];
+  const rows = 'requirements' in update ? update.requirements : undefined;
+  measurements = rows?.length ? new Map(rows.map(row => [String(row.id), row])) : undefined;
   for (const listener of listeners) listener();
 }
 
@@ -27,6 +32,11 @@ window.addEventListener('coopt:project-replaced', () => {
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
+}
+
+// The preview never changes saved requirements, undo data or later evaluations.
+export function useRequirementPreview() {
+  return useSyncExternalStore(subscribe, () => measurements);
 }
 
 export function useAcceptedLensConfiguration(configId?: Configuration['id']) {

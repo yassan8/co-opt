@@ -123,6 +123,7 @@ for (const method of ['kkt-sqp', 'kkt', 'kkt-sqp with glass', 'kkt-sqp with glas
       });
     }
   }
+  if (await nav.isVisible()) await nav.click();
   await page.locator('.win-tree-leaf').filter({ hasText: /^評価・制約$/ }).click();
   await page.waitForFunction(() => (window as any).systemRequirementsEditor?.getData().length === 4);
   await top.getByRole('button', { name: '最適化', exact: true }).click();
@@ -174,7 +175,8 @@ for (const method of ['kkt-sqp', 'kkt', 'kkt-sqp with glass', 'kkt-sqp with glas
       constraints:evaluated.req.filter((r:any)=>r.sqpRole==='constraint').map((r:any)=>[r.operand,r.current,r.status])});
   }
   expect(rms).toBeCloseTo(objectives[0].current, 4);
-  expect(rms).toBeCloseTo(score, 2);
+  const total = evaluated.req.reduce((s:number,r:any)=>s+Number(r._contribution),0);
+  expect(score).toBeCloseTo(total,5);
   expect(rms).toBeLessThan(40);
   expect(Math.max(...spots.map((r: any) => r.current))).toBeLessThan(70);
   for (const r of evaluated.req.filter((r: any) => r.sqpRole === 'constraint')) expect(r.status).toBe('OK');

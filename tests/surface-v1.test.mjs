@@ -753,6 +753,38 @@ test('optimizer scores keep pending rows distinct from a measured zero and ignor
   assert.notEqual(requirementInputs(projectConfig,rows),key);
 });
 
+test('the matrix and optimizer share unrounded weighted limits and pooled RMS',async()=>{
+  const {requirementProgress}=await import('../optimization/requirement-snapshot.ts');
+  const {requirementTableScore}=await import('../optimization/requirement-score.ts');
+  const base={id:'spot',operand:'SPOT_SIZE_ANNULAR',enabled:true,weight:2,op:'<=',target:10};
+  const measure=(row,a,b)=>requirementProgress([a,b].map((_,i)=>({
+    req:{...base,...row,conditionIndex:i,param1:'1',param2:String(i+1)}
+  })),new Float64Array([...a,...b]));
+  const upper=measure({},[12,2],[13,3]);
+  assert.equal(upper.requirementScore,10);
+  assert.equal(upper.requirementSnapshots[0].current,13);
+  assert.equal(upper.requirementSnapshots[0].amount,3);
+  assert.equal(measure({op:'>='},[7,3],[9,1]).requirementScore,8);
+  assert.equal(measure({op:'='},[9,1],[13,3]).requirementScore,8);
+  assert.equal(measure({op:'=',target:0},[3,3],[4,4]).requirementScore,2*Math.sqrt(12.5));
+  assert.equal(measure({},[8,0],[9,0]).requirementScore,0);
+  const failed=measure({},[NaN,NaN],[15,5]);
+  assert.equal(failed.requirementSnapshots[0].contribution,null);
+  assert.equal(failed.requirementSnapshots[0].ok,false);
+  assert.ok(Number.isNaN(failed.requirementScore));
+  assert.ok(Number.isNaN(requirementTableScore([{...base,_contribution:null,score:10}]).score));
+  const grouped=requirementProgress([
+    {req:base},{req:{...base,conditionIndex:1}},{req:base,scenarioWeight:0.25},
+    {req:{...base,id:'off',enabled:false}},{req:{...base,id:'zero',weight:0}}
+  ],new Float64Array([11,1,14,4,18,8,NaN,NaN,12,2]));
+  assert.equal(grouped.requirementSnapshots.length,1);
+  assert.equal(grouped.requirementSnapshots[0].result.cells.length,2);
+  assert.equal(grouped.requirementScore,12);
+  assert.deepEqual(requirementProgress([{req:base}],new Float64Array([2])),{});
+  assert.equal(requirementTableScore([{...base,_contribution:12},
+    {...base,rowType:'memo',_contribution:11}]).score,grouped.requirementScore);
+});
+
 test('only structured optical trial failures permit line search backtracking',async()=>{
   const {rejectedSpotTrial}=await import('../optimization/optimizer-spot-pool.ts');
   for (const code of ['AIM_FAILED','NO_HIT','REFERENCE_UNAVAILABLE']) assert.ok(rejectedSpotTrial({diagnostic:{code}}));

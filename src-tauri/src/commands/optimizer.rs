@@ -655,6 +655,8 @@ struct KktTuning {
 #[serde(rename_all = "camelCase")]
 pub struct OptimizeProgressEvent {
     pub phase: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub requirement_currents: Vec<Option<f64>>,
     pub iter: u32,
     pub current: f64,
     pub best: f64,
@@ -860,8 +862,10 @@ struct RequirementSpec {
     param5: String,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct EvalState {
+    // Reuse the measurements of the selected trial instead of tracing it again.
+    currents: Vec<Option<f64>>,
     geometry_merit: f64,
     requirement_score: f64,
     violation_score: f64,
@@ -975,6 +979,7 @@ pub fn run_optimizer_step(
     if emit_progress {
         events.push(OptimizeProgressEvent {
             phase: "start".to_string(),
+            requirement_currents: before_eval.currents.clone(),
             iter: 0,
             current: before_eval.score,
             best: before_eval.score,
@@ -1000,6 +1005,7 @@ pub fn run_optimizer_step(
         if emit_progress {
             events.push(OptimizeProgressEvent {
                 phase: "done".to_string(),
+                requirement_currents: Vec::new(),
                 iter: 0,
                 current: before_eval.score,
                 best: before_eval.score,
@@ -1145,7 +1151,7 @@ pub fn run_optimizer_step(
             }
             let mut st = map.get(sid).cloned().unwrap_or_default();
             if let Some(previous_best_eval) = st.best_eval {
-                if is_better_eval(previous_best_eval, overall_best_eval) && !st.best_rows.is_empty()
+                if is_better_eval(&previous_best_eval, &overall_best_eval) && !st.best_rows.is_empty()
                 {
                     overall_best_eval = previous_best_eval;
                     overall_best_rows = st.best_rows.clone();
@@ -1155,7 +1161,7 @@ pub fn run_optimizer_step(
             if let Some(kkt_state) = kkt_final_state {
                 st.kkt = kkt_state;
             }
-            st.best_eval = Some(overall_best_eval);
+            st.best_eval = Some(overall_best_eval.clone());
             st.best_rows = overall_best_rows.clone();
             map.insert(sid.clone(), st);
             if map.len() > 64 {
@@ -1169,6 +1175,7 @@ pub fn run_optimizer_step(
     if emit_progress {
         events.push(OptimizeProgressEvent {
             phase: "done".to_string(),
+            requirement_currents: Vec::new(),
             iter: completed_iterations,
             current: overall_best_eval.score,
             best: overall_best_eval.score,
@@ -1278,7 +1285,7 @@ fn run_cd(
             };
 
             let mut best_local_value = base_value;
-            let mut best_local_eval = best_eval;
+            let mut best_local_eval = best_eval.clone();
 
             for candidate in [base_value + step, base_value - step] {
                 if is_stop_requested() {
@@ -1289,19 +1296,20 @@ fn run_cd(
                 }
                 set_numeric_field(rows, row_index, &field_key, candidate);
                 let cand_eval = evaluate_state(rows, source_rows, object_rows, vars, requirements);
-                if is_better_eval(cand_eval, best_local_eval) {
+                if is_better_eval(&cand_eval, &best_local_eval) {
                     best_local_eval = cand_eval;
                     best_local_value = candidate;
                 }
             }
 
-            if is_better_eval(best_local_eval, best_eval) {
+            if is_better_eval(&best_local_eval, &best_eval) {
                 set_numeric_field(rows, row_index, &field_key, best_local_value);
                 best_eval = best_local_eval;
                 improved_this_iter = true;
                 if emit_progress {
                     events.push(OptimizeProgressEvent {
                         phase: "accept".to_string(),
+                        requirement_currents: best_eval.currents.clone(),
                         iter,
                         current: best_eval.score,
                         best: best_eval.score,
@@ -1329,6 +1337,7 @@ fn run_cd(
                 if emit_progress {
                     events.push(OptimizeProgressEvent {
                         phase: "reject".to_string(),
+                        requirement_currents: Vec::new(),
                         iter,
                         current: best_eval.score,
                         best: best_eval.score,
@@ -1395,7 +1404,7 @@ fn run_lm(
         let grad = approximate_gradient(rows, source_rows, object_rows, vars, requirements);
 
         let mut accepted = false;
-        let mut trial_eval = best_eval;
+        let mut trial_eval = best_eval.clone();
 
         for alpha in [1.0, 0.5, 0.25, 0.125, 0.0625] {
             if is_stop_requested() {
@@ -1403,7 +1412,7 @@ fn run_lm(
             }
             apply_trial_step(rows, vars, &base_values, &grad, alpha / (1.0 + lambda));
             let e = evaluate_state(rows, source_rows, object_rows, vars, requirements);
-            if is_better_eval(e, best_eval) {
+            if is_better_eval(&e, &best_eval) {
                 trial_eval = e;
                 accepted = true;
                 damping_factor = alpha / (1.0 + lambda);
@@ -1418,6 +1427,7 @@ fn run_lm(
             if emit_progress {
                 events.push(OptimizeProgressEvent {
                     phase: "accept".to_string(),
+                    requirement_currents: best_eval.currents.clone(),
                     iter,
                     current: best_eval.score,
                     best: best_eval.score,
@@ -1445,6 +1455,7 @@ fn run_lm(
             if emit_progress {
                 events.push(OptimizeProgressEvent {
                     phase: "reject".to_string(),
+                    requirement_currents: Vec::new(),
                     iter,
                     current: best_eval.score,
                     best: best_eval.score,
@@ -1530,7 +1541,7 @@ fn run_kkt(
     // raises the raw requirement score (to reduce constraint violation), so the
     // final accepted state is not always the best. We restore this snapshot at
     // the end so the applied optical system matches the reported best score.
-    let mut best_score_eval = best_eval;
+    let mut best_score_eval = best_eval.clone();
     let mut best_score_values = current_values(rows, vars);
 
     for iter in 1..=iterations_max {
@@ -1610,11 +1621,11 @@ fn run_kkt(
             direction_reason = "sqp-non-descent".to_string();
             predicted_reduction = f64::NAN;
         }
-        let aug_base = augmented_cost(best_eval, mu_total, penalty);
+        let aug_base = augmented_cost(&best_eval, mu_total, penalty);
         let filter_c = KKT_FILTER_ACCEPTANCE_C;
 
         let mut accepted = false;
-        let mut best_trial = best_eval;
+        let mut best_trial = best_eval.clone();
         let mut damping_factor = f64::NAN;
 
         let ls_reason: String;
@@ -1626,7 +1637,7 @@ fn run_kkt(
             requirements,
             &base_values,
             &direction,
-            best_eval,
+            &best_eval,
             aug_base,
             grad_dot_dir,
             predicted_reduction,
@@ -1653,7 +1664,7 @@ fn run_kkt(
             let prev_violation = best_eval.violation_score;
             best_eval = best_trial;
             if best_eval.score < best_score_eval.score - 1e-12 {
-                best_score_eval = best_eval;
+                best_score_eval = best_eval.clone();
                 best_score_values = current_values(rows, vars);
             }
             stall_count = 0;
@@ -1677,6 +1688,7 @@ fn run_kkt(
             if emit_progress {
                 events.push(OptimizeProgressEvent {
                     phase: "accept".to_string(),
+                    requirement_currents: best_eval.currents.clone(),
                     iter,
                     current: best_eval.score,
                     best: best_eval.score,
@@ -1715,12 +1727,12 @@ fn run_kkt(
                 object_rows,
                 vars,
                 requirements,
-                best_eval,
+                best_eval.clone(),
             );
             if let Some(next_eval) = nudged {
                 best_eval = next_eval;
                 if best_eval.score < best_score_eval.score - 1e-12 {
-                    best_score_eval = best_eval;
+                    best_score_eval = best_eval.clone();
                     best_score_values = current_values(rows, vars);
                 }
                 stall_count = 0;
@@ -1734,6 +1746,7 @@ fn run_kkt(
                 if emit_progress {
                     events.push(OptimizeProgressEvent {
                         phase: "accept".to_string(),
+                        requirement_currents: best_eval.currents.clone(),
                         iter,
                         current: best_eval.score,
                         best: best_eval.score,
@@ -1770,6 +1783,7 @@ fn run_kkt(
                 if emit_progress {
                     events.push(OptimizeProgressEvent {
                         phase: "reject".to_string(),
+                        requirement_currents: Vec::new(),
                         iter,
                         current: best_eval.score,
                         best: best_eval.score,
@@ -1851,7 +1865,7 @@ fn try_coordinate_nudge(
             _ => continue,
         };
         let step = (vars[vi].step * 0.5).max(MIN_STEP);
-        let mut best_local_eval = best_eval;
+        let mut best_local_eval = best_eval.clone();
         let mut best_local_value = base_value;
 
         for cand in [base_value + step, base_value - step] {
@@ -1863,13 +1877,13 @@ fn try_coordinate_nudge(
             }
             set_numeric_field(rows, row_index, &field_key, cand);
             let e = evaluate_state(rows, source_rows, object_rows, vars, requirements);
-            if is_better_eval(e, best_local_eval) {
+            if is_better_eval(&e, &best_local_eval) {
                 best_local_eval = e;
                 best_local_value = cand;
             }
         }
 
-        if is_better_eval(best_local_eval, best_eval) {
+        if is_better_eval(&best_local_eval, &best_eval) {
             set_numeric_field(rows, row_index, &field_key, best_local_value);
             vars[vi].step = (vars[vi].step * 1.05).max(MIN_STEP);
             best_eval = best_local_eval;
@@ -1916,7 +1930,7 @@ fn apply_direction_step(
     }
 }
 
-fn augmented_cost(eval: EvalState, mu_total: f64, penalty: f64) -> f64 {
+fn augmented_cost(eval: &EvalState, mu_total: f64, penalty: f64) -> f64 {
     eval.score
         + mu_total * eval.squared_violation_score.sqrt()
         + 0.5 * penalty * eval.squared_violation_score
@@ -1940,7 +1954,7 @@ fn armijo_line_search_kkt(
     requirements: &[RequirementSpec],
     base_values: &[f64],
     direction: &[f64],
-    base_eval: EvalState,
+    base_eval: &EvalState,
     aug_base: f64,
     grad_dot_dir: f64,
     predicted_reduction: f64,
@@ -1961,7 +1975,7 @@ fn armijo_line_search_kkt(
         }
         apply_direction_step(rows, vars, base_values, direction, alpha);
         let eval = evaluate_state(rows, source_rows, object_rows, vars, requirements);
-        let aug = augmented_cost(eval, mu_total, penalty);
+        let aug = augmented_cost(&eval, mu_total, penalty);
         let armijo_rhs = if predicted_reduction.is_finite() && predicted_reduction > 0.0 {
             aug_base - c1 * alpha * predicted_reduction.abs()
         } else {
@@ -1969,7 +1983,7 @@ fn armijo_line_search_kkt(
         };
         let armijo_ok = aug <= armijo_rhs;
         let violation_ok = eval.violation_score < ((1.0 - filter_c) * base_eval.violation_score);
-        if armijo_ok || violation_ok || is_better_eval(eval, base_eval) {
+        if armijo_ok || violation_ok || is_better_eval(&eval, base_eval) {
             return LineSearchResult::Accepted { eval, alpha };
         }
         restore_values(rows, vars, base_values);
@@ -2631,6 +2645,7 @@ fn evaluate_state(
     if requirements.is_empty() {
         return EvalState {
             geometry_merit,
+            currents: Vec::new(),
             requirement_score: 0.0,
             violation_score: 0.0,
             squared_violation_score: 0.0,
@@ -2641,16 +2656,19 @@ fn evaluate_state(
     }
 
     // TS parity: optimize requirement score first (violation + soft; soft is currently 0 here).
+    optimizer_profile_record_requirement_pass();
+    let currents = evaluate_requirement_currents(rows, source_rows, object_rows, requirements);
     let (
         requirement_score,
         violation_score,
         squared_violation_score,
         equal_violation,
         inequal_violation,
-    ) = evaluate_requirements(rows, source_rows, object_rows, requirements);
+    ) = score_requirements(requirements, &currents);
     let score = requirement_score;
     EvalState {
         geometry_merit,
+        currents,
         requirement_score,
         violation_score,
         squared_violation_score,
@@ -2660,7 +2678,7 @@ fn evaluate_state(
     }
 }
 
-fn is_better_eval(candidate: EvalState, current: EvalState) -> bool {
+fn is_better_eval(candidate: &EvalState, current: &EvalState) -> bool {
     if candidate.score < (current.score - 1e-12) {
         return true;
     }
@@ -2731,24 +2749,17 @@ fn estimate_geometry_merit(rows: &[Value], vars: &[VariableSpec]) -> f64 {
     merit
 }
 
-fn evaluate_requirements(
-    rows: &[Value],
-    source_rows: &[Value],
-    object_rows: &[Value],
+fn score_requirements(
     requirements: &[RequirementSpec],
+    currents: &[Option<f64>],
 ) -> (f64, f64, f64, f64, f64) {
-    optimizer_profile_record_requirement_pass();
     let mut score = 0.0_f64;
     let mut violation_score = 0.0_f64;
     let mut squared_violation_score = 0.0_f64;
     let mut equal_violation = 0.0_f64;
     let mut inequal_violation = 0.0_f64;
-    let currents = evaluate_requirement_currents(rows, source_rows, object_rows, requirements);
 
-    for (req, raw_current) in requirements.iter().zip(currents.into_iter()) {
-        if is_stop_requested() {
-            break;
-        }
+    for (req, &raw_current) in requirements.iter().zip(currents) {
         if !req.enabled {
             continue;
         }
@@ -5502,22 +5513,45 @@ mod tests {
         );
         let mut second = first.clone();
         second.target = 3.0;
-        let (score, violation, squared_violation, equal_violation, inequal_violation) =
-            evaluate_requirements(&rows, &[], &[], &[first, second]);
+        let eval = evaluate_state(&rows, &[], &[], &[], &[first, second]);
+        assert_eq!(eval.score, 7.0);
+        assert_eq!(eval.squared_violation_score, 25.0);
+        assert_eq!(augmented_cost(&eval, 2.0, 4.0), 67.0);
+        assert_eq!(eval.currents, [Some(7.0), Some(7.0)]);
+    }
 
-        let eval = EvalState {
-            geometry_merit: 0.0,
-            requirement_score: score,
-            violation_score: violation,
-            squared_violation_score: squared_violation,
-            equal_violation,
-            inequal_violation,
-            score,
-        };
-
-        assert_eq!(score, 7.0);
-        assert_eq!(squared_violation, 25.0);
-        assert_eq!(augmented_cost(eval, 2.0, 4.0), 67.0);
+    #[test]
+    fn progress_reports_each_accepted_measurement_and_skips_rejected_trials() {
+        let mut rows = vec![serde_json::json!({ "thickness": 7.0 })];
+        let mut vars = [VariableSpec {
+            row_index: 0,
+            field_key: "thickness".to_string(),
+            id: "v0".to_string(),
+            baseline: 7.0,
+            scale: 1.0,
+            step: 1.0,
+        }];
+        let requirements = collect_requirements(
+            &[serde_json::json!({ "id": "r", "operand": "OBJD", "op": "=", "target": 5.0 })],
+            "",
+        );
+        let mut events = Vec::new();
+        let (_, _, best, _) = run_cd(
+            &mut rows, &[], &[], &mut vars, &requirements, 4, true, &mut events,
+        );
+        let accepted: Vec<_> = events.iter().filter(|e| e.accepted).collect();
+        assert!(!accepted.is_empty());
+        assert_eq!(accepted[0].requirement_currents, [Some(6.0)]);
+        assert_eq!(accepted.last().unwrap().requirement_currents, best.currents);
+        for event in &events {
+            let json = serde_json::to_value(event).unwrap();
+            if event.accepted {
+                let value = json["requirementCurrents"][0].as_f64().unwrap();
+                assert!(((value - 5.0).abs() - event.current).abs() < 1e-10);
+            } else {
+                assert!(json.get("requirementCurrents").is_none());
+            }
+        }
     }
 
     fn make_requirement(param2: &str, param3: &str, param4: &str) -> RequirementSpec {

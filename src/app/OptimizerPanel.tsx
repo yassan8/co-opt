@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { formatRequirementScore as objective } from '../../optimization/requirement-score';
 import { uiText as t } from '../shared/ui-language';
 import { ExecutionPanel } from './ExecutionPanel';
 import { formatOptimizeElapsed } from './optimize-console-format';
@@ -42,13 +43,6 @@ function RunTime({ running, elapsed }: Pick<Props, 'running' | 'elapsed'>) {
   }, [running]);
   const text = formatOptimizeElapsed(running ? ms : elapsed ?? 0).split('.')[0];
   return <time title={t('Elapsed')} aria-label={t('Elapsed') + ' ' + text}>{text}</time>;
-}
-
-function objective(value: number) {
-  if (!Number.isFinite(value)) return '—';
-  const magnitude = Math.abs(value);
-  return magnitude >= 1e5 || (magnitude > 0 && magnitude < 1e-5)
-    ? value.toExponential(4) : value.toFixed(6);
 }
 
 const names: Record<string, string> = {

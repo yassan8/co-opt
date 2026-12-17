@@ -45,6 +45,7 @@ export interface OptimizeProgressEvent {
   best: number;
   accepted: boolean;
   rows?: unknown[];
+  requirementCurrents?: (number | null)[];
   message?: string;
   variableId?: string;
   method?: OptimizerMethod | string;

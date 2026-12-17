@@ -223,7 +223,11 @@ for (const method of ['kkt-sqp','kkt']) test(method+' gives the same design for 
       const run={tag,method,score,rms,values,heights:after.heights,prescription,bounds:bounds.map((r:any)=>r.current)};
       writeFileSync(info.outputPath(tag+'-results.json'),JSON.stringify(run,null,2));
       console.log(method,tag,score,rms,Math.max(...values),run.bounds);
-      expect(rms).toBeCloseTo(score,2);
+      const sum=after.rows.reduce((total:number,r:any)=>total+Number(r._contribution),0);
+      expect(score).toBeCloseTo(sum,5);
+      // Each separate row contributes its radius. A single pooled row
+      // contributes RMS. Compare the same optical metric in both runs.
+      expect(score).toBeCloseTo(grouped?rms:values.reduce((a:number,b:number)=>a+b,0),5);
       expect(rms).toBeLessThan(40);
       expect(bounds).toHaveLength(3);
       for(const r of bounds) expect(r.status).toBe('OK');
@@ -266,15 +270,18 @@ test('all conditions follow the loaded field and wavelength tables, with individ
   const results=await page.evaluate(async()=>{
     const w=window as any, ed=w.systemRequirementsEditor;
     const orig=ed.getData()[2];
+    // Force this mock through the single-condition evaluator. The batch
+    // kernel would otherwise use measurements from the actual model.
+    w.meritFunctionEditor.parallelSurfaceConditions=undefined;
     w.meritFunctionEditor.calculateOperandValueAsync=async (p:any)=>10*Number(p.param2)+Number(p.param1);
     const rows=[['<=',41],['>=',12],['<=',42],['>=',11]].map(([op,target],i)=>({
       ...orig, id:i+1, op, target, sqpRole:'constraint'
     }));
     ed.setData(rows);
     await ed.evaluateAndUpdateNow({reason:'update-button'});
-    return ed.getData().map((r:any)=>[r.current,r.status]);
+    return ed.getData().map((r:any)=>[r.current,r.status,r._contribution]);
   });
-  expect(results).toEqual([[42,'NG'],[11,'NG'],[42,'OK'],[11,'OK']]);
+  expect(results).toEqual([[42,'NG',1],[11,'NG',1],[42,'OK',0],[11,'OK',0]]);
 });
 
 test('the final score cannot wait forever for a suspended WebView paint', async ({page}) => {

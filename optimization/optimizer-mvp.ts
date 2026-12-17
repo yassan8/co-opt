@@ -63,6 +63,8 @@ import { nativeSurfaceSpots } from '../src/desktop/ipc/surface-spots.ts';
 import { opticalWorkersEnabled } from '../src/shared/optical-worker-mode.ts';
 import { evaluateOptimizerCandidates, evaluateOptimizerCandidatesMultiScenario, runMtfBatchViaWasm, runMtfBatchViaWasmWorkerPool, runNativeOptimizerMtfBatch, runOptimizerStep, requestOptimizerStop, dropOptimizerSession, clearOptimizerStop } from '../src/desktop/ipc/client.ts';
 import { expandConditions } from '../ui/editors/requirement-scope.ts';
+import { requirementProgress } from './requirement-snapshot.ts';
+import { requirementTableScore } from './requirement-score.ts';
 import { postUiTask as yieldViaMessageChannel } from '../src/shared/analysis-task.ts';
 import { referencePass } from './requirement-references.ts';
 import { loadOptimizeRayGridSize, optimizeRayCountFromGridSize } from '../ui/optimization-settings-storage.ts';
@@ -276,66 +278,28 @@ async function runOptimizationMvpnative(options = {}) {
     ? Math.max(1, Math.floor(Number(opts.nativeChunkIterations)))
     : Math.min(5, maxIterations);
 
-  const readRequirementTableScoreSnapshot = () => {
-    try {
-      const sre = (window as any).systemRequirementsEditor;
-      if (sre && typeof sre.getData === 'function') {
-        const rr = sre.getData();
-        if (Array.isArray(rr)) {
-          let sum = 0;
-          let cnt = 0;
-          for (const row of rr) {
-            const weight = Number(row?.weight ?? 1);
-            const enabled = (row?.enabled === undefined || row?.enabled === null) ? true : !!row.enabled;
-            const operand = String(row?.operand ?? '').trim();
-            if (!enabled || !operand || !(Number.isFinite(weight) && weight > 0)) continue;
-            const contribution = Number.isFinite(Number(row?._contribution)) ? Number(row._contribution) : Number(row?.score);
-            if (Number.isFinite(contribution) && contribution > 0) {
-              sum += contribution;
-              cnt += 1;
-            }
-          }
-          return {
-            score: (cnt > 0 && Number.isFinite(sum)) ? sum : Number.NaN,
-            reqCount: cnt,
-          };
-        }
-      }
-    } catch (_) {}
-    return { score: Number.NaN, reqCount: Number.NaN };
+  // Keep the exact order of collect_requirements in the native optimizer.
+  // Each accepted event already contains all active, expanded measurements.
+  const nativeItems = scopedSystemRequirementsRows
+    .map(row => ({req: {...normalizeRequirementRow(row, systemConfigSnapshot, activeConfigId),
+      conditionIndex: row.conditionIndex}}))
+    .filter(({req}) => req.enabled && req.weight > 0 && req.operand
+      && (!activeConfigId || !req.configId || req.configId === activeConfigId));
+  const nativeProgress = (values?: (number | null)[]) => {
+    if (!values || values.length !== nativeItems.length) return {};
+    const readings = new Float64Array(2 * values.length).fill(NaN);
+    nativeItems.forEach(({req}, i) => {
+      if (values[i] == null) return;
+      const evaluated = computeAmountOrPenalty(req.op, values[i], req.target, req.tol);
+      if (!evaluated.ok) return;
+      readings[2*i] = evaluated.current;
+      readings[2*i+1] = evaluated.amount;
+    });
+    return requirementProgress(nativeItems, readings);
   };
-
-  const refreshRequirementTableScore = async (reason: string) => {
-    try {
-      const sre = (window as any).systemRequirementsEditor;
-      if (sre && typeof sre.flushPendingEdits === 'function') {
-        const flushed = sre.flushPendingEdits();
-        if (flushed && typeof flushed.then === 'function') await flushed;
-      }
-      if (sre && typeof sre.evaluateAndUpdateNow === 'function') {
-        const p = sre.evaluateAndUpdateNow({ reason, forceSilent: true, silent: true });
-        if (p && typeof p.then === 'function') await p;
-      }
-    } catch (_) {}
-    return readRequirementTableScoreSnapshot();
-  };
-
   let initialDisplayScore = Number.NaN;
-  let bestDisplayScore = Number.NaN;
   try {
-    const initialSnap = readRequirementTableScoreSnapshot();
-    if (Number.isFinite(Number(initialSnap?.score))) {
-      initialDisplayScore = Number(initialSnap.score);
-      bestDisplayScore = initialDisplayScore;
-    }
-  } catch (_) {}
-
-  // Do not block optimizer startup on a full requirements reevaluation.
-  // Heavy operands like OPD_RMS_WAVES can take noticeable time here, but the
-  // optimizer uses the native requirement rows directly and does not need this
-  // UI refresh before phase start.
-  try {
-    void refreshRequirementTableScore(`optimize-native-${method}-start`);
+    initialDisplayScore = requirementTableScore((window as any).systemRequirementsEditor?.getData?.()).score;
   } catch (_) {}
 
   const sessionId = `native-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
@@ -344,7 +308,6 @@ async function runOptimizationMvpnative(options = {}) {
   let lastResp: any = null;
   let aborted = false;
   let errorMessage: string | null = null;
-  let finalDisplayScore = Number.NaN;
   let lastNativeSpotRayCount = Number.NaN;
   let forceFinalSpotSampling = false;
 
@@ -455,18 +418,18 @@ async function runOptimizationMvpnative(options = {}) {
           const isInitialStart = consumedIterations === 0
             && localIter === 0
             && String(ev?.phase || '').trim().toLowerCase() === 'start';
-          const progressCurrent = isInitialStart && Number.isFinite(initialDisplayScore)
-            ? initialDisplayScore
-            : ev?.current;
-          const progressBest = isInitialStart && Number.isFinite(initialDisplayScore)
-            ? initialDisplayScore
-            : ev?.best;
+          const measured = nativeProgress(ev.requirementCurrents);
+          if (isInitialStart && Number.isFinite(measured.requirementScore)) {
+            initialDisplayScore = measured.requirementScore;
+          }
           try {
             onProgress({
               phase: ev?.phase,
               iter: globalIter,
-              current: progressCurrent,
-              best: progressBest,
+              ...measured,
+              nativeStep: true,
+              current: ev.current,
+              best: ev.best,
               accepted: ev?.accepted,
               rows: ev?.accepted ? rowsWorking : undefined,
               variableId: ev?.variableId,
@@ -480,6 +443,7 @@ async function runOptimizationMvpnative(options = {}) {
               feasible: ev?.feasible,
               softPenalty: ev?.softPenalty,
             });
+            if (ev.phase === 'accept' && measured.requirementSnapshots) await nextFrame();
           } catch (_) {}
         }
       }
@@ -2885,10 +2849,18 @@ function nextFrame() {
   if ((now - __cooptLastOptimizerUiYieldAt) < COOPT_OPTIMIZER_UI_YIELD_MIN_INTERVAL_MS) {
     return Promise.resolve();
   }
+  // A posted task can run repeatedly before the browser processes input.
+  // Leave a short input slot after a heavy batch in a visible window.
+  const interactive = __cooptLastOptimizerUiYieldAt > 0 && now - __cooptLastOptimizerUiYieldAt >= 80
+    && typeof document !== 'undefined' && !document.hidden;
   __cooptLastOptimizerUiYieldAt = now;
+  const resume = (done: () => void) => {
+    if (interactive) setTimeout(done, 8);
+    else yieldViaMessageChannel(done);
+  };
 
   // Progress and cancellation must also run when an embedded view stops painting.
-  if (!prof) return new Promise<void>(resolve => yieldViaMessageChannel(resolve));
+  if (!prof) return new Promise<void>(resolve => resume(resolve));
 
   const t = nowMs();
   return new Promise((resolve) => {
@@ -2906,7 +2878,7 @@ function nextFrame() {
       resolve();
     };
 
-    yieldViaMessageChannel(done);
+    resume(done);
   });
 }
 
@@ -4070,7 +4042,7 @@ function evaluateRequirementsAllConfigsAllScenarios({
   expandedRequirements,
   residualItems,
   multiScenario,
-  collectRequirementSnapshots = false
+  collectReadings = false
 }) {
   const editor = (typeof window !== 'undefined') ? window.meritFunctionEditor : null;
   if (!editor || typeof editor.calculateOperandValue !== 'function') {
@@ -4092,13 +4064,12 @@ function evaluateRequirementsAllConfigsAllScenarios({
   let softPenalty = 0;
   const hardViolations = [];
   const softViolations = [];
-  const requirementSnapshotsById = new Map();
+  const readings = collectReadings ? new Float64Array(2 * items.length).fill(NaN) : undefined;
   const byCondition = new Map<string, number>();
-  const rmsById = new Map<string, { sum: number; count: number; failed: boolean }>();
   const refs = referencePass(rows);
 
   try {
-    for (const it of items) {
+    for (const [index, it] of items.entries()) {
       const r = it.req;
       if (!r || !r.enabled) continue;
       if (!r.operand) continue;
@@ -4151,37 +4122,13 @@ function evaluateRequirementsAllConfigsAllScenarios({
       refs?.record(r, it.scenarioId, evaluated.current, evaluated.ok ? evaluated.amount : null);
       const current = evaluated.current;
       const amount = evaluated.amount;
-      try {
-        const reqId = (r?.id === undefined || r?.id === null) ? '' : String(r.id);
-        if (reqId) {
-          const contribution = Number.isFinite(amount) ? (w * Math.max(0, amount)) : null;
-          const snapshot = {
-            id: r.id,
-            configId: cfgId,
-            scenarioId: it.scenarioId ? String(it.scenarioId) : null,
-            current: rawValue,
-            ok: evaluated.ok === true,
-            amount: Number.isFinite(amount) ? amount : null,
-            contribution: Number.isFinite(contribution) ? contribution : null,
-            reason: evaluated.reason,
-          };
-          const key = conditionKey(r, cfgId);
-          byCondition.set(key, Math.max(byCondition.get(key) ?? 0, contribution ?? 0));
-          if (collectRequirementSnapshots && r.conditionIndex != null && displayRms(r) && !multiScenario) {
-            const summary = rmsById.get(reqId) ?? { sum: 0, count: 0, failed: false };
-            summary.sum += current * current;
-            summary.count++;
-            summary.failed ||= !evaluated.ok;
-            rmsById.set(reqId, summary);
-          }
-          const prevSnapshot = requirementSnapshotsById.get(reqId);
-          const prevContribution = Number(prevSnapshot?.contribution);
-          const nextContribution = Number(snapshot.contribution);
-          if (!prevSnapshot || !Number.isFinite(prevContribution) || (Number.isFinite(nextContribution) && nextContribution >= prevContribution)) {
-            requirementSnapshotsById.set(reqId, snapshot);
-          }
-        }
-      } catch (_) {}
+      if (readings && evaluated.ok) {
+        readings[2*index] = current;
+        readings[2*index+1] = amount;
+      }
+      const key = conditionKey(r, cfgId);
+      const contribution = Number.isFinite(amount) ? w * Math.max(0, amount) : 0;
+      byCondition.set(key, Math.max(byCondition.get(key) ?? 0, contribution));
       if (!Number.isFinite(amount) || amount <= 0) continue;
 
       const entry = {
@@ -4203,13 +4150,6 @@ function evaluateRequirementsAllConfigsAllScenarios({
     }
 
     for (const contribution of byCondition.values()) violationScore += contribution;
-    for (const [id, summary] of rmsById) {
-      if (summary.failed) continue;
-      const snapshot = requirementSnapshotsById.get(id);
-      const rms = Math.sqrt(summary.sum / summary.count);
-      snapshot.contribution = snapshot.amount > 0 ? snapshot.contribution * rms / snapshot.amount : 0;
-      snapshot.current = snapshot.amount = rms;
-    }
 
     return {
       feasible,
@@ -4217,7 +4157,7 @@ function evaluateRequirementsAllConfigsAllScenarios({
       softPenalty,
       hardViolations,
       softViolations,
-      requirementSnapshots: collectRequirementSnapshots ? Array.from(requirementSnapshotsById.values()) : undefined
+      readings
     };
   } finally {
     setScenarioOverrideGlobal((prev && typeof prev === 'object') ? prev : null);
@@ -4350,6 +4290,8 @@ async function sanitizeAirMaterialsInDesignIntent({
 async function runCategoricalMaterialSweep({
   commitTrial = null,
   acceptedSnapshot,
+  progressMeasurements,
+  rejectGlassTrial,
   activeCfg,
   systemConfig,
   jointState,
@@ -4419,6 +4361,10 @@ async function runCategoricalMaterialSweep({
       } catch (error) {
         if (jointState) setJointDesignVariableValue(jointState, v.id, baseValue);
         else setDesignVariableValue(activeCfg, v.id, baseValue);
+        // Restore the incumbent before skipping an unaimable *trial* glass.
+        // Missing input glass, cancellation, invalid data and worker errors
+        // still abort the sweep. Only evaluated candidates may be committed.
+        if (!forceReplaceNonGlassBase && rejectGlassTrial(error, v.id, baseValue, cand)) continue;
         throw error;
       }
 
@@ -4477,6 +4423,7 @@ async function runCategoricalMaterialSweep({
           const snapshot = acceptedSnapshot();
           onProgress({
             phase: 'accept',
+            ...progressMeasurements(best),
             iter,
             variableId: v.id,
             baseValue,
@@ -7133,8 +7080,10 @@ export async function runOptimizationMVP(options = {}) {
   };
   const getBestEvalSoFar = () => bestFeasibleEval || bestInfeasibleEval;
   const getBestScoreEvalSoFar = () => bestScoreEval || bestFeasibleEval || bestInfeasibleEval;
-  let __lastRequirementsSnapshotAt = 0;
-  const __requirementsSnapshotThrottleMs = 120;
+  // Only materialize per-field tables for progress events. Derivative probes
+  // and cached evaluations share an immutable pair of scalars per condition.
+  const progressMeasurements = (evaluation: any) =>
+    requirementProgress(residualItems, evaluation?.readings);
   // Resolve the same ordered joint variables for the probes and the stored
   // minima, including per-configuration parameters and assembly placements.
   const escapeMinima = opts.__escapeGlobalMinima ?? [];
@@ -7153,26 +7102,9 @@ export async function runOptimizationMVP(options = {}) {
     return penalty;
   };
   const evalCompositeFromRequirements = () => {
-      const now = Date.now();
-      const shouldCollectRequirementSnapshots = (now - __lastRequirementsSnapshotAt) >= __requirementsSnapshotThrottleMs;
     const req = evaluateRequirementsAllConfigsAllScenarios({
-      expandedRequirements,
-      residualItems,
-        multiScenario,
-        collectRequirementSnapshots: shouldCollectRequirementSnapshots
+      expandedRequirements, residualItems, multiScenario, collectReadings: !!onProgress
     });
-    try {
-        if (shouldCollectRequirementSnapshots) {
-        __lastRequirementsSnapshotAt = now;
-        const prevDbg = getLastOptimizerResidualDebug();
-        setLastOptimizerResidualDebug({
-          ...(prevDbg && typeof prevDbg === 'object' ? prevDbg : {}),
-          at: now,
-          method,
-          requirementsSnapshot: Array.isArray(req?.requirementSnapshots) ? req.requirementSnapshots : []
-        });
-      }
-    } catch (_) {}
     const violationScore = toFiniteNumber(req.violationScore, 0);
     const softPenalty = toFiniteNumber(req.softPenalty, 0);
     const baseScore = violationScore + softPenalty;
@@ -7187,7 +7119,7 @@ export async function runOptimizationMVP(options = {}) {
       feasible: !!req.feasible,
       violationScore,
       softPenalty,
-      requirementSnapshots: Array.isArray(req?.requirementSnapshots) ? req.requirementSnapshots : [],
+      readings: req.readings,
       hardViolations: req.hardViolations || [],
       softViolations: req.softViolations || []
     };
@@ -7222,6 +7154,13 @@ export async function runOptimizationMVP(options = {}) {
     activeCfg, systemConfig, jointState, categoricalVars: catVars,
     evalState, commitTrial, iter, bestEval, onProgress, shouldStop, multiScenario,
     acceptedSnapshot: buildOptimizerResultSnapshotForUi,
+    rejectGlassTrial(error, variableId, from, to) {
+      if (!rejectOpticalProbe(error)) return false;
+      bumpOptimizerProfileCount('untraceableGlassTrials');
+      if (__profile) __profile.lastRejectedGlass = {variableId, from, to, diagnostic: error.diagnostic};
+      return true;
+    },
+    progressMeasurements,
   });
   const hasInfiniteRadiusSeedVars = targetConfigs.some((cfg) => {
     const all = listDesignVariables(cfg || {});
@@ -7767,6 +7706,7 @@ export async function runOptimizationMVP(options = {}) {
       let __prevRuntimeCache = null;
 
       const itemsArr = Array.isArray(residualItems) ? residualItems : [];
+      const readings = onProgress ? new Float64Array(2 * itemsArr.length).fill(NaN) : undefined;
       // The table reduces each requirement to one value. The solver
       // still sees one residual per condition.
       const displayed = new Map<string,{rms:boolean, sum:number, count:number}>();
@@ -7881,6 +7821,10 @@ export async function runOptimizationMVP(options = {}) {
           residualVal = sqrtW * nonFiniteResidualPenalty;
         } else {
           residualVal = sqrtW * Math.max(0, amount);
+          if (readings) {
+            readings[2*itemIndex] = current;
+            readings[2*itemIndex+1] = amount;
+          }
         }
 
         residuals.push(residualVal);
@@ -7888,7 +7832,7 @@ export async function runOptimizationMVP(options = {}) {
           const key = String(r.id ?? itemIndex);
           const cell = displayed.get(key) ?? {rms:displayRms(r),sum:0,count:0};
           const value = w * Math.max(0,amount);
-          cell.sum = cell.rms ? cell.sum + value*value : Math.max(cell.sum,value);
+          cell.sum += cell.rms ? value * value : value;
           cell.count++;
           displayed.set(key,cell);
         }
@@ -7981,6 +7925,7 @@ export async function runOptimizationMVP(options = {}) {
         softPenalty,
         score: violationScore + softPenalty + escapePenalty,
         requirementScore: violationScore + softPenalty,
+        readings,
         tableScore,
         escapePenalty,
         hardViolations,
@@ -8342,6 +8287,7 @@ export async function runOptimizationMVP(options = {}) {
           iter: 0,
           current: before,
           requirementScore: initialEval.tableScore,
+            ...progressMeasurements(initialEval),
           best,
           method: 'lm',
           multiScenario,
@@ -8904,6 +8850,7 @@ export async function runOptimizationMVP(options = {}) {
               iter,
               current: acceptedEval.score,
               requirementScore: acceptedEval.tableScore,
+              ...progressMeasurements(acceptedEval),
               best,
               lambda,
               method: 'lm',
@@ -9377,7 +9324,8 @@ export async function runOptimizationMVP(options = {}) {
             feasible: initialStateEval?.feasible ?? false,
             violationScore: initialStateEval?.violationScore,
             softPenalty: initialStateEval?.softPenalty,
-            requirementScore: Number.isFinite(initialRequirementScore) ? initialRequirementScore : Number.NaN
+            requirementScore: Number.isFinite(initialRequirementScore) ? initialRequirementScore : Number.NaN,
+            ...progressMeasurements(initialStateEval)
           });
         } catch (_) {}
         await nextFrame();
@@ -9567,6 +9515,7 @@ export async function runOptimizationMVP(options = {}) {
           objective: Number(out.objective),
           requirementScore: Number(out.requirementScore),
           escapePenalty: Number(out.escapePenalty) || 0,
+          readings: out.readings,
           constraints: Array.isArray(out.constraints) ? out.constraints.slice() : [],
           feasible: !!out.feasible,
           residuals: Array.isArray(out.residuals) ? out.residuals.slice() : []
@@ -9836,6 +9785,8 @@ export async function runOptimizationMVP(options = {}) {
         let requirementScore = 0;
         const constraints: number[] = [];
         const residuals: number[] = [];
+        const readings = onProgress && !evalPolicy?.constraintsOnly
+          ? new Float64Array(2 * residualItems.length).fill(NaN) : undefined;
 
         try {
           try {
@@ -9952,7 +9903,7 @@ export async function runOptimizationMVP(options = {}) {
             // All work on this candidate must finish before restoring its tables.
             if (overlapSpot) await mtfDone;
           }
-          for (const it of items) {
+          for (const [index, it] of items.entries()) {
             await checkpoint();
             const r = it?.req;
             if (!r || !r.enabled || !r.operand) continue;
@@ -10026,6 +9977,10 @@ export async function runOptimizationMVP(options = {}) {
             const tol = Math.max(0, toFiniteNumber(r.tol, 0));
             const score = rustScore(current, r.op, target, tol, w);
             const amount = score?.amount ?? computeViolationAmount(r.op, current, target, tol);
+            if (readings) {
+              readings[2*index] = current;
+              readings[2*index+1] = amount;
+            }
             const violationAmount = Number.isFinite(amount) ? Math.max(0, amount) : __INVALID_OPERAND_PENALTY_AMOUNT;
             const contribution = score?.contribution ?? w * violationAmount;
             worstContributionByRequirement.set(
@@ -10041,8 +9996,7 @@ export async function runOptimizationMVP(options = {}) {
             objective += weightedResidual * weightedResidual;
             residuals.push(weightedResidual);
 
-            // Keep every scoped inequality explicit even though the objective
-            // uses the UI's worst scoped value once per Requirement row.
+            // Every scoped inequality remains a separate feasibility test.
             if (isRequirementLimit(r)) {
               for (const limit of score?.constraints ?? requirementConstraintResiduals(r.op, current, target, tol)) {
                 constraints.push(Math.sqrt(w) * limit);
@@ -10084,7 +10038,7 @@ export async function runOptimizationMVP(options = {}) {
         const escapePenalty = evalPolicy?.constraintsOnly ? 0 : escapeCost(xClamped);
         if (escapeMinima.length && !evalPolicy?.constraintsOnly) residuals.push(Math.sqrt(escapePenalty));
         return { objective: objective + escapePenalty, requirementScore: scoreForSelection(objective, requirementScore) + escapePenalty,
-          constraints, feasible, residuals, escapePenalty };
+          constraints, feasible, residuals, readings, escapePenalty };
       };
 
       // When both passes call the same surface kernel with the same pupil,
@@ -10222,7 +10176,7 @@ export async function runOptimizationMVP(options = {}) {
           softPenalty: 0,
           hardViolations: [],
           softViolations: [],
-          requirementSnapshots: []
+          readings: evaluation?.readings
         };
       };
 
@@ -10828,6 +10782,8 @@ export async function runOptimizationMVP(options = {}) {
         const constraints: number[] = [];
         const residuals: number[] = [];
         const worstContributionByRequirement = new Map<string, number>();
+        const readings = onProgress && nativeBatchCoversAllResidualItems
+          ? new Float64Array(2 * currents.length).fill(NaN) : undefined;
 
         for (let index = 0; index < nativeBatchResidualItems.length; index++) {
           const item = nativeBatchResidualItems[index];
@@ -10844,6 +10800,10 @@ export async function runOptimizationMVP(options = {}) {
           const violationAmount = Number.isFinite(current)
             ? score?.amount ?? Math.max(0, computeViolationAmount(requirement.op, current, target, tolerance))
             : __INVALID_OPERAND_PENALTY_AMOUNT;
+          if (readings && sanitized.ok) {
+            readings[2*index] = current;
+            readings[2*index+1] = violationAmount;
+          }
           const requirementKey = conditionKey(requirement, item.configId);
           const contribution = score?.contribution ?? weight * violationAmount;
           worstContributionByRequirement.set(
@@ -10868,6 +10828,7 @@ export async function runOptimizationMVP(options = {}) {
           objective,
           requirementScore: scoreForSelection(objective, requirementScore),
           constraints,
+          readings,
           feasible: constraints.every(value => value <= 0),
           residuals,
         };
@@ -11407,7 +11368,8 @@ export async function runOptimizationMVP(options = {}) {
               feasible: initialStateEval.feasible,
               violationScore: initialStateEval.violationScore,
               softPenalty: initialStateEval.softPenalty,
-              requirementScore: initialStateEval.requirementScore
+              requirementScore: initialStateEval.requirementScore,
+              ...progressMeasurements(initialStateEval)
             });
           } catch (_) {}
           await nextFrame();
@@ -14289,8 +14251,7 @@ export async function runOptimizationMVP(options = {}) {
                     feasible: currentEvalWithSnapshot.feasible,
                     violationScore: currentEvalWithSnapshot.violationScore,
                     softPenalty: currentEvalWithSnapshot.softPenalty,
-                    requirementSnapshots: Array.isArray(currentEvalWithSnapshot.requirementSnapshots) ? currentEvalWithSnapshot.requirementSnapshots : [],
-                    requirementScore: Number(currentEvalWithSnapshot.requirementScore),
+                    ...progressMeasurements(currentEvalWithSnapshot),
                     rows: buildOptimizerResultSnapshotForUi()?.opticalSystemRowsSnapshot ?? [],
                     alpha: lastAlpha,
                     rho: acceptedRho
@@ -14698,7 +14659,6 @@ export async function runOptimizationMVP(options = {}) {
             feasible: iterCompositeEval?.feasible ?? post.feasible,
             violationScore: iterCompositeEval?.violationScore,
             softPenalty: iterCompositeEval?.softPenalty,
-            requirementSnapshots: Array.isArray(iterCompositeEval?.requirementSnapshots) ? iterCompositeEval.requirementSnapshots : [],
             alpha: lastAlpha,
             rho: acceptedRho,
             mu: mu,
@@ -14726,7 +14686,6 @@ export async function runOptimizationMVP(options = {}) {
               feasible: iterCompositeEval?.feasible ?? post.feasible,
               violationScore: iterCompositeEval?.violationScore,
               softPenalty: iterCompositeEval?.softPenalty,
-              requirementSnapshots: Array.isArray(iterCompositeEval?.requirementSnapshots) ? iterCompositeEval.requirementSnapshots : [],
               accepted,
               rows: acceptedSnapshot?.opticalSystemRowsSnapshot ?? [],
               acceptedSystemConfig: acceptedSnapshot?.systemConfigSnapshot,
@@ -14737,6 +14696,7 @@ export async function runOptimizationMVP(options = {}) {
               lmDamp: lmDamp,
               dampingFactor: lmDamp,
               requirementScore,
+              ...(accepted ? progressMeasurements(iterCompositeEval) : {}),
               mu: mu
             });
           } catch (_) {}
@@ -15043,7 +15003,7 @@ export async function runOptimizationMVP(options = {}) {
     let completed0 = 0;
 
     if (onProgress) {
-      try { onProgress({ phase: 'start', iter: 0, current: before0, requirementScore: before0Eval.tableScore, best: best0, multiScenario, method: 'cd', feasible: before0Eval.feasible, violationScore: before0Eval.violationScore, softPenalty: before0Eval.softPenalty }); } catch (_) {}
+      try { onProgress({ phase: 'start', iter: 0, current: before0, requirementScore: before0Eval.tableScore, ...progressMeasurements(before0Eval), best: best0, multiScenario, method: 'cd', feasible: before0Eval.feasible, violationScore: before0Eval.violationScore, softPenalty: before0Eval.softPenalty }); } catch (_) {}
       await nextFrame();
     }
 
@@ -15126,7 +15086,7 @@ export async function runOptimizationMVP(options = {}) {
 
   if (onProgress) {
     try {
-      onProgress({ phase: 'start', iter: 0, current: before, requirementScore: beforeEval.tableScore, best, multiScenario, feasible: beforeEval.feasible, violationScore: beforeEval.violationScore, softPenalty: beforeEval.softPenalty });
+      onProgress({ phase: 'start', iter: 0, current: before, requirementScore: beforeEval.tableScore, ...progressMeasurements(beforeEval), best, multiScenario, feasible: beforeEval.feasible, violationScore: beforeEval.violationScore, softPenalty: beforeEval.softPenalty });
     } catch (_) {}
     await nextFrame();
   }
@@ -15283,6 +15243,7 @@ export async function runOptimizationMVP(options = {}) {
               variableId: v.id,
               acceptedValue: bestLocalValue,
               requirementScore: bestLocalEval.tableScore ?? bestLocalEval.requirementScore,
+              ...progressMeasurements(bestLocalEval),
               current: best,
               best,
               multiScenario,

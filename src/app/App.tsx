@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { isOtherTabProjectEvent, storageGetItem, storageRemoveItem, storageSetItem } from '../../utils/local-storage-gateway.ts';
 import { allSurfaces, LayoutSurfaceRange, shownSurfaces, type LayoutRange } from './LayoutSurfaceRange';
 import { LayoutPreference, PhoneNavigation, usePhoneLayout } from './PhoneLayout';
@@ -5870,17 +5871,8 @@ export default function App() {
     };
   }, []);
 
-  const idleScoreOptions = useRef({hardLimits: false, rows: [] as any[]});
   const supportsHardLimits = optMethod === 'kkt-sqp' || optMethod === 'kkt' || optMethod === 'global-al';
   const hardLimits = supportsHardLimits && optInequalityConstraints;
-  useEffect(() => {
-    idleScoreOptions.current.hardLimits = hardLimits;
-    if (!isOptimizeWindowMode || optRunning || optimizeState.status !== 'idle') return;
-    const {score} = requirementTableScore(idleScoreOptions.current.rows, hardLimits);
-    setOptimizeState((prev: any) => ({ ...prev, requirementScoreBefore: score, meritBefore: score,
-      requirementScoreAfter: score, requirementScoreTable: score, meritAfter: score, best: score, bestRequirementScore: score }));
-  }, [hardLimits]);
-
   useEffect(() => {
     if (!isOptimizeWindowMode || optRunning) return;
     const host = getOptimizeHostWindow();
@@ -5890,8 +5882,7 @@ export default function App() {
       finished: optimizeState.status !== 'idle',
       stopped: () => primaryRun.current,
       publish(rows, changed) {
-        idleScoreOptions.current.rows = rows;
-        const {score, reqCount} = requirementTableScore(rows, idleScoreOptions.current.hardLimits);
+        const {score, reqCount} = requirementTableScore(rows);
         const variableCount = countPrescriptionVariables(host);
         if (changed) {
           setOptCompute(null);
@@ -9980,9 +9971,8 @@ const collectLegacyCrossRays = async (
         let tsRejectCount = 0;
         let sqpAcceptedSteps = 0;
         let sqpRejectedSteps = 0;
-        let tsBestScore = Number.POSITIVE_INFINITY;
         let tsBestRequirementScore = Number.POSITIVE_INFINITY;
-        let tsBestRequirementSnapshot: any[] = [];
+        let hasFeasiblePreview = false;
         let renderSyncSequence = 0;
         let lastRenderSyncAt = 0;
         const RENDER_SYNC_MIN_INTERVAL_MS = 400;
@@ -10401,23 +10391,6 @@ const collectLegacyCrossRays = async (
           return requirementTableScore(editor?.getData?.() ?? []);
         };
 
-        const getRequirementSnapshotScore = (snapshotRows: any[]): number => {
-          try {
-            if (!Array.isArray(snapshotRows) || snapshotRows.length === 0) return Number.NaN;
-            let sum = 0;
-            let count = 0;
-            for (const row of snapshotRows) {
-              const contribution = Number(row?.contribution ?? row?._contribution ?? row?.score);
-              if (!Number.isFinite(contribution)) continue;
-              if (contribution > 0) sum += contribution;
-              count += 1;
-            }
-            return count > 0 && Number.isFinite(sum) ? sum : Number.NaN;
-          } catch (_) {
-            return Number.NaN;
-          }
-        };
-
         const optimizerRunner = {
           source: 'local-window',
           run: runOptimizationMVP,
@@ -10467,37 +10440,28 @@ const collectLegacyCrossRays = async (
             }
             const elapsedMs = Math.max(0, Date.now() - optimizeConsoleStartedAtRef.current);
             const progressMethod = String(ev?.method ?? (optMethod || 'kkt')).trim().toLowerCase();
-            const requirementSnapshots = Array.isArray(ev?.requirementSnapshots) ? ev.requirementSnapshots : [];
-            try {
-              if (requirementSnapshots.length > 0) {
-                const localReqEditor = w.systemRequirementsEditor;
-                const hostReqEditor = hostWindow?.systemRequirementsEditor;
-                if (localReqEditor && localReqEditor !== hostReqEditor && typeof localReqEditor.applyOptimizerRequirementSnapshot === 'function') {
-                  localReqEditor.applyOptimizerRequirementSnapshot(requirementSnapshots);
-                }
+            // Use the scored measurements of one design for both windows. KKT sends
+            // a best hint before the complete step, and may reject other probes.
+            const isSqp = progressMethod === 'kkt-sqp' || progressMethod === 'kkt';
+            const isGlass = ev.kind === 'categorical';
+            const glassAccepted = isGlass && phaseLower === 'accept';
+            const stepAccepted = isSqp && phaseLower === 'iter' && ev.accepted === true;
+            const publish = stepAccepted || glassAccepted || (phaseLower === 'accept' && (!isSqp || ev.nativeStep))
+              || (phaseLower === 'start' && iter === 0);
+            const measurements = publish && Array.isArray(ev.requirementSnapshots) && ev.requirementSnapshots.length
+              ? ev.requirementSnapshots : undefined;
+            const requirementDisplayScore = measurements ? ev.requirementScore : Number.NaN;
+            let preview: LensPreviewUpdate | undefined = measurements
+              ? {runId: previewRunId, phase: 'evaluation', requirements: measurements} : undefined;
+            if (Number.isFinite(requirementDisplayScore)) {
+              // A feasible step supersedes any previous infeasible optimum.
+              const feasible = !hardLimits || ev.feasible !== false;
+              if (feasible && !hasFeasiblePreview) tsBestRequirementScore = requirementDisplayScore;
+              else if (feasible || !hasFeasiblePreview) {
+                tsBestRequirementScore = Math.min(tsBestRequirementScore, requirementDisplayScore);
               }
-            } catch (_) {}
-            // The saved design and its undo entry are applied only when the run finishes.
-            const snap = getRequirementTableScoreSnapshot();
-            // A restarted AL solve ranks points with an escape penalty. Keep
-            // showing the last verified winner until the new round is scored.
-            const progressBestScore = escape?.committedBest ?? (ev?.best == null ? NaN : Number(ev.best));
-            const snapshotScore = getRequirementSnapshotScore(requirementSnapshots);
-            const eventRequirementScore = ev?.requirementScore == null ? NaN : Number(ev.requirementScore);
-            const tableScore = Number(snap.score);
-            // Only externally meaningful Requirement scores may reach the console.
-            // KKT/SQP objective, merit, violation, and best values stay internal.
-            const displayScore = Number.isFinite(eventRequirementScore)
-              ? eventRequirementScore
-              : (Number.isFinite(snapshotScore)
-                ? snapshotScore
-                : (phaseLower === 'start' && Number.isFinite(tableScore) ? tableScore : Number.NaN));
-            const scorelessStart = phaseLower === 'start'
-              && !Number.isFinite(eventRequirementScore)
-              && !Number.isFinite(snapshotScore);
-            const requirementDisplayScore = !scorelessStart && Number.isFinite(displayScore)
-              ? displayScore
-              : Number.NaN;
+              hasFeasiblePreview ||= feasible;
+            }
 
             if (phaseLower === 'initializing') {
               const candidate = Math.max(1, Math.floor(Number(ev?.candidate) || 1));
@@ -10530,18 +10494,14 @@ const collectLegacyCrossRays = async (
             );
             const rho = Number(ev?.rho ?? Number.NaN);
             const alpha = Number(ev?.alpha ?? Number.NaN);
-            const consoleMin = Number.isFinite(progressBestScore)
-              ? progressBestScore
-              : requirementDisplayScore;
+            const consoleMin = tsBestRequirementScore;
             const previousMin = optimizeConsolePrevMinRef.current;
             const improvement = calculateOptimizeConsoleImprovement(previousMin, consoleMin);
             const iterInt = Number.isFinite(iter) ? Math.max(0, Math.floor(iter)) : -1;
             const consoleIter = (progressMethod === 'kkt' || progressMethod === 'kkt-sqp') && phaseLower !== 'start'
               ? iterInt + 1
               : iterInt;
-            const isConsoleProgressPhase = phaseLower === 'start'
-              || phaseLower === 'iter'
-              || phaseLower === 'kkt-iter';
+            const isConsoleProgressPhase = phaseLower === 'start' || phaseLower === 'iter';
             if (phaseLower === 'restart') {
               const reason = String(ev?.reason ?? 'optimizer-restart').trim();
               appendOptimizeConsoleLine(`[${formatOptimizeElapsed(elapsedMs)}] ${reason}`);
@@ -10571,25 +10531,24 @@ const collectLegacyCrossRays = async (
             }
 
             // One material decision per variable per sweep. Trial candidates do not count.
-            const isGlass = ev.kind === 'categorical';
-            if (!isGlass && phaseLower === 'accept') tsAcceptCount += 1;
-            if (!isGlass && phaseLower === 'reject') tsRejectCount += 1;
+            if (!isSqp && !isGlass && phaseLower === 'accept') tsAcceptCount += 1;
+            if (!isSqp && !isGlass && phaseLower === 'reject') tsRejectCount += 1;
             // KKT emits an 'accept' notification for a new best, and a decision for every completed step.
-            if (phaseLower === 'iter' && (ev.method === 'kkt-sqp' || ev.method === 'kkt') && typeof ev.accepted === 'boolean') {
+            if (isSqp && ev.nativeStep && (phaseLower === 'accept' || phaseLower === 'reject')) {
+              if (phaseLower === 'accept') sqpAcceptedSteps++;
+              else sqpRejectedSteps++;
+            } else if (phaseLower === 'iter' && (ev.method === 'kkt-sqp' || ev.method === 'kkt') && typeof ev.accepted === 'boolean') {
               if (ev.accepted) sqpAcceptedSteps++;
               else sqpRejectedSteps++;
             }
             const acceptedRows = Array.isArray(ev?.rows) ? ev.rows : [];
-            const isSqp = progressMethod === 'kkt-sqp' || progressMethod === 'kkt';
             let acceptedRender: Promise<void> | undefined;
             // Glass choices are committed separately, sometimes after the last numeric
             // iteration. Numeric 'accept' hints are followed by their own 'iter' event.
-            const glassAccepted = isGlass && phaseLower === 'accept';
             const glassRejected = isGlass && phaseLower === 'reject';
-            const stepAccepted = isSqp && phaseLower === 'iter' && ev.accepted;
             if ((glassAccepted || stepAccepted) && ev.acceptedSystemConfig) {
               const configurations = ev.acceptedSystemConfig.configurations.map(({ id, opticalSubsystems }) => ({ id, opticalSubsystems }));
-              sendLensPreview({ runId: previewRunId, phase: 'accepted', configurations });
+              preview = {runId: previewRunId, phase: 'accepted', configurations, requirements: measurements};
               if (optAutoRenderOnAccept && acceptedRows.length) {
                 if (directPreview()) requestRenderSync(acceptedRows, { systemConfig: ev.acceptedSystemConfig });
                 else acceptedRender = performRenderSync(acceptedRows, { systemConfig: ev.acceptedSystemConfig });
@@ -10603,23 +10562,6 @@ const collectLegacyCrossRays = async (
                 requestRenderSync(acceptedRows);
               }
             }
-            if (Number.isFinite(progressBestScore)) {
-              tsBestScore = Math.min(tsBestScore, progressBestScore);
-            }
-            if (isSqp && optInequalityConstraints && Number.isFinite(progressBestScore)) {
-              // Feasibility takes precedence over the raw score. The initial
-              // infeasible design may have a lower RMS than every valid trial.
-              tsBestRequirementScore = progressBestScore;
-              tsBestRequirementSnapshot = null;
-            } else if (Number.isFinite(requirementDisplayScore)) {
-              if (requirementDisplayScore < tsBestRequirementScore) {
-                tsBestRequirementScore = requirementDisplayScore;
-                tsBestRequirementSnapshot = requirementSnapshots.length > 0
-                  ? (cloneJsonLocal(requirementSnapshots) || requirementSnapshots)
-                  : tsBestRequirementSnapshot;
-              }
-            }
-
             if (phaseLower === 'done') {
               lastRenderSyncAt = Date.now();
             }
@@ -10628,7 +10570,7 @@ const collectLegacyCrossRays = async (
             const runningPercent = phaseLower === 'initializing'
               ? Math.round((Math.max(0, Number(ev?.candidate) || 0) / Math.max(1, Number(ev?.candidates) || 1)) * 100)
               : Math.round((Math.max(0, completed) / runLimit) * 100);
-            setOptimizeState((prev: any) => ({
+            const publishStep = () => setOptimizeState((prev: any) => ({
               ...prev,
               runLimit,
               status: 'running',
@@ -10641,10 +10583,10 @@ const collectLegacyCrossRays = async (
               escapeLoop: Number.isFinite(Number(ev?.escapeLoop)) ? Number(ev.escapeLoop) : prev.escapeLoop,
               escapeLoops: Number.isFinite(Number(ev?.escapeLoops)) ? Number(ev.escapeLoops) : prev.escapeLoops,
               meritBefore: phaseLower==='start' && iter===0 && Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.meritBefore,
-              meritAfter: Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.meritAfter,
-              requirementScoreBefore: phaseLower==='start' && iter===0 && Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.requirementScoreBefore,
-              requirementScoreAfter: Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.requirementScoreAfter,
-              requirementScoreTable: Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.requirementScoreTable,
+              meritAfter: measurements ? requirementDisplayScore : prev.meritAfter,
+              requirementScoreBefore: phaseLower==='start' && iter===0 && measurements ? requirementDisplayScore : prev.requirementScoreBefore,
+              requirementScoreAfter: measurements ? requirementDisplayScore : prev.requirementScoreAfter,
+              requirementScoreTable: measurements ? requirementDisplayScore : prev.requirementScoreTable,
               acceptCount: sqpAcceptedSteps + sqpRejectedSteps > 0 ? sqpAcceptedSteps : tsAcceptCount,
               rejectCount: sqpAcceptedSteps + sqpRejectedSteps > 0 ? sqpRejectedSteps : tsRejectCount,
               glassDecisions: glassAccepted || glassRejected ? {
@@ -10663,6 +10605,12 @@ const collectLegacyCrossRays = async (
                 ? tsBestRequirementScore
                 : prev.bestRequirementScore,
             }));
+            // Keep the optimizer iframe and the host table on the same accepted
+            // step before the next frame. Probes and timing events stay batched.
+            if (preview) {
+              flushSync(publishStep);
+              sendLensPreview(preview);
+            } else publishStep();
             return acceptedRender;
             },
           });
@@ -10993,184 +10941,40 @@ const collectLegacyCrossRays = async (
         }
 
         tsAborted ||= !!w.__cooptOptimizeStopRequested;
+        // A preview can use a different sampling grid. Once the best design is
+        // committed (also after Stop), re-evaluate its saved rows. Never replace
+        // these results with a cached intermediate score or a solver penalty.
         let finalTableScore = Number.NaN;
-        if (hardLimits && Number.isFinite(tsResult?.objectiveScore)) {
-          tsBestRequirementScore = finalTableScore = tsResult.objectiveScore;
-        }
-        const readCommittedScore = (rows: any[]) => {
-          const table = requirementTableScore(rows, hardLimits);
-          // The solver can use a different grid or a warm-started chief ray.
-          // For one RMS objective the re-evaluated prescription is authoritative.
-          // Preserve the solver's units for compound constrained objectives.
-          if (table.measuredRms) {
-            tsBestRequirementScore = table.score;
-            tsBestRequirementSnapshot = null;
-          } else if (hardLimits && Number.isFinite(tsResult?.objectiveScore)) {
-            return;
-          }
-          finalTableScore = table.score;
-        };
-        if (!tsAborted) {
-          try {
-            const sre = hostWindow.systemRequirementsEditor || w.systemRequirementsEditor;
-            if (sre && typeof sre.evaluateAndUpdateNow === 'function') {
-              logDoneApplyDiag('before-optimize-final-score-eval');
-              const p = sre.evaluateAndUpdateNow({ reason: 'optimize-final-score', forceSilent: true, silent: true });
-              if (p && typeof (p as any).then === 'function') {
-                await p;
-              }
-              logDoneApplyDiag('after-optimize-final-score-eval');
-            }
-            readCommittedScore(sre?.getData?.() ?? []);
-
-            if (
-              Array.isArray(tsBestRequirementSnapshot)
-              && tsBestRequirementSnapshot.length > 0
-              && sre
-              && typeof sre.applyOptimizerRequirementSnapshot === 'function'
-            ) {
-              logDoneApplyDiag('before-apply-best-requirement-snapshot', {
-                bestRequirementScore: tsBestRequirementScore,
-                snapshotRows: Array.isArray(tsBestRequirementSnapshot) ? tsBestRequirementSnapshot.length : 0,
-              });
-              const appliedBestRequirementSnapshot = !!sre.applyOptimizerRequirementSnapshot(tsBestRequirementSnapshot);
-              logDoneApplyDiag('after-apply-best-requirement-snapshot', {
-                appliedBestRequirementSnapshot,
-                bestRequirementScore: tsBestRequirementScore,
-              });
-              if (appliedBestRequirementSnapshot) {
-                const bestScoreForLock = Number.isFinite(tsBestRequirementScore)
-                  ? tsBestRequirementScore
-                  : Number.NaN;
-                try {
-                  hostWindow.__cooptOptimizeBestRequirementSnapshotApplied = {
-                    at: Date.now(),
-                    score: bestScoreForLock,
-                    source: 'optimize-done-best-snapshot',
-                  };
-                } catch (_) {}
-                try {
-                  w.__cooptOptimizeBestRequirementSnapshotApplied = {
-                    at: Date.now(),
-                    score: bestScoreForLock,
-                    source: 'optimize-done-best-snapshot',
-                  };
-                } catch (_) {}
-              }
-            }
-          } catch (_) {}
-        }
-
-        const pickBestFiniteMin = (...values: number[]) => {
-          let best = Number.NaN;
-          for (const value of values) {
-            if (!Number.isFinite(value)) continue;
-            best = Number.isFinite(best) ? Math.min(best, value) : value;
-          }
-          return best;
-        };
-
-        const abortedTrackedBest = pickBestFiniteMin(tsBestRequirementScore, finalTableScore);
-
-        if (tsAborted && Number.isFinite(abortedTrackedBest)) {
-          finalTableScore = abortedTrackedBest;
-        }
-
-        if (detachedRequirements && !tsAborted && !hostWindow.systemRequirementsEditor
-            && typeof hostWindow.__cooptEvaluateCommittedRequirements === 'function') {
+        const sre = hostWindow.systemRequirementsEditor;
+        if (detachedRequirements && !sre && typeof hostWindow.__cooptEvaluateCommittedRequirements === 'function') {
           try {
             const evaluated = await hostWindow.__cooptEvaluateCommittedRequirements(resultConfigSnapshot.systemRequirements);
             if (Array.isArray(evaluated) && evaluated.length === resultConfigSnapshot.systemRequirements.length) {
               resultConfigSnapshot.systemRequirements = evaluated;
-              readCommittedScore(evaluated);
+              finalTableScore = requirementTableScore(evaluated).score;
             }
           } catch (error) {
             console.warn('[Optimize] Final requirements left pending', error);
           }
         }
-        // An intermediate grid can be coarser than the saved requirements.
-        // Always display the committed lens at its own sampling after LM/CD.
-        if (!tsAborted && !hardLimits && Number.isFinite(finalTableScore)) {
-          tsBestRequirementScore = finalTableScore;
-          tsBestRequirementSnapshot = null;
-        }
-        await finalizeHostResultSnapshot(tsAborted ? 'after-stop-score' : 'after-done-score');
-
-        try {
-          const sre = hostWindow.systemRequirementsEditor || w.systemRequirementsEditor;
-          if (
-            Array.isArray(tsBestRequirementSnapshot)
-            && tsBestRequirementSnapshot.length > 0
-            && sre
-            && typeof sre.applyOptimizerRequirementSnapshot === 'function'
-          ) {
-            logDoneApplyDiag('before-final-apply-best-requirement-snapshot', {
-              tsAborted,
-              bestRequirementScore: tsBestRequirementScore,
-              snapshotRows: tsBestRequirementSnapshot.length,
-            });
-            const appliedBestRequirementSnapshot = !!sre.applyOptimizerRequirementSnapshot(tsBestRequirementSnapshot);
-            logDoneApplyDiag('after-final-apply-best-requirement-snapshot', {
-              tsAborted,
-              appliedBestRequirementSnapshot,
-              bestRequirementScore: tsBestRequirementScore,
-            });
-            if (appliedBestRequirementSnapshot) {
-              const bestScoreForLock = Number.isFinite(tsBestRequirementScore)
-                ? tsBestRequirementScore
-                : Number.NaN;
-              try {
-                hostWindow.__cooptOptimizeBestRequirementSnapshotApplied = {
-                  at: Date.now(),
-                  score: bestScoreForLock,
-                  source: tsAborted ? 'optimize-stop-final-best-snapshot' : 'optimize-done-final-best-snapshot',
-                };
-              } catch (_) {}
-              try {
-                w.__cooptOptimizeBestRequirementSnapshotApplied = {
-                  at: Date.now(),
-                  score: bestScoreForLock,
-                  source: tsAborted ? 'optimize-stop-final-best-snapshot' : 'optimize-done-final-best-snapshot',
-                };
-              } catch (_) {}
-            }
+        await finalizeHostResultSnapshot(tsAborted ? 'stop' : 'done');
+        if (sre?.evaluateAndUpdateNow) {
+          try {
+            if (sre._evaluationPromise) await sre._evaluationPromise;
+            await sre.evaluateAndUpdateNow({ reason: 'optimize-final-score', forceSilent: true, silent: true });
+            finalTableScore = requirementTableScore(sre.getData()).score;
+          } catch (error) {
+            console.warn('[Optimize] Unable to score the committed design', error);
           }
-        } catch (_) {}
+        }
 
         const applied = captureHostOptimizeSnapshot();
         hostWindow.__cooptRecordOptimizationUndoFromSnapshots?.(
           beforeHostConfigSnapshot, beforeHostRowsSnapshot, applied.config, applied.rows, 'Optimization run'
         );
 
-        const doneTrackedBestRequirementScore = pickBestFiniteMin(tsBestRequirementScore, finalTableScore);
-
-        const finalScore = tsAborted
-          ? abortedTrackedBest
-          : (Number.isFinite(doneTrackedBestRequirementScore)
-            ? doneTrackedBestRequirementScore
-            : (Number.isFinite(finalTableScore)
-              ? finalTableScore
-              : Number.NaN));
-        const finalBest = tsAborted
-          ? abortedTrackedBest
-          : (Number.isFinite(tsBestRequirementScore)
-            ? tsBestRequirementScore
-            : (Number.isFinite(finalTableScore)
-              ? finalTableScore
-              : finalScore));
-
-        try {
-          if ((window as any).__COOPT_AL_DIAG === true) {
-            console.log('🩺 [AL-DIAG] done score aggregation', {
-              tsAborted,
-              tsBestRequirementScore,
-              finalTableScore,
-              doneTrackedBestRequirementScore,
-              finalScore,
-              finalBest,
-            });
-          }
-        } catch (_) {}
+        const finalScore = finalTableScore;
+        const finalBest = finalTableScore;
         const aborted = tsAborted || !!w.__cooptOptimizeStopRequested;
         if (aborted) currentExecution()?.mark('cancelled');
         recordAnalysisResult('optimize', {
@@ -11179,7 +10983,7 @@ const collectLegacyCrossRays = async (
           score: finalScore, best: finalBest, compute: completedCompute,
         });
 
-        setOptimizeState((prev: any) => ({
+        flushSync(() => setOptimizeState((prev: any) => ({
           ...prev,
           status: aborted ? 'stopped' : 'done',
           phase: aborted ? 'stopped' : 'done',
@@ -11187,26 +10991,15 @@ const collectLegacyCrossRays = async (
           iterations: Number.isFinite(tsIterations) ? tsIterations : prev.iterations,
           variableCount: Number.isFinite(Number(tsResult?.variables)) ? Number(tsResult.variables) : prev.variableCount,
           requirementCount: countActiveRequirements(systemRequirementsRows, false),
-          requirementScoreAfter: Number.isFinite(finalScore) ? finalScore : prev.requirementScoreAfter,
-          requirementScoreTable: Number.isFinite(finalScore)
-            ? finalScore
-            : (Number.isFinite(finalTableScore) ? finalTableScore : prev.requirementScoreTable),
-          meritAfter: Number.isFinite(finalScore) ? finalScore
-            : (Number.isFinite(finalTableScore) ? finalTableScore : prev.meritAfter),
-          best: Number.isFinite(finalBest) ? finalBest : prev.best,
-          bestRequirementScore: aborted
-            ? (Number.isFinite(finalBest)
-              ? finalBest
-              : (Number.isFinite(finalScore) ? finalScore : prev.bestRequirementScore))
-            : (Number.isFinite(tsBestRequirementScore)
-              ? tsBestRequirementScore
-              : (Number.isFinite(finalTableScore)
-                ? finalTableScore
-                : (Number.isFinite(finalScore) ? finalScore : prev.bestRequirementScore))),
+          requirementScoreAfter: finalScore,
+          requirementScoreTable: finalScore,
+          meritAfter: finalScore,
+          best: finalBest,
+          bestRequirementScore: finalBest,
           percent: aborted
             ? Math.min(99, Math.max(0, Number(prev.percent) || 0))
             : 100,
-        }));
+        })));
 
       } catch (tsErr) {
         computationFailed(tsErr);
@@ -11288,8 +11081,8 @@ const collectLegacyCrossRays = async (
       setOptimizeState((prev: any) => ({
         ...prev, status: 'running', phase: 'starting', iterations: 0, completedIterations: 0,
         runLimit: settings.maxIterations, acceptCount: 0, rejectCount: 0, glassDecisions: undefined, percent: 0, issue: '-',
-        requirementScoreBefore: NaN, requirementScoreAfter: NaN, requirementScoreTable: NaN,
-        meritBefore: NaN, meritAfter: NaN, best: NaN, bestRequirementScore: NaN,
+      // Keep the last measured score until the initial evaluation arrives.
+      best: prev.requirementScoreTable, bestRequirementScore: prev.requirementScoreTable,
       }));
       try {
         await clearOptimizerStop();

@@ -7,6 +7,8 @@ import { PhoneRequirements,PhoneField } from './PhoneRequirements';
 import { usePhoneLayout } from '../../app/PhoneLayout';
 import { allWaves, canCombine, getScopeParamKey, type ConditionValue, type ConditionResult } from '../../../ui/editors/requirement-scope';
 import { displayRms, requirementRole } from '../../../optimization/sqp-spot-objective';
+import { formatRequirementScore, requirementTableScore } from '../../../optimization/requirement-score';
+import { useRequirementPreview } from '../../app/optimizer-lens-preview';
 import { operandNamesJa } from '../../shared/operand-names-ja';
 import { analysisChoice, getUiLanguage, uiText } from '../../shared/ui-language';
 import { useEffect, useRef, useState } from 'react';
@@ -359,7 +361,19 @@ export default function RequirementsSection() {
     && getScopeParamKey(selected.operand,'wavelength');
   const fields = fieldOptions(selected?.configId).filter(o=>o.value);
   const waves = wavelengthOptions(selected?.configId).filter(o=>o.value);
-  const result: ConditionResult | undefined = selected && getEditor()?.getConditionResult?.(selected.id);
+  const preview = useRequirementPreview();
+  const measurement = (row: RequirementRow) => {
+    const item = preview?.get(String(row.id));
+    return item && item.operand === row.operand && row.enabled !== false && Number(row.weight ?? 1) > 0 ? item : undefined;
+  };
+  const visibleRows = preview ? rows.map(row => {
+    const item = measurement(row);
+    return item ? {...row, current: item.current, status: item.ok && item.amount === 0 ? 'OK' : 'NG',
+      _violation: item.amount, _contribution: item.contribution} : row;
+  }) : rows;
+  const {score: total} = requirementTableScore(visibleRows);
+  const result: ConditionResult | undefined = selected &&
+    (measurement(selected)?.result ?? getEditor()?.getConditionResult?.(selected.id));
   const merge = operands.length > 1 && selectedRows.size === operands.length && canCombine(rows, operands, fields.length, waves.length);
   const all = canEvaluateBoth && selected.fieldScope === 'ALL' && selected.wavelengthScope === allWaves(selected.operand);
   const showConditions = (id: string) => {
@@ -395,7 +409,7 @@ export default function RequirementsSection() {
   const detailed = rows.find(row=>String(row.id)===expandedId && row.rowType!=='memo');
   const keys = ['enabled','operand','op','target','tol','weight','current','status','_contribution','configId','wavelengthScope','fieldScope'];
   const headings = ['On','Requirement','Comparison','Target','Tolerance','Weight','Current','Status','Score','Config','Wavelength','Field'];
-  const cells:SheetCell[][] = rows.map(row=>{
+  const cells:SheetCell[][] = visibleRows.map(row=>{
     if (row.rowType==='memo') return keys.map(key=>key==='operand'
       ? {value:String(row.memo??'')} : {value:'',readOnly:true});
     const numeric = (key:string):SheetCell=>({value:String(row[key]??''),numeric:true,normalize:value=>{
@@ -408,7 +422,7 @@ export default function RequirementsSection() {
       {value:String(row.operand??''),display:operandLabel(row.operand),choices:REQUIREMENT_OPERAND_KEYS,choiceLabel:operandLabel},
       {value:row.op||'=',choices:['=','<=','>=']},numeric('target'),numeric('tol'),numeric('weight'),
       {value:String(row.current??''),display:formatValue(row.current,row.operand),readOnly:true,
-        hint:row.current==='FAIL' ? obstruction(getEditor()?.getConditionResult?.(row.id)?.worst) : undefined},
+        hint:row.current==='FAIL' ? obstruction((measurement(row)?.result ?? getEditor()?.getConditionResult?.(row.id))?.worst) : undefined},
       {value:String(row.status??''),display:minimizing ? uiText('Minimize') : statusLabel(row.status),readOnly:true},
       {value:String(row._contribution??''),display:formatValue(row._contribution),readOnly:true},
       optionCell(row.configId,configurationOptions(),false,true),
@@ -489,6 +503,10 @@ export default function RequirementsSection() {
             <button className="is-danger" type="button" onClick={deleteSelected} disabled={!selectedId}>{uiText("Delete selected")}</button>
           </div>
         </details>
+        <output className="requirements-total" data-preview={!!preview}
+          title={Number.isFinite(total) ? String(total) : undefined}>
+          {getUiLanguage()==='ja' ? '評価値合計' : 'Total score'} <strong>{formatRequirementScore(total)}</strong>
+        </output>
       </div>
 
       {!compact && <SurfaceSession view="targets"/>}
@@ -504,7 +522,7 @@ export default function RequirementsSection() {
         </div>
         {matrixOpen && selected && operands.length===1 &&
           (getScopeParamKey(selected.operand,'field') || getScopeParamKey(selected.operand,'wavelength')) &&
-          <EvaluationMatrix row={selected} result={result} fields={fields} waves={waves} recalculate={recalculate}/>}
+          <EvaluationMatrix row={visibleRows[selectedIndex]} result={result} fields={fields} waves={waves} recalculate={recalculate}/>}
         {detailed && <RequirementDetails key={String(detailed.id)+detailed.operand} row={detailed} rows={rows} patch={(patch,evaluate)=>patchRow(detailed.id,patch,evaluate)}
           configurationOptions={configurationOptions()} wavelengthOptions={scopeOptions('wavelength',detailed)} fieldOptions={scopeOptions('field',detailed)}/>}
         <div id="requirement-inspector" className="operand-inspector requirement-inspector" style={{ display: 'none' }}><div id="requirement-inspector-content" /></div>
@@ -548,7 +566,7 @@ function EvaluationMatrix({ row, result, fields, waves, recalculate }: {
             const c = byIndex.get(f + '/' + w);
             if (!c) return <td key={w}>—</td>;
             const failed = c.violation == null || (!rms && c.violation > 0);
-            return <td key={w} className={failed ? 'is-failed' : c === worst ? 'is-peak' : ''}
+            return <td key={w} className={failed ? 'is-failed' : c.field === worst.field && c.wave === worst.wave ? 'is-peak' : ''}
               title={failed ? obstruction(c) ?? statusLabel('NG') : c === worst ? uiText('Worst condition') : ''}>
               {failed && <span aria-hidden="true">! </span>}{formatValue(c.current, row.operand)}
             </td>;

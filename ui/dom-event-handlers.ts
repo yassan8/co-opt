@@ -1,3 +1,4 @@
+import { requirementTableScore } from '../optimization/requirement-score';
 import { storageRemoveItem, storageSetItem } from '../utils/local-storage-gateway.ts';
 import { confirmLoad, mdiMessage, reportLoadFailure } from '../src/app/EditorDialog';
 import { setSystemDataText } from './system-data-actions';
@@ -2747,10 +2748,6 @@ function setupOptimizeDesignIntentButton(): void {
             let bestRequirementScore = Number.POSITIVE_INFINITY;
             let acceptCount = 0;
             let rejectCount = 0;
-            let __lastReqRefreshAt = 0;
-            let __lastReqDeepRefreshAt = 0;
-            const __reqRefreshThrottleMs = 250;
-            const __reqDeepRefreshThrottleMs = 2500;
             let optimizerWasmWarmupPromise: Promise<void> | null = null;
             let runClickAtMs = 0;
             let startupLatencyReported = false;
@@ -2798,33 +2795,7 @@ function setupOptimizeDesignIntentButton(): void {
                         return [];
                     })();
 
-                    const isScoreRequirement = (row: any): boolean => {
-                        if (!row || typeof row !== 'object') return false;
-                        const enabled = (row.enabled === undefined || row.enabled === null) ? true : !!row.enabled;
-                        const operand = String(row.operand ?? '').trim();
-                        const weight = Number(row.weight ?? 1);
-                        if (!enabled || !operand || !(Number.isFinite(weight) && weight > 0)) return false;
-                        return true;
-                    };
-
-                    const scoreRows = Array.isArray(rows) ? rows.filter((r: any) => isScoreRequirement(r)) : [];
-                    let score = Number.NaN;
-                    if (scoreRows.length > 0) {
-                        let s = 0;
-                        let finiteCount = 0;
-                        for (const row of scoreRows) {
-                            const c = Number(row?._contribution);
-                            if (Number.isFinite(c)) {
-                                if (c > 0) s += c;
-                                finiteCount += 1;
-                            }
-                        }
-                        if (finiteCount > 0 && Number.isFinite(s)) score = s;
-                    }
-                    return {
-                        score,
-                        reqCount: scoreRows.length,
-                    };
+                    return requirementTableScore(rows);
                 } catch (_) {
                     return { score: Number.NaN, reqCount: Number.NaN };
                 }
@@ -3033,31 +3004,10 @@ function setupOptimizeDesignIntentButton(): void {
                     } catch (_) {}
                 }
 
-                try {
-                    const now = Date.now();
-                    if ((now - __lastReqRefreshAt) >= __reqRefreshThrottleMs) {
-                        if (phaseStr === 'start' || phaseStr === 'iter' || phaseStr === 'candidate' || phaseStr === 'accept' || phaseStr === 'reject') {
-                            const sre = w.systemRequirementsEditor;
-                            const payloadReqSnapshot = Array.isArray(p?.requirementSnapshots) ? p.requirementSnapshots : null;
-                            const dbg = (w.__cooptLastOptimizerResidualDebug && typeof w.__cooptLastOptimizerResidualDebug === 'object')
-                                ? w.__cooptLastOptimizerResidualDebug
-                                : null;
-                            const reqSnapshot = (payloadReqSnapshot && payloadReqSnapshot.length > 0)
-                                ? payloadReqSnapshot
-                                : (Array.isArray(dbg?.requirementsSnapshot) ? dbg.requirementsSnapshot : null);
-                            let appliedSnapshot = false;
-                            if (sre && typeof sre.applyOptimizerRequirementSnapshot === 'function' && reqSnapshot && reqSnapshot.length > 0) {
-                                __lastReqRefreshAt = now;
-                                appliedSnapshot = !!sre.applyOptimizerRequirementSnapshot(reqSnapshot);
-                            }
-                            if ((!appliedSnapshot) && sre && typeof sre.scheduleEvaluateAndUpdate === 'function' && (now - __lastReqDeepRefreshAt) >= __reqDeepRefreshThrottleMs) {
-                                __lastReqRefreshAt = now;
-                                __lastReqDeepRefreshAt = now;
-                                sre.scheduleEvaluateAndUpdate();
-                            }
-                        }
-                    }
-                } catch (_) {}
+                const preview = phaseStr === 'start' || phaseStr === 'accept' || (phaseStr === 'iter' && p.accepted === true);
+                if (preview && Array.isArray(p?.requirementSnapshots) && p.requirementSnapshots.length) {
+                    w.systemRequirementsEditor?.applyOptimizerRequirementSnapshot?.(p.requirementSnapshots);
+                }
 
                 const snap = getRequirementScoreSnapshot();
                 const tableRequirementScore = Number(snap.score);

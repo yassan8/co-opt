@@ -2,12 +2,19 @@
 // Keep a single input fingerprint per open optimizer and never poll the ray tracer.
 import { isRmsMinimum, requirementRole } from './sqp-spot-objective';
 
+export function formatRequirementScore(value: number) {
+  if (!Number.isFinite(value)) return '—';
+  const magnitude = Math.abs(value);
+  return magnitude >= 1e5 || (magnitude > 0 && magnitude < 1e-5)
+    ? value.toExponential(4) : value.toFixed(6);
+}
+
 export function requirementTableScore(rows: any[], hardLimits = false): {
   score: number;
   reqCount: number;
   measuredRms?: true;
 } {
-  const active = (Array.isArray(rows) ? rows : []).filter(r => r && (r.enabled ?? true)
+  const active = (Array.isArray(rows) ? rows : []).filter(r => r && r.rowType !== 'memo' && (r.enabled ?? true)
     && String(r.operand ?? '').trim() && Number.isFinite(Number(r.weight ?? 1)) && Number(r.weight ?? 1) > 0);
   const reqCount = active.length;
   const unavailable = { score: Number.NaN, reqCount };
@@ -63,7 +70,8 @@ export function observeRequirementScore({host, readProject, finished, stopped, p
     const rows = Array.isArray(data) ? data : [];
     return {editor, rows, key: requirementInputs(project, rows)};
   };
-  let key = snapshot().key;
+  const initial = snapshot();
+  let key = initial.key;
   const inactive = () => closed || stopped();
   const evaluate = async () => {
     timer = undefined;
@@ -136,6 +144,15 @@ export function observeRequirementScore({host, readProject, finished, stopped, p
   for (const event of events) host.addEventListener(event, changed);
   host.addEventListener('coopt:requirements-updated', completed);
   window.addEventListener('pagehide', dispose);
-  if (!terminal) schedule();
+  if (!terminal) {
+    // Only reuse measurements for which the live editor still has the
+    // matching evaluation. A saved score may refer to an older prescription.
+    const {rows, editor} = initial;
+    const reusable = editor?.getConditionResult && Number.isFinite(requirementTableScore(rows).score)
+      && rows.every((row: any) => !row?.operand || row.enabled === false || row.rowType === 'memo'
+        || Number(row.weight ?? 1) <= 0 || editor.getConditionResult(row.id));
+    if (reusable) publish(rows, false);
+    if (!reusable || editor._evaluationPromise) schedule();
+  }
   return dispose;
 }

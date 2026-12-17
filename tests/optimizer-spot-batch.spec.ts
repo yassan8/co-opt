@@ -68,9 +68,24 @@ test('SQP worker preserves all image-height spot hits and metrics for consecutiv
   });
   expect(result.actual).toHaveLength(10);
   expect(result.rejectedAd).toBe(true);
-  expect(result.retry).toEqual(result.expected[0]);
+  // Retrying in the same worker must reproduce every bit. The separate
+  // reference below deliberately disables the Rust-first path.
+  expect(result.retry).toEqual(result.actual[0]);
   expect(result.attempted).toEqual([1024,1024,1024,1024,1024,1024,1024,5041,1024,5041].map(n => [n,n,n]));
-  expect(result.actual).toEqual(result.expected);
+  for (let i=0; i<result.expected.length; i++) {
+    const reference = result.expected[i];
+    expect(result.actual[i]).toHaveLength(reference.length);
+    reference.forEach((value:number,j:number)=>{
+      const measured = result.actual[i][j];
+      if (j % 3 === 0) expect(measured).toBe(value);
+      else {
+        // Independent aiming and dispersion paths. Bound the discrepancy
+        // in both micrometres (10 pm) and relative terms.
+        expect(Math.abs(measured-value)).toBeLessThan(1e-5);
+        expect(Math.abs(measured-value)).toBeLessThan(5e-8*Math.max(1,Math.abs(value)));
+      }
+    });
+  }
   expect(result.refused && result.closed).toBe(true);
 });
 

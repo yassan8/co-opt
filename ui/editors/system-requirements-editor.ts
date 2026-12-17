@@ -6,9 +6,9 @@ import { requirementTableScore } from '../../optimization/requirement-score';
  */
 
 import { yieldAnalysis } from '../../src/shared/analysis-task.ts';
-import { allWaves, expandConditions, getScopeParamKey, conditionResult, type ConditionValue, type ConditionResult } from './requirement-scope.ts';
+import { allWaves, expandConditions, getScopeParamKey, type ConditionValue, type ConditionResult } from './requirement-scope.ts';
 import { surfaceKey } from '../../src/analysis/surface-contract.mjs';
-import { displayRms } from '../../optimization/sqp-spot-objective.ts';
+import { summarizeRequirement, type RequirementSnapshot } from '../../optimization/requirement-snapshot.ts';
 import { OPERAND_DEFINITIONS, InspectorManager } from './merit-function-inspector.ts';
 import { getOpticalSystemRows } from '../../utils/data-utils.ts';
 import { loadSystemConfigurations, saveSystemConfigurations } from '../../data/table-configuration.ts';
@@ -19,7 +19,7 @@ import { loadSpotDiagramSettingsByConfigId, saveSpotDiagramSettingsByConfigId } 
 import { generateSurfaceOptions } from '../../evaluation/spot-diagram.ts';
 import { calculateChiefRayNewton } from '../../evaluation/aberrations/transverse-aberration.ts';
 import { computeRequirementViolation } from '../../analysis/tolerance-study.ts';
-import { rustLimits, rustScore } from '../../rust-wasm/ts/requirement-kernels.ts';
+import { rustLimits } from '../../rust-wasm/ts/requirement-kernels.ts';
 import { connectedRequirementOptions } from './connected-requirement-options';
 
 // Extend Window interface for global properties
@@ -3703,15 +3703,20 @@ class SystemRequirementsEditor {
       const snap = byId.get(String(row.id));
       if (!snap) continue;
 
-      // Optimizer snapshots contain one scalar per row. A fresh full evaluation
-      // supplies the matrix for grouped rows, including any failed traces.
-      if ((row.fieldScope === 'ALL' && getScopeParamKey(row.operand, 'field')) ||
-          (row.wavelengthScope === allWaves(row.operand) && getScopeParamKey(row.operand, 'wavelength'))) continue;
+      if (snap.operand && snap.operand !== row.operand) continue;
+      if (snap.result?.cells?.length) {
+        this.conditionResults.set(row, {revision: row._lensEvaluationRevision, result: snap.result});
+      } else {
+        // A scalar from an older optimizer cannot replace the matrix of a grouped row.
+        if ((row.fieldScope === 'ALL' && getScopeParamKey(row.operand, 'field')) ||
+            (row.wavelengthScope === allWaves(row.operand) && getScopeParamKey(row.operand, 'wavelength'))) continue;
+        this.conditionResults.delete(row);
+      }
       const sanitized = sanitizeRequirementCurrent(snap.current);
-      const amountRaw = Number(snap.amount);
+      const amountRaw = snap.amount == null ? NaN : Number(snap.amount);
       const amount = Number.isFinite(amountRaw) ? Math.max(0, amountRaw) : Number.POSITIVE_INFINITY;
       const weight = Math.max(0, Number.isFinite(Number(row?.weight)) ? Number(row.weight) : 1);
-      const contributionRaw = Number(snap.contribution);
+      const contributionRaw = snap.contribution == null ? NaN : Number(snap.contribution);
       const contribution = Number.isFinite(contributionRaw)
         ? contributionRaw
         : (sanitized.ok && Number.isFinite(amount) ? weight * amount : null);
@@ -3953,7 +3958,7 @@ class SystemRequirementsEditor {
 
       let current: any = 'FAIL';
       let result: ConditionResult | undefined;
-      let score: ReturnType<typeof rustScore> = null;
+      let summary: RequirementSnapshot | undefined;
       try {
         const scopedOperands = this._buildScopedOperandObjects(row, opObj);
         const field = getScopeParamKey(operand, 'field');
@@ -3992,11 +3997,9 @@ class SystemRequirementsEditor {
         for (const [i,cell] of cells.entries()) {
           if (cell.violation !== null) cell.violation = batch?.violationAt(i) ?? this.computeViolationAmount(op, cell.current, target, tol);
         }
-        result = conditionResult(cells, op, displayRms(row));
-        if (batch && !(result.rms && cells.length > 1)) score = batch.scoreAt(cells.indexOf(result.worst));
-        current = result.rms && cells.length > 1 && result.worst.violation !== null
-          ? result.rmsValue ?? Math.sqrt(cells.reduce((sum, cell) => sum + Number(cell.current) ** 2, 0) / cells.length)
-          : result.worst.current;
+        summary = summarizeRequirement(row, cells, wEff);
+        result = summary.result;
+        current = summary.current;
 
         // If this is a Spot Size operand, capture its debug snapshot keyed by requirement row id.
         // This prevents "last debug wins" confusion when multiple configs/rows are evaluated.
@@ -4038,9 +4041,8 @@ class SystemRequirementsEditor {
 
       // Violation amount (hinge with tol/op). Used for Status.
       // Keep optimizer-aligned diagnostics in hidden fields, but show raw operand value in the UI.
-      if (sanitized.ok && !score) score = rustScore(Number(current), op, target, tol, wEff);
-      const amount = sanitized.ok ? score?.amount ?? this.computeViolationAmount(op, current, target, tol) : Number.POSITIVE_INFINITY;
-      const contribution = (enabled && Number.isFinite(amount)) ? score?.contribution ?? (wEff * Math.max(0, amount)) : null;
+      const amount = sanitized.ok ? summary?.amount ?? Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY;
+      const contribution = enabled && sanitized.ok ? summary?.contribution ?? null : null;
 
       let status = 'OK';
 
