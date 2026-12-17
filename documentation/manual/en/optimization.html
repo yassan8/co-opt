@@ -32,7 +32,11 @@
 <tbody>
 <tr>
 <td>KKT-SQP</td>
-<td>Local design updates with constraints. Supports automatic differentiation for eligible RMS spot designs.</td>
+<td>Use the Requirements table to adjust V variables in both the lens data and extended data editors. Choose this for multiple fields, wavelengths and focal length constraints.</td>
+</tr>
+<tr>
+<td><a href="#coefficient-trial">KKT-SQP (coefficient trial)</a></td>
+<td>Mark coefficients with V in the extended data editor to enable this option. Test their effect under separate settings while keeping other lens data fixed. You can apply or discard the result.</td>
 </tr>
 <tr>
 <td>AL + Gauss-Newton</td>
@@ -86,5 +90,13 @@
 <p>Global AL and Global LM add the following term to the search score to discourage a return to known minima.</p>
 <p><span class="math display">\[E(x)=\sum_m H_m \exp\left[-\sum_i \left(\frac{x_i-x_{mi}}{s_{mi}w_m}\right)^2\right]\]</span></p>
 <p>For minimum m, xₘᵢ is the stored value of variable i, sₘᵢ its scale, wₘ the width and Hₘ the height. Each term peaks at its stored point. Compare candidates by recomputing the original requirements and checking constraints. Repeated escapes cannot guarantee a global optimum.</p>
-<p>For freeforms, supported spot terms and surface coefficients can use forward differentiation. Check the actual method in the run details. The coefficient-only study has a separate variable set.</p>
-<p>The coefficient-only KKT-SQP study reports the stopping reason and candidate verification separately. Even if the step is small, a change in RMS or throughput when refining pupil sampling can hold the candidate for review. If throughput varies, select Integrate transmitted pupil in Settings → Pupil quadrature and repeat the trial from the same model. The working design changes only when you apply a verified candidate.</p>
+<p>For freeforms, supported spot terms and surface coefficients can use forward differentiation. Check the actual method in the run details.</p>
+<h2 id="coefficient-trial">Try surface coefficients</h2>
+<ol>
+<li>Mark the base curvature, XY coefficients or NURBS control points you want to vary with V in the extended data editor.</li>
+<li>Set targets, weights and constraints under Requirements → Coefficient trial settings. Choose the field, wavelength and sampling under Settings → Pupil quadrature.</li>
+<li>Select KKT-SQP (coefficient trial) in Optimize. Check the field, wavelength and variable count before pressing Run.</li>
+<li>Review the result and choose Apply candidate or Discard. One Undo reverses the application.</li>
+</ol>
+<p>The trial uses its own targets. An improvement at one field and wavelength leaves performance at other fields and wavelengths untested. Recheck the full Requirements table after applying the candidate, including any focal length or aperture limits.</p>
+<p>Even at the iteration limit you can apply an improving candidate if it satisfies the trial constraints and stays stable under changes to pupil sampling. A small step alone does not establish that stability. If throughput varies, select Integrate transmitted pupil in Settings → Pupil quadrature and repeat the trial from the same model.</p>

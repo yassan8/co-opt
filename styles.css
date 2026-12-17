@@ -4980,6 +4980,17 @@ h4 {
     box-shadow: 4px 0 14px rgb(15 23 42 / 10%);
 }
 
+.win-mdi-body.is-navigator-pinned {
+    grid-template-columns: min(260px, 40%) minmax(0, 1fr);
+}
+
+.is-navigator-pinned > .win-tree-panel {
+    position: static;
+    min-width: 0;
+    width: 100%;
+    box-shadow: none;
+}
+
 .win-tree-panel.is-collapsed {
     display: contents;
 }
@@ -5014,11 +5025,17 @@ h4 {
 }
 
 .win-tree-section-header {
+    min-width: 0;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    margin-right: auto;
     font-size: 13px;
     font-weight: 700;
     color: #1f2937;
 }
 
+.win-tree-pin-button,
 .win-tree-collapse-button {
     transition: background-color .15s, color .15s, border-color .15s;
     flex: 0 0 28px;
@@ -5039,12 +5056,19 @@ h4 {
     transform: scaleX(-1);
 }
 
+.win-tree-pin-button[aria-pressed="false"] svg { transform: rotate(38deg); }
+.win-tree-pin-button[aria-pressed="true"] {
+    background: var(--ui-selected, #dbeafe);
+    color: var(--ui-accent, #185abc);
+}
+.win-tree-pin-button:hover,
 .win-tree-collapse-button:hover {
     border-color: #cbd5e1;
     background: #e2e8f0;
     color: #0f172a;
 }
 
+.win-tree-pin-button:focus-visible,
 .win-tree-collapse-button:focus-visible {
     outline: 2px solid #2563eb;
     outline-offset: 2px;

@@ -145,8 +145,8 @@ export function CoefficientTargets({ctx}:{ctx:Controls}) {
     return names.map(k=>'check.'+c.id+'.'+k);
   });
   return <>
-    <p>{t('「KKT-SQP（面係数のみ）」で使う条件です。変数と上下限は拡張データエディタの各係数で指定します。',
-      'Used only by the surface coefficient study. Set V and bounds on individual coefficients in the extended data editor.')}</p>
+    <p>{t('［KKT-SQP（面係数の試算）］の専用条件です。変数と上下限は拡張データエディタ、視野と波長は［設定］→［瞳のガウス求積］で指定します。',
+      'These targets apply only to KKT-SQP (coefficient trial). Set V and bounds in the extended editor. Choose the field and wavelength in Settings → Pupil quadrature.')}</p>
     <div className="sv-line">
       <label>{t('瞳の通過率の下限 (%)','Minimum pupil throughput (%)')}
         <NumberBox label={t('瞳の通過率の下限 (%)','Minimum pupil throughput (%)')} value={100*(o.minimumThroughput??0)}

@@ -13,3 +13,8 @@
 <li>The upper line in each cell shows Z or H in mm. The lower line lists that point’s variables. V YZ means Y and Z vary. Select the point to edit individual flags and bounds. The weight at P(0,0) is always fixed.</li>
 <li>Apply to commit. The surface list shows axes selected on at least one point. Compare surfaces lists selected and eligible point counts per axis under V X, V Y and the other axis headings. Replacing the mesh with a flat one resets the points and their variable selections.</li></ol>
 <p>If Z is fixed at zero everywhere, changing X and Y leaves the patch flat. Enable V for Z to optimize height.</p>
+
+<h2 id="surface-sag">Inspect surface sag</h2>
+<p>Apply the edit, then open Analysis → Surface sag. The window keeps the initially selected face and refreshes its values after edits. Enable Follow LDE to switch faces as you select rows, including when Enter moves to the next row.</p>
+<p>The map shows the total height z(x, y) of the base surface and its deformations in local millimetres. Positive X points right and positive Y points up. Hover or use the arrow keys on the map to read the nearest measured grid point. The X section follows Y = 0 and the Y section follows X = 0. The minimum, maximum and their difference (PV) are sampled values. Increase the grid density to resolve finer detail.</p>
+<p>Sections places the two central profiles in a table. Grid CSV saves X, Y and SAG with full precision. The height column is empty outside the aperture (outside) and where the height is undefined inside the aperture (undefined). The map covers the clear aperture and excludes mechanical edge flats.</p>

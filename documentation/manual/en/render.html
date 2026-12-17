@@ -1,6 +1,9 @@
 <h1>Ray layout and section views</h1>
 <!-- src/app/App.tsx, src/app/nonsequential-render-overlay.ts, src/commands/command-engine.ts -->
-<p>After zooming or panning, select <strong>Fit all</strong> or double-click the drawing to fit the visible surfaces and rays. This keeps the selected 3D orientation or section.</p>
+<p>Select X-Z or Y-Z to centre and scale the visible surfaces and rays using the same bounds as <strong>Fit all</strong>. Both views show +Z to the right. Up is +X or +Y, respectively. Their scales can differ when the visible extents differ.</p>
+<p>After zooming or panning, select <strong>Fit all</strong> or double-click the drawing. This keeps the surface range and the selected section or 3D orientation. Resizing the window keeps a fitted section in view and preserves any manual pan or zoom.</p>
+<p>In Options, disable Intent Sync to pause numerical updates. Changes to surface type, order or count always redraw the layout. Enable sync to load the latest values. If drawing fails, the old profile is cleared. Check the reported face, curvature, aperture and freeform domain.</p>
+<p>Switching from NURBS H to XY preserves the base curvature and removes the height correction. Selecting NURBS H again starts with a new height mesh. Use Undo to restore the previous values. Inspect the height in <a href="extended-editor.html#surface-sag">Surface sag</a>.</p>
 <h2 id="image-height">Check an image-height field</h2>
 <p>In Cooke Triplet Start, change S1 from Spherical to NURBS H with zero height correction. The outermost chief ray still passes through the centre of stop S5 and reaches 21.633 mm at the image. The Fields table keeps the Y image heights in millimetres.</p>
 <p>A rim reference indicates that the chief ray could not be aimed through the stop centre. The extra ray passes near the edge of the first clear aperture, clears every aperture and reaches the requested image height. It is excluded from the counts. Hover over the status to see which surfaces blocked rays.</p>

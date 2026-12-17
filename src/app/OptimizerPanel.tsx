@@ -83,7 +83,7 @@ export function OptimizerPanel(p: Props) {
     window.frameElement?.dispatchEvent(new CustomEvent(optimizerViewEvent, { bubbles: true, detail: next }));
   };
   const progress = Math.round(p.percent);
-  const method = p.method==='shape-sqp' ? t('KKT-SQP (surface coefficients only)') : names[p.method] || p.method;
+  const method = p.method==='shape-sqp' ? t('KKT-SQP (coefficient trial)') : names[p.method] || p.method;
   return <div className="analysis-window-page optimize-progress-page" data-analysis-kind="optimize"
     data-optimizer-view={compact ? 'monitor' : 'settings'}>
     <div className="optimize-toolbar">

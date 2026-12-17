@@ -60,7 +60,7 @@ export function* csvChunks(op,data) {
     return;
   }
   if ((op==='surface' || (['analyze','optimize'].includes(op)&&data.conditions?.requestSha256)) &&
-      (data.result?.result??data.result)?.rows?.length) {
+      ((data.result?.result??data.result)?.rows?.length || data.result?.sagMm?.length)) {
     yield* surfaceCsv(data);
     return;
   }

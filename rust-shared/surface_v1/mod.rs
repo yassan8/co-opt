@@ -27,6 +27,7 @@ mod patch;
 pub(crate) mod pupil;
 mod q_table;
 mod requirement;
+mod sag;
 mod shadow;
 mod shape;
 mod smooth;
@@ -88,13 +89,14 @@ fn dispatch_with_progress(
                 "capabilities", "optimize", "applyParameters", "checkConvergence",
                 "thickness", "manufacturing", "localGeometry", "evalUV",
                 "inspectSystem", "traceWithJacobian", "intersect", "compileShape",
-                "evalXY", "samplePupil", "reduceMetrics"
+                "evalXY", "sagMap", "samplePupil", "reduceMetrics"
             ]
         })),
         "compileShape" | "evalXY" | "evalUV" => shape::api(request),
         "intersect" => intersect::api(request),
         "inspectSystem" | "traceWithJacobian" => train::api(request),
         "traceLayout" => layout::api(request),
+        "sagMap" => sag::api(request),
         "localIntersections" => packed::bundle(request),
         "spotRequirement" => requirement::evaluate(request),
         "localGeometry" => geometry::api(request),

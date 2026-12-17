@@ -810,6 +810,37 @@ export function layoutSag(grid, x:number, y:number):number {
   return (1-b)*value(j)+b*value(j+1);
 }
 
+// One evaluator per face, shared by the mesh, the aperture rim, the
+// sections and their joining edges. A flat base can still have a departure.
+export function displaySurfaceSag(surf: any, fallbackMode = 'even'): (x: number, y: number) => number {
+  if (!surf || __coopt_isIdealThinLensSurface(surf)) return () => 0;
+  const grid = surf.__cooptLayoutSag;
+  if (grid) return (x, y) => layoutSag(grid, x, y);
+
+  const conic = Number(surf.conic) || 0;
+  const finite = (z: number) => Number.isFinite(z) ? z : 0;
+  if (String(surf.surfType ?? surf.type).trim().toLowerCase() === 'toric') {
+    const R = (v: unknown) => Number(v) || Infinity;
+    const toric = {radiusX: R(surf.radiusX), radiusY: R(surf.radiusY ?? surf.radius),
+      conic, axis: Number(surf.axis) || 0};
+    return (x, y) => finite(toricSurfaceZ(x, y, toric));
+  }
+
+  const limit = edgeFlatWidth(surf) ? (__coopt_getSemidiaMm(surf) ?? Infinity) : Infinity;
+  const mode = __coopt_resolveAsphereMode(surf, fallbackMode);
+  const radius = Number(surf.radius);
+  const coefficients = Array.from({length:10}, (_, i) => Number(surf['coef'+(i+1)]) || 0);
+  const params = {...surf, radius, conic, qconNrad:__coopt_getQconNrad(surf),
+    qconOffset:__coopt_getQconOffset(surf)};
+  if (!Number.isFinite(radius) || radius === 0) {
+    if (mode === 'qcon') return (x, y) =>
+      finite(evaluateQconSagDeviation(Math.min(limit, Math.hypot(x,y)), params, coefficients));
+    if (!needsFullPolynomial(params, mode)) return () => 0;
+  }
+  coefficients.forEach((v,i) => { params['coef'+(i+1)] = v; });
+  return (x,y) => finite(asphericSurfaceZ(Math.min(limit, Math.hypot(x,y)), params, mode));
+}
+
 export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z: 0}, rotationMatrix = null, mode = "even", segments = 100, color = 0x00ccff, opacity = 0.5, surfaceType = 'Spherical') {
   const { THREE: THREE_CTX, globalScope } = getSceneThreeContext(scene);
   
@@ -853,40 +884,7 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
   const positions = [];
   const indices = [];
 
-  // radiusがINFや0や空文字なら超巨大値に置き換え
-  let radiusRaw = params.radius;
-  let radiusNum = Number(radiusRaw);
-  if (
-    String(radiusRaw).toUpperCase() === "INF" ||
-    radiusRaw === "" ||
-    radiusRaw === null ||
-    !isFinite(radiusNum) ||
-    radiusNum === 0
-  ) {
-    radiusNum = 1e18;
-  }
-
-  // すべてのパラメータを数値型で渡す
-  const isIdealThinLens = __coopt_isIdealThinLensSurface(params);
-  const paramsForZ = {
-    ...params,
-    radius: isIdealThinLens ? 1e18 : radiusNum,
-    conic: isIdealThinLens ? 0 : (Number(params.conic) || 0),
-    coef0: params.coef0,
-    higherOdd: params.higherOdd,
-    higherEven: params.higherEven,
-    coef1: Number(params.coef1) || 0,
-    coef2: Number(params.coef2) || 0,
-    coef3: Number(params.coef3) || 0,
-    coef4: Number(params.coef4) || 0,
-    coef5: Number(params.coef5) || 0,
-    coef6: Number(params.coef6) || 0,
-    coef7: Number(params.coef7) || 0,
-    coef8: Number(params.coef8) || 0,
-    coef9: Number(params.coef9) || 0,
-    coef10: Number(params.coef10) || 0,
-  };
-  const resolvedMode = __coopt_resolveAsphereMode(paramsForZ, mode);
+  const sagAt = displaySurfaceSag(params, mode);
 
   const shouldUseRect = apertureShape === 'Square' || apertureShape === 'Rectangular';
   let rectWidth = apertureWidth;
@@ -903,6 +901,11 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
 
   const useRectMesh = shouldUseRect && rectWidth !== null && rectHeight !== null && rectWidth > 0 && rectHeight > 0;
 
+  // Use the actual Rust nodes for a circular aperture. Interpolating them
+  // onto another square lattice makes the rim and the sections disagree.
+  const grid = !useRectMesh && params.__cooptLayoutSag;
+  const angles = grid ? grid.angles : segments;
+  const radial = grid ? grid.radial + (flat ? 1 : 0) : segments;
   if (useRectMesh) {
     const halfW = rectWidth / 2;
     const halfH = rectHeight / 2;
@@ -910,9 +913,7 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
       const y = -halfH + (2 * halfH * iy / segments);
       for (let ix = 0; ix <= segments; ix++) {
         const x = -halfW + (2 * halfW * ix / segments);
-        const r = Math.sqrt(x * x + y * y);
-        let z = params.__cooptLayoutSag ? layoutSag(params.__cooptLayoutSag,x,y) : isIdealThinLens ? 0 : asphericSurfaceZ(r, paramsForZ, resolvedMode);
-        if (!isFinite(z)) z = 0;
+        const z = sagAt(x, y);
 
         let vertex = new THREE_CTX.Vector3(x, y, z);
         if (rotationMatrix) {
@@ -937,17 +938,15 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
       }
     }
   } else {
-    for (let i = 0; i <= segments; i++) {
-      const theta = (i / segments) * 2 * Math.PI;
-      for (let j = 0; j <= segments; j++) {
-        const radialFraction = flat && j === segments ? (semidia + flat) / semidia
-          : j / (flat ? segments - 1 : segments);
+    for (let i = 0; i <= angles; i++) {
+      const theta = (i / angles) * 2 * Math.PI;
+      for (let j = 0; j <= radial; j++) {
+        const radialFraction = flat && j === radial ? (semidia + flat) / semidia
+          : j / (flat ? radial - 1 : radial);
         const x = halfX * radialFraction * Math.cos(theta);
         const y = halfY * radialFraction * Math.sin(theta);
-        const r = flat ? Math.min(semidia, Math.hypot(x, y)) : Math.hypot(x, y);
-        let z = params.__cooptLayoutSag ? layoutSag(params.__cooptLayoutSag,x,y) : isIdealThinLens ? 0 : asphericSurfaceZ(r, paramsForZ, resolvedMode);
-        if (!isFinite(z)) z = 0;
-        
+        const z = sagAt(x, y);
+
         // 座標変換を適用（回転行列と原点オフセット）
         let vertex = new THREE_CTX.Vector3(x, y, z);
         
@@ -989,10 +988,10 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
     return;
   }
 
-  for (let i = 0; i < segments; i++) {
-    for (let j = 0; j < segments; j++) {
-      const a = i * (segments + 1) + j;
-      const b = a + segments + 1;
+  for (let i = 0; i < angles; i++) {
+    for (let j = 0; j < radial; j++) {
+      const a = i * (radial + 1) + j;
+      const b = a + radial + 1;
       const c = a + 1;
       const d = b + 1;
       indices.push(a, b, c);
@@ -1212,58 +1211,8 @@ export function drawSemidiaRingWithOriginAndSurface(scene, semidia = 20, segment
     return;
   }
 
-  // 非球面・トーリック面パラメータを準備
-  let asphericParams = null;
-  let toricParams = null;
-  let asphereMode = 'even';
-  const isIdealThinLens = __coopt_isIdealThinLensSurface(surf);
-  const isToric = surf && surf.surfType === 'Toric' && !isIdealThinLens;
-  
-  if (isToric) {
-    // Toric surface parameters
-    const radiusX = (surf.radiusX === "INF" || surf.radiusX === Infinity) ? Infinity : parseFloat(surf.radiusX);
-    const radiusY = (surf.radiusY === "INF" || surf.radiusY === Infinity || surf.radius === "INF" || surf.radius === Infinity) 
-                     ? Infinity 
-                     : parseFloat(surf.radiusY || surf.radius);
-    
-    if ((isFinite(radiusX) || radiusX === Infinity) && (isFinite(radiusY) || radiusY === Infinity)) {
-      toricParams = {
-        radiusX: radiusX,
-        radiusY: radiusY,
-        conic: Number(surf.conic) || 0,
-        axis: Number(surf.axis) || 0
-      };
-    }
-  } else if (surf && surf.radius && surf.radius !== "INF") {
-    const radius = parseFloat(surf.radius);
-    if ((isFinite(radius) && Math.abs(radius) > 0.001) || usesFullPolynomial(surf)) {
-      asphericParams = {
-        radius: radius,
-        conic: Number(surf.conic) || 0,
-        coef0: surf.coef0,
-        higherOdd: surf.higherOdd,
-        higherEven: surf.higherEven,
-        coef1: Number(surf.coef1) || 0,
-        coef2: Number(surf.coef2) || 0,
-        coef3: Number(surf.coef3) || 0,
-        coef4: Number(surf.coef4) || 0,
-        coef5: Number(surf.coef5) || 0,
-        coef6: Number(surf.coef6) || 0,
-        coef7: Number(surf.coef7) || 0,
-        coef8: Number(surf.coef8) || 0,
-        coef9: Number(surf.coef9) || 0,
-        coef10: Number(surf.coef10) || 0,
-        qconNrad: __coopt_getQconNrad(surf),
-        qconOffset: __coopt_getQconOffset(surf),
-        qconTermCount: Number(surf.qconTermCount)
-      };
-      try {
-        const st = String(surf.surfType ?? '').toLowerCase();
-        if (st.includes('qcon')) asphereMode = 'qcon';
-        else if (st.includes('odd')) asphereMode = 'odd';
-      } catch (_) {}
-    }
-  }
+  const sagAt = displaySurfaceSag(surf);
+  if (surf?.__cooptLayoutSag) segments = surf.__cooptLayoutSag.angles;
 
   // Create ring geometry
   const { halfX, halfY } = renderApertureHalfExtents(surf, semidia);
@@ -1274,28 +1223,7 @@ export function drawSemidiaRingWithOriginAndSurface(scene, semidia = 20, segment
     const x = halfX * Math.cos(theta);
     const y = halfY * Math.sin(theta);
     
-    // 各点でsagを計算
-    let sagZ = 0;
-    if (surf?.__cooptLayoutSag) {
-      sagZ=layoutSag(surf.__cooptLayoutSag,x,y);
-    } else if (isIdealThinLens) {
-      sagZ = 0;
-    } else if (toricParams) {
-      // Toric surface: use x, y coordinates directly
-      sagZ = toricSurfaceZ(x, y, toricParams);
-      if (!isFinite(sagZ)) {
-        sagZ = 0; // 計算エラーの場合は0にフォールバック
-      }
-    } else if (asphericParams) {
-      // Rotationally symmetric surface: use radial distance
-      const r = Math.sqrt(x * x + y * y); // 各点での半径
-      sagZ = asphericSurfaceZ(r, asphericParams, asphereMode);
-      if (!isFinite(sagZ)) {
-        sagZ = 0; // 計算エラーの場合は0にフォールバック
-      }
-    }
-    
-    // Local座標系でのポイント
+    const sagZ = sagAt(x,y);
     let localPoint = new THREE_CTX.Vector3(x, y, sagZ);
     
     // 回転行列を適用（存在する場合）
@@ -1371,78 +1299,10 @@ export function drawRectApertureWithOriginAndSurface(scene, width = 20, height =
   const halfH = height / 2;
   const seg = Math.max(4, Math.floor(segmentsPerEdge || 0));
 
-  // 非球面・トーリック面パラメータを準備
-  let asphericParams = null;
-  let toricParams = null;
-  let asphereMode = 'even';
-  const isIdealThinLens = __coopt_isIdealThinLensSurface(surf);
-  const isToric = surf && surf.surfType === 'Toric' && !isIdealThinLens;
-  
-  if (isToric) {
-    // Toric surface parameters
-    const radiusX = (surf.radiusX === "INF" || surf.radiusX === Infinity) ? Infinity : parseFloat(surf.radiusX);
-    const radiusY = (surf.radiusY === "INF" || surf.radiusY === Infinity || surf.radius === "INF" || surf.radius === Infinity) 
-                     ? Infinity 
-                     : parseFloat(surf.radiusY || surf.radius);
-    
-    if ((isFinite(radiusX) || radiusX === Infinity) && (isFinite(radiusY) || radiusY === Infinity)) {
-      toricParams = {
-        radiusX: radiusX,
-        radiusY: radiusY,
-        conic: Number(surf.conic) || 0,
-        axis: Number(surf.axis) || 0
-      };
-      console.log(`[Rect Aperture Toric] Using toric params: radiusX=${radiusX}, radiusY=${radiusY}`);
-    }
-  } else if (surf && surf.radius && surf.radius !== 'INF') {
-    const radius = parseFloat(surf.radius);
-    if ((isFinite(radius) && Math.abs(radius) > 0.001) || usesFullPolynomial(surf)) {
-      asphericParams = {
-        radius: radius,
-        conic: Number(surf.conic) || 0,
-        coef0: surf.coef0,
-        higherOdd: surf.higherOdd,
-        higherEven: surf.higherEven,
-        coef1: Number(surf.coef1) || 0,
-        coef2: Number(surf.coef2) || 0,
-        coef3: Number(surf.coef3) || 0,
-        coef4: Number(surf.coef4) || 0,
-        coef5: Number(surf.coef5) || 0,
-        coef6: Number(surf.coef6) || 0,
-        coef7: Number(surf.coef7) || 0,
-        coef8: Number(surf.coef8) || 0,
-        coef9: Number(surf.coef9) || 0,
-        coef10: Number(surf.coef10) || 0,
-        qconNrad: __coopt_getQconNrad(surf),
-        qconOffset: __coopt_getQconOffset(surf),
-        qconTermCount: Number(surf.qconTermCount)
-      };
-      try {
-        const st = String(surf.surfType ?? '').toLowerCase();
-        if (st.includes('qcon')) asphereMode = 'qcon';
-        else if (st.includes('odd')) asphereMode = 'odd';
-      } catch (_) {}
-    }
-  }
-
+  const sagAt = displaySurfaceSag(surf);
   const positions = [];
   const pushPoint = (x, y) => {
-    let sagZ = 0;
-    if (surf?.__cooptLayoutSag) {
-      sagZ=layoutSag(surf.__cooptLayoutSag,x,y);
-    } else if (isIdealThinLens) {
-      sagZ = 0;
-    } else if (toricParams) {
-      // Toric surface: use x, y coordinates directly
-      sagZ = toricSurfaceZ(x, y, toricParams);
-      if (!isFinite(sagZ)) sagZ = 0;
-    } else if (asphericParams) {
-      // Rotationally symmetric surface: use radial distance
-      const r = Math.sqrt(x * x + y * y);
-      sagZ = asphericSurfaceZ(r, asphericParams, asphereMode);
-      if (!isFinite(sagZ)) sagZ = 0;
-    }
-
+    const sagZ = sagAt(x,y);
     let localPoint = new THREE_CTX.Vector3(x, y, sagZ);
     if (rotationMatrix && Array.isArray(rotationMatrix) && rotationMatrix.length >= 3) {
       const R = rotationMatrix;
@@ -2417,73 +2277,6 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
       return true;
     };
 
-    const __coopt_calculateSurfaceSag = (surf, x, y) => {
-      if(surf?.__cooptLayoutSag)return layoutSag(surf.__cooptLayoutSag,x,y);
-      if (!surf) return 0;
-      if (__coopt_isThinLensProfileSurface(surf)) return 0;
-
-      const surfTypeNorm = String(surf?.surfType ?? surf?.type ?? '').trim().toLowerCase();
-      if (surfTypeNorm === 'toric') {
-        const radiusXRaw = surf.radiusX;
-        const radiusYRaw = surf.radiusY ?? surf.radius;
-        const radiusXInf = String(radiusXRaw ?? '').trim().toLowerCase() === 'inf' || String(radiusXRaw ?? '').trim().toLowerCase() === 'infinity';
-        const radiusYInf = String(radiusYRaw ?? '').trim().toLowerCase() === 'inf' || String(radiusYRaw ?? '').trim().toLowerCase() === 'infinity';
-
-        const radiusX = radiusXInf ? Infinity : Number(radiusXRaw);
-        const radiusY = radiusYInf ? Infinity : Number(radiusYRaw);
-
-        if ((Number.isFinite(radiusX) || radiusX === Infinity) && (Number.isFinite(radiusY) || radiusY === Infinity)) {
-          const toricParams = {
-            radiusX,
-            radiusY,
-            conic: Number(surf.conic) || 0,
-            axis: Number(surf.axis) || 0
-          };
-          const z = toricSurfaceZ(x, y, toricParams);
-          return Number.isFinite(z) ? z : 0;
-        }
-        return 0;
-      }
-
-      const radiusRaw = surf.radius;
-      const radiusNorm = String(radiusRaw ?? '').trim().toLowerCase();
-      if (!radiusNorm || radiusNorm === 'inf' || radiusNorm === 'infinity') return 0;
-
-      const radius = Number(radiusRaw);
-      if (!Number.isFinite(radius) || Math.abs(radius) < 0.001) return 0;
-
-      const asphericParams = {
-        radius,
-        conic: Number(surf.conic) || 0,
-        coef0: surf.coef0,
-        higherOdd: surf.higherOdd,
-        higherEven: surf.higherEven,
-        coef1: Number(surf.coef1) || 0,
-        coef2: Number(surf.coef2) || 0,
-        coef3: Number(surf.coef3) || 0,
-        coef4: Number(surf.coef4) || 0,
-        coef5: Number(surf.coef5) || 0,
-        coef6: Number(surf.coef6) || 0,
-        coef7: Number(surf.coef7) || 0,
-        coef8: Number(surf.coef8) || 0,
-        coef9: Number(surf.coef9) || 0,
-        coef10: Number(surf.coef10) || 0,
-        qconNrad: __coopt_getQconNrad(surf),
-        qconOffset: __coopt_getQconOffset(surf),
-        qconTermCount: Number(surf.qconTermCount)
-      };
-
-      let mode = 'even';
-      try {
-        if (surfTypeNorm.includes('qcon')) mode = 'qcon';
-        else if (surfTypeNorm.includes('odd')) mode = 'odd';
-      } catch (_) {}
-
-      const r = edgeFlatWidth(surf) ? Math.min(Number(surf.semidia), Math.hypot(x, y)) : Math.hypot(x, y);
-      const z = asphericSurfaceZ(r, asphericParams, mode);
-      return Number.isFinite(z) ? z : 0;
-    };
-
     // 接続線描画ロジック
     for (let i = 0; i < rows.length - 1; i++) {
         const currentSurf = rows[i];
@@ -2564,63 +2357,9 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
               const endSemidia = (__coopt_getSemidiaMm(nextSurf) ?? 0) + edgeFlatWidth(nextSurf);
                 
                 if (startSemidia > 0 && endSemidia > 0) {
-                    // sag計算関数（非球面・Toric対応）
-                    const calculateSag = (surf, x, y) => {
-                      if(surf?.__cooptLayoutSag)return layoutSag(surf.__cooptLayoutSag,x,y);
-                        // Toric面の場合
-                        if (surf.surfType === 'Toric') {
-                            const radiusX = (surf.radiusX === "INF" || surf.radiusX === Infinity) ? Infinity : parseFloat(surf.radiusX);
-                            const radiusY = (surf.radiusY === "INF" || surf.radiusY === Infinity || surf.radius === "INF" || surf.radius === Infinity) 
-                                             ? Infinity 
-                                             : parseFloat(surf.radiusY || surf.radius);
-                            
-                            if ((isFinite(radiusX) || radiusX === Infinity) && (isFinite(radiusY) || radiusY === Infinity)) {
-                                const toricParams = {
-                                    radiusX: radiusX,
-                                    radiusY: radiusY,
-                                    conic: Number(surf.conic) || 0,
-                                    axis: Number(surf.axis) || 0
-                                };
-                                const z = toricSurfaceZ(x, y, toricParams);
-                                return isFinite(z) ? z : 0;
-                            }
-                            return 0;
-                        }
-                        
-                        // 通常の非球面の場合
-                        if (!surf.radius || surf.radius === "INF") return 0;
-                        const radius = parseFloat(surf.radius);
-                        if (!isFinite(radius) || Math.abs(radius) < 0.001) return 0;
-                        
-                        // 非球面パラメータを準備
-                        const asphericParams = {
-                            radius: radius,
-                            conic: Number(surf.conic) || 0,
-                            coef0: surf.coef0,
-                            higherOdd: surf.higherOdd,
-                            higherEven: surf.higherEven,
-                            coef1: Number(surf.coef1) || 0,
-                            coef2: Number(surf.coef2) || 0,
-                            coef3: Number(surf.coef3) || 0,
-                            coef4: Number(surf.coef4) || 0,
-                            coef5: Number(surf.coef5) || 0,
-                            coef6: Number(surf.coef6) || 0,
-                            coef7: Number(surf.coef7) || 0,
-                            coef8: Number(surf.coef8) || 0,
-                            coef9: Number(surf.coef9) || 0,
-                            coef10: Number(surf.coef10) || 0,
-                            qconNrad: __coopt_getQconNrad(surf),
-                            qconOffset: __coopt_getQconOffset(surf),
-                            qconTermCount: Number(surf.qconTermCount)
-                        };
+                    const startAt = displaySurfaceSag(currentSurf);
+                    const endAt = displaySurfaceSag(nextSurf);
 
-                          const surfTypeNorm = String(surf?.surfType ?? surf?.type ?? '').trim().toLowerCase();
-                          const mode = surfTypeNorm.includes('qcon') ? 'qcon' : (surfTypeNorm.includes('odd') ? 'odd' : 'even');
-                        
-                        const r = edgeFlatWidth(surf) ? Math.min(Number(surf.semidia), Math.hypot(x, y)) : Math.hypot(x, y);
-                          return asphericSurfaceZ(r, asphericParams, mode) || 0;
-                    };
-                    
                     // 接続線を描画する関数（4本の線: +Y, -Y, +X, -X）
                     const drawConnectionLine = (direction, sign, color) => {
                         if (sectionAxis && sectionAxis !== direction) return;
@@ -2642,8 +2381,8 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
                             endY = 0;
                         }
                         
-                        const startSag = calculateSag(currentSurf, startX, startY);
-                        const endSag = calculateSag(nextSurf, endX, endY);
+                        const startSag = startAt(startX, startY);
+                        const endSag = endAt(endX, endY);
                         
                         // ローカル座標
                         let startLocal = new THREE.Vector3(startX, startY, startSag);
@@ -2888,13 +2627,14 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
         // console.log(`🔸 Surface ${i}: 描画対象、semidia=${semidia}`);
         
         // Y-Z断面プロファイル（緑色）
+        const sagAt = displaySurfaceSag(surf);
         const yzPoints = [];
         const yzSteps = 40; // より細かい分割
         
         for (let i = flat ? -1 : 0; i <= yzSteps + (flat ? 1 : 0); i++) {
           const y = i < 0 ? -profileHalfY - flat : i > yzSteps ? profileHalfY + flat
             : -profileHalfY + 2 * profileHalfY * i / yzSteps;
-          const z = __coopt_calculateSurfaceSag(surf, 0, y);
+          const z = sagAt(0, y);
             
             // Local座標
             let localPoint = new THREE.Vector3(0, y, z);
@@ -2960,7 +2700,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
         for (let i = flat ? -1 : 0; i <= xzSteps + (flat ? 1 : 0); i++) {
           const x = i < 0 ? -profileHalfX - flat : i > xzSteps ? profileHalfX + flat
             : -profileHalfX + 2 * profileHalfX * i / xzSteps;
-          const z = __coopt_calculateSurfaceSag(surf, x, 0);
+          const z = sagAt(x, 0);
             
             // Local座標
             let localPoint = new THREE.Vector3(x, 0, z);
@@ -3024,7 +2764,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
             const p=origin.origin;
             const transform=new THREE.Matrix4().set(r[0][0],r[0][1],r[0][2],p.x,r[1][0],r[1][1],r[1][2],p.y,r[2][0],r[2][1],r[2][2],p.z,0,0,0,1);
             const cut=sampleSurfaceSection(profileHalfX + flat,profileHalfY + flat,renderApertureShape(surf)!=='Circular',
-                (x,y)=>__coopt_calculateSurfaceSag(surf,x,y),transform,sectionAxis);
+                sagAt,transform,sectionAxis);
             if(cut.length){
                 const line=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(cut),
                     new THREE.LineBasicMaterial({color:sectionAxis==='YZ'?0x000000:0xff0000,depthTest:false}));
@@ -3042,60 +2782,6 @@ export function drawConnectionCornerRings3D(scene, rows, surfaceOrigins) {
   if (!scene || !Array.isArray(rows) || !Array.isArray(surfaceOrigins)) {
     return;
   }
-
-  const calculateSag = (surf, x, y) => {
-    if(surf?.__cooptLayoutSag)return layoutSag(surf.__cooptLayoutSag,x,y);
-    if (!surf) return 0;
-
-    if (surf.surfType === 'Toric') {
-      const radiusX = (surf.radiusX === "INF" || surf.radiusX === Infinity) ? Infinity : parseFloat(surf.radiusX);
-      const radiusY = (surf.radiusY === "INF" || surf.radiusY === Infinity || surf.radius === "INF" || surf.radius === Infinity)
-        ? Infinity
-        : parseFloat(surf.radiusY || surf.radius);
-
-      if ((isFinite(radiusX) || radiusX === Infinity) && (isFinite(radiusY) || radiusY === Infinity)) {
-        const toricParams = {
-          radiusX: radiusX,
-          radiusY: radiusY,
-          conic: Number(surf.conic) || 0,
-          axis: Number(surf.axis) || 0
-        };
-        const z = toricSurfaceZ(x, y, toricParams);
-        return isFinite(z) ? z : 0;
-      }
-      return 0;
-    }
-
-    if (!surf.radius || surf.radius === "INF") return 0;
-    const radius = parseFloat(surf.radius);
-    if (!isFinite(radius) || Math.abs(radius) < 0.001) return 0;
-
-    const asphericParams = {
-      radius: radius,
-      conic: Number(surf.conic) || 0,
-      coef0: surf.coef0,
-      higherOdd: surf.higherOdd,
-      higherEven: surf.higherEven,
-      coef1: Number(surf.coef1) || 0,
-      coef2: Number(surf.coef2) || 0,
-      coef3: Number(surf.coef3) || 0,
-      coef4: Number(surf.coef4) || 0,
-      coef5: Number(surf.coef5) || 0,
-      coef6: Number(surf.coef6) || 0,
-      coef7: Number(surf.coef7) || 0,
-      coef8: Number(surf.coef8) || 0,
-      coef9: Number(surf.coef9) || 0,
-      coef10: Number(surf.coef10) || 0,
-      qconNrad: __coopt_getQconNrad(surf),
-      qconOffset: __coopt_getQconOffset(surf),
-      qconTermCount: Number(surf.qconTermCount)
-    };
-
-    const r = edgeFlatWidth(surf) ? Math.min(Number(surf.semidia), Math.hypot(x, y)) : Math.hypot(x, y);
-    const surfTypeNorm = String(surf?.surfType ?? surf?.type ?? '').trim().toLowerCase();
-    const mode = surfTypeNorm.includes('qcon') ? 'qcon' : (surfTypeNorm.includes('odd') ? 'odd' : 'even');
-    return asphericSurfaceZ(r, asphericParams, mode) || 0;
-  };
 
   for (let i = 0; i < rows.length - 1; i++) {
     const currentSurf = rows[i];
@@ -3147,6 +2833,8 @@ export function drawConnectionCornerRings3D(scene, rows, surfaceOrigins) {
     const endSemidia = (__coopt_getSemidiaMm(nextSurf) ?? 0) + edgeFlatWidth(nextSurf);
     if (!(startSemidia > 0 && endSemidia > 0)) continue;
 
+    const startAt = displaySurfaceSag(currentSurf);
+    const endAt = displaySurfaceSag(nextSurf);
     const drawCornerRing = (direction, sign) => {
       let startX = 0, startY = 0, endX = 0, endY = 0;
 
@@ -3158,8 +2846,8 @@ export function drawConnectionCornerRings3D(scene, rows, surfaceOrigins) {
         endX = sign * endSemidia;
       }
 
-      const startSag = calculateSag(currentSurf, startX, startY);
-      const endSag = calculateSag(nextSurf, endX, endY);
+      const startSag = startAt(startX, startY);
+      const endSag = endAt(endX, endY);
 
       let startLocal = new THREE.Vector3(startX, startY, startSag);
       let endLocal = new THREE.Vector3(endX, endY, endSag);

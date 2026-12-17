@@ -735,6 +735,36 @@ test('XY retains the standard optimizer and all 24 annular spot measurements',as
   expect(after.rows.filter(r=>r.sqpRole==='constraint').map(r=>r.status)).toEqual(['OK','OK','OK']);
 });
 
+test('coefficient trial uses its own field and leaves the Cooke XY prescription intact on discard',async({page},info)=>{
+  await begin(page,commonXY());
+  const before=group(await run(page,{op:'save'}));
+  const {box,button,evaluate}=await session(page,'optimization');
+  const method=box.locator('[data-coopt-optimize-method]');
+  await expect(method.locator('option:checked')).toHaveText('KKT-SQP（面係数の試算）');
+  await expect(method).toHaveAccessibleDescription(/候補を適用.*設計は変わりません/);
+  await expect(box.locator('[data-trial-sampling]')).toContainText('視野 1 · 587.5618 nm · 変数 1');
+  await expect(box.locator('.sv-study')).toContainText('［評価・制約］→［面係数の試算条件］');
+  const windowBox=page.locator('[data-mdi-window-id="optimize"]');
+  await windowBox.screenshot({path:info.outputPath('trial-start.png')});
+  const {conditions,result}=await evaluate('実行');
+  expect(conditions.resolved.wavelengthNm).toBeCloseTo(587.5618,6);
+  expect(result.parameters.map(p=>p.id)).toEqual(['triplet-s1.d1.xy.2.1']);
+  expect(result.cost).toBeLessThan(result.initialCost);
+  expect(result.decision).toBe('verifiedCandidate');
+  expect(result.convergence.status).toBe('converged');
+  expect(result.convergence.tests.map(t=>t.test)).toEqual(expect.arrayContaining(['double','phaseShift']));
+  await expect(button('候補を適用')).toBeVisible();
+  await expect(box.locator('.sv-study [role=status]')).toContainText('瞳積分の安定性と試算の制約を確認済み');
+  expect(group(await run(page,{op:'save'})).rows).toEqual(before.rows);
+  await windowBox.screenshot({path:info.outputPath('trial-result.png')});
+  await button('破棄').click();
+  await expect(button('候補を適用')).toHaveCount(0);
+  expect(group(await run(page,{op:'save'})).rows).toEqual(before.rows);
+  await method.selectOption('kkt-sqp');
+  await expect(page.locator('[data-mdi-window-id="optimize"] iframe').contentFrame()
+    .locator('[data-coopt-optimize-method]')).toHaveAttribute('title',/評価・制約の表/);
+});
+
 test('A saved pupil alone keeps the conventional optimizer',async({page})=>{
   const model=cooke();
   group(model).surfaceV1={version:1,pupilRule:{version:1,kind:'gaussDisk',domain:'stop',rings:5}};
@@ -786,6 +816,7 @@ test('E1 runs KKT-SQP on a draft, then applies a single reversible change',async
   const {box,button,evaluate}=await session(page,'optimization');
   await expect(box.getByRole('progressbar')).toBeVisible();
   await expect(box.getByText(/光線追跡|変数ID|最低透過率/)).toHaveCount(0);
+  await expect(box.locator('[data-trial-sampling]')).toContainText('指定光束 · 550 nm · 変数 1');
   expect(before.result.spotRmsUm).toBeCloseTo(554.1624906463,6);
   const candidate=await evaluate('実行');
   await expect(box.getByRole('progressbar')).toHaveAttribute('aria-valuenow','100');

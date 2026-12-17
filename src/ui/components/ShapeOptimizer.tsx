@@ -2,6 +2,7 @@ import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {OptimizerPanel} from '../../app/OptimizerPanel';
 import {OptimizerCommandEndpoint} from '../../app/optimizer-command-endpoint';
 import {applySurfaceDraft} from '../../app/SurfaceSession';
+import {uiText} from '../../shared/ui-language';
 import {beginExecution, computationFailed} from '../../shared/execution';
 import {defaultEditorState, previewDocument, takeCandidate} from '../../analysis/surface-edit.mjs';
 import {runSavedSurface} from '../../analysis/surface-v1.mjs';
@@ -29,7 +30,7 @@ export default function ShapeOptimizer({config,group,methodField}:Props) {
   const busy=status==='running',locked=!!config.metadata?.locked;
   const stateLabel=status==='running'?t('実行中','Running'):status==='done'?t('完了','Done'):
     status==='stopped'?t('停止しました','Stopped'):status==='error'?t('エラー','Error'):t('準備完了','Ready');
-  const label=t('KKT-SQP（面係数のみ）','KKT-SQP (surface coefficients only)');
+  const label=uiText('KKT-SQP (coefficient trial)');
   useEffect(()=>()=>{job.current?.abort();job.current=null;},[]);
   const clear=()=>{progress(empty);time(0);show(null);fail('');setStatus('idle');};
   const run=async()=>{
@@ -85,6 +86,16 @@ export default function ShapeOptimizer({config,group,methodField}:Props) {
     : t('瞳積分の収束を確認できません。設定 → 瞳のガウス求積で分割数を増やして再試算してください。',
       'Pupil integration has not converged. Increase the sampling in Settings → Pupil quadrature and run again.');
   const spokes=rule.spokes??4*(rule.rings+1);
+  // Use the actual saved sampling settings. A custom incident bundle can
+  // override fieldNumber and a spectrum can override the primary wavelength.
+  const field=settings.fields
+    ? t(`${settings.fields.length} 視野`,`${settings.fields.length} fields`)
+    : settings.field&&!settings.editor?.centerFromStop
+      ? t('指定光束','Custom field') : t('視野 ','Field ')+settings.fieldNumber;
+  const lines=settings.spectrum;
+  const wavelength=lines?.length>1
+    ? t(`${lines.length} 波長`,`${lines.length} wavelengths`)
+    : display(lines?.[0]?.wavelengthNm??settings.wavelengthNm)+' nm';
   return <>
     <OptimizerCommandEndpoint handle={request=>{
       if(request.action==='stop')stop();
@@ -109,16 +120,17 @@ export default function ShapeOptimizer({config,group,methodField}:Props) {
         </div>
       </section>}>
       <section className="sv-study" data-surface-view="optimization">
-        <p>{t('拡張データエディタの V だけを試算します。評価条件は「評価・制約 → 面係数のみの評価条件」で変更できます。',
-          'Trial of V coefficients from the extended editor. Edit the targets under Requirements → Surface coefficient study.')}</p>
-        <p>{config.name} · {t('変数','Variables')} {settings.optimization.variables.length} · {t('前進モードAD','Forward AD')}</p>
+        <p id="coefficient-trial-note">{uiText('Test only V coefficients from the extended editor. The design changes when you select Apply candidate.')}</p>
+        <p>{t('評価には［評価・制約］→［面係数の試算条件］だけを使います。',
+          'Only targets in Requirements → Coefficient trial settings are used.')}</p>
+        <p data-trial-sampling="">{config.name} · {field} · {wavelength} · {t('変数','Variables')} {settings.optimization.variables.length} · {t('前進モードAD','Forward AD')}</p>
         {locked&&<p>{t('読取専用','Read only')}</p>}
         {data&&<>
           {data.result.initialProjection?.map((p:Data)=><p key={p.id}>{p.id} · {t('試算開始時に範囲内へ補正','Adjusted to bounds for this trial')} {p.from} → {p.to}</p>)}
           <p>{t('評価値','Score')}　{display(out.initialCost)} → {display(out.cost)}
             {out.result?.spotRmsUm!=null&&<>　{t('スポット RMS','Spot RMS')} {display(out.result.spotRmsUm)} µm</>}</p>
           <p role="status">{stopLabel&&<>{stopLabel}　</>}
-            {checked?t('検証済み候補','Verified candidate'):out.accepted===0?t('改善する候補がありません。','No improving candidate.'):
+            {checked?t('瞳積分の安定性と試算の制約を確認済み','Pupil stability and trial constraints checked'):out.accepted===0?t('改善する候補がありません。','No improving candidate.'):
               !out.feasible?t('制約を満たしていないため適用を保留します。','Application held because constraints are unmet.'):
                 t('瞳積分の確認待ち','Pupil integration not yet verified')}</p>
           {out.feasible&&out.convergence?.status==='hold'&&<p>{hint}</p>}

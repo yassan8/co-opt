@@ -1,6 +1,17 @@
 import { storageSetItem } from '../../utils/local-storage-gateway.ts';
 import { getOrCreateCooptWindowSyncSenderId } from '../../core/window-facade';
 import type { Configuration, SystemConfiguration } from '../../data/table-configuration';
+import { faceType } from '../analysis/surface-presets.mjs';
+
+// Disabling live numerical updates must not leave a deleted or replaced
+// surface in an open drawing, including when undo restores the old topology.
+export function layoutFacesChanged(previous: Configuration['opticalSystem'] = [], next: Configuration['opticalSystem'] = []) {
+  return previous.length !== next.length || next.some((row, i) => {
+    const old=previous[i];
+    return !old || (row.configurationSurfaceId ?? row.id) !== (old.configurationSurfaceId ?? old.id)
+      || faceType(row) !== faceType(old);
+  });
+}
 
 // Keep the open layout and the snapshot replayed when a layout opens on the same design.
 export function publishOpticalLayout(

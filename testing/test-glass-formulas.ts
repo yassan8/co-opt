@@ -22,6 +22,7 @@ import {
   enrichRowsWithResolvedRindex as enrich,
 } from '../raytracing/core/ray-paraxial.ts';
 import { substrateRefractiveIndex as substrate } from '../analysis/material-dispersion.ts';
+import { coefficientTerms } from '../src/app/dispersion-equations.ts';
 import { catalogIssues } from '../data/glass-issues.ts';
 import { serializePrescriptionProject } from '../data/project-format.ts';
 
@@ -33,6 +34,7 @@ for (const g of builtins) {
   const key = normalized(g.name);
   names.set(key, 1 + (names.get(key) ?? 0));
   const material = catalogMaterialName(g);
+  assert.equal(coefficientTerms(g.formula, g.coefficients.length).length, g.coefficients.length);
   assert.equal(lookup(material), g);
   assert.equal(lookup(glassKey(g).toLowerCase()), g);
   for (const w of [g.min, lines.d, lines.F, lines.C, g.max]) {
@@ -102,6 +104,27 @@ near(f(10, [2, 0, 0, 0, 0, 0, 0, 0.0001]) ** 2, 2 + 0.0001 / 0.5 ** 12);
 near(f(11, [0, 0, 0, 0, 0, 0, 0, 0, 1, 0.01]) ** 2, 1 + 0.25 / 0.24);
 near(f(12, [2, 0, 0, 0, 0, 0, 1, 1]) ** 2, 2 + 0.5 ** 4 + 0.5 ** 6);
 near(f(13, [2, 0, 1, 0, 0, 0, 0, 0, 0.0001]) ** 2, 2 + 0.5 ** 4 + 0.0001 / 0.5 ** 12);
+// The table follows the terms of the selected equation, including signed
+// powers, variable-length pairs and wavelength versus wavelength-squared poles.
+const labels = (formula: Glass['formula'], size = 0) =>
+  coefficientTerms(formula,size).map(row => row.term+(row.exponent ? '^'+row.exponent : ''));
+assert.deepEqual(labels('RII1').slice(0,3), ['1 + c₀','c₁λ²','λ² − c₂²']);
+assert.equal(labels('RII2')[2], 'λ² − c₂');
+assert.deepEqual(labels('RII3',4), ['c₀','c₁λ^c₂','λ^c₂','c₃λ^c₄','λ^c₄']);
+assert.equal(labels('RII3',31).at(-1), 'λ^c₃₀');
+assert.equal(labels('AGF1')[5], 'c₅λ⁻⁸');
+assert.equal(labels('AGF2')[1], 'λ² − c₁');
+assert.equal(labels('AGF3')[2], 'c₂L²');
+assert.deepEqual(labels('AGF4'), ['1 + c₀','c₁λ²','λ² − c₂²','c₃','λ² − c₄²']);
+assert.equal(labels('AGF5')[2], 'c₂ / λ^3.5');
+assert.equal(labels('AGF6')[7], 'λ² − c₇');
+assert.deepEqual(labels('AGF7'), ['c₀','c₁','λ² − c₂','−c₃λ²']);
+assert.equal(labels('AGF8')[1], 'c₁λ²');
+assert.equal(labels('AGF9')[0], 'c₀');
+assert.equal(labels('AGF10')[7], 'c₇λ⁻¹²');
+assert.equal(labels('AGF11')[9], 'λ² − c₉');
+assert.equal(labels('AGF12')[7], 'c₇λ⁶');
+assert.equal(labels('AGF13')[2], 'c₂λ⁴');
 const sample = derive({ ...test, formula: 'AGF2', coefficients: [1, 0.01, 0.1, 0.02, 0.01, 20] });
 const agf = 'NM Demo 2 000 ' + sample.nd + ' ' + sample.vd + '\r\nCD 1 .01 .1 .02 .01 20 0 0 0 0\r\nLD .4 .8\n';
 const opts = { maker: 'Lab' };

@@ -59,3 +59,15 @@ export function NavigatorButton({collapsed,toggle}:{collapsed:boolean;toggle:()=
     </svg>
   </button>;
 }
+
+export function NavigatorPin({pinned,toggle}:{pinned:boolean;toggle:()=>void}) {
+  const title = uiText(pinned ? 'Unpin navigator' : 'Pin navigator');
+  return <button type="button" className="win-tree-pin-button"
+    aria-pressed={pinned} aria-label={uiText('Pin navigator')} title={title} onClick={toggle}>
+    <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 18 18"
+      stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"
+      fill={pinned ? 'currentColor' : 'none'}>
+      <path d="M5.5 2h7l-1 2v4l2.5 3H4l2.5-3V4z M9 11v5" />
+    </svg>
+  </button>;
+}

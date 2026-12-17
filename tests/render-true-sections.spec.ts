@@ -1,4 +1,5 @@
 import { setEdgeFlatWidth } from '../data/lens-edge-flat';
+import { checkSectionFit } from './layout-rays';
 import { editCell, exportProject } from './lens-sheet-helpers';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
@@ -59,6 +60,10 @@ for(const anisotropic of [false,true]) {
     await render.click();
     const host=page.locator('iframe[data-coopt-window="render"]');
     const renderUi=page.frameLocator('iframe[data-coopt-window="render"]');
+    const checkFit=async(axis:string)=>{
+      const frame=await (await host.elementHandle())!.contentFrame();
+      await checkSectionFit(frame!,axis);
+    };
     const read=async(axis:'XZ'|'YZ')=>{
       const frame=await (await host.elementHandle())?.contentFrame();
       return frame?.evaluate(({axis, lastField})=>{
@@ -130,6 +135,7 @@ for(const anisotropic of [false,true]) {
       expect(section.entranceZ.length).toBeGreaterThan(1);
       expect(new Set(section.entranceZ).size).toBe(1);
       sections.push(section);
+      await checkFit(axis);
       await page.screenshot({path:test.info().outputPath(label+'.png')});
     }
     if(anisotropic){
@@ -175,9 +181,11 @@ for(const anisotropic of [false,true]) {
       const options=renderUi.getByRole('button',{name:'オプション',exact:true});
       await options.click();
       await expectScreenOrder('YZ');
+      await checkFit('YZ');
       await page.screenshot({path:test.info().outputPath('all-YZ.png')});
       await renderUi.getByRole('button',{name:'X-Z',exact:true}).click();
       await expectScreenOrder('XZ');
+      await checkFit('XZ');
       await page.screenshot({path:test.info().outputPath('all-XZ.png')});
       await options.click();
       for(const placement of ['positive','negative'] as const){

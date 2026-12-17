@@ -14,6 +14,8 @@ test('dispersion equations follow the selected glass and the unsaved input',asyn
   const source=eq.locator('textarea');
   const math=eq.locator('math');
   await expect(win.locator('aside math')).toBeVisible();
+  const rows=win.getByRole('table',{name:'分散式の係数'}).locator('tbody tr');
+  await expect(rows.nth(2)).toContainText('λ² − c₂²');
   await numeric.check();
   await tex.check();
   await expect(source).toHaveValue(/\(0\.0684043\)\^2/);
@@ -21,8 +23,12 @@ test('dispersion equations follow the selected glass and the unsaved input',asyn
   await win.getByRole('button',{name:'N-BK7',exact:true}).click();
   await expect(source).toHaveValue(/1\.03961212.*\\lambda\^2-0\.00600069867/);
   await expect(source).not.toHaveValue(/0\.0684043/);
+  await expect(rows).toHaveCount(7);
+  await expect(rows.nth(1).locator('th,td')).toHaveText(['c₁','i=1 c₁λ²','1.03961212']);
+  await expect(rows.nth(2).locator('th,td')).toHaveText(['c₂','i=1 λ² − c₂','0.00600069867']);
   await tex.uncheck();
   await expect(math).toBeVisible();
+  await expect(rows.last()).toBeInViewport({ratio:0.98});
   await win.screenshot({path:info.outputPath('glass-nbk7.png')});
   await win.getByRole('button',{name:'追加',exact:true}).click();
   await expect(win.locator('form math')).toBeVisible();
@@ -30,6 +36,7 @@ test('dispersion equations follow the selected glass and the unsaved input',asyn
   await expect(eq).toContainText('nd と Vd');
   await win.getByLabel('nd',{exact:true}).fill('1.5168');
   await win.getByLabel('Vd',{exact:true}).fill('64.17');
+  await expect(rows.locator('td:last-child')).toHaveText(['1.5168','64.17']);
   await tex.check();
   await expect(source).toHaveValue(/1\.5168.*64\.17.*0\.5875618/);
   await tex.uncheck();
@@ -45,12 +52,15 @@ test('dispersion equations follow the selected glass and the unsaved input',asyn
   await model.selectOption('AGF4');
   const c=win.locator('textarea:not(.sv-eq-source)');
   await c.fill('0.7 0.4 0.1 0.02 0.2');
+  await expect(rows.locator('td:last-child')).toHaveText(['0.7','0.4','0.1','0.02','0.2']);
+  await expect(rows.nth(4).locator('td').first()).toHaveText('λ² − c₄²');
   await expect(eq).not.toContainText('有効な係数');
   await expect(math).toBeVisible();
   await win.screenshot({path:info.outputPath('glass-add.png')});
   await tex.check();
   await expect(source).toHaveValue(/\\frac\{0\.4\\lambda\^2\}.*\\frac\{0\.02\}.*\(0\.2\)\^2/);
   await c.fill('0.7 0.4 x');
+  await expect(rows.locator('td:last-child')).toHaveText(['0.7','0.4','入力エラー','—','—']);
   await expect(source).not.toHaveValue(/0\.4/);
   await expect(eq).toContainText('有効な係数');
   await eq.getByRole('button',{name:'分散式'}).click();
@@ -227,4 +237,77 @@ test('a project switch and reload preserve the tab layout and maximize restore b
   await render.getByRole('button',{name:'元のサイズに戻す'}).click();
   await expect.poll(async()=>renderBounds(await layout())).toEqual(renderBounds(arranged));
   expect(await page.evaluate(()=>sessionStorage.getItem('coopt.workspace.windowLayout'))).not.toMatch(/\.json|https?:|wavelength|opticalSubsystems/);
+});
+
+test('pinning reserves a desktop column until released, including after maximize and reload',async({page},info)=>{
+  await page.goto('./');
+  const panel=page.locator('.win-tree-panel');
+  const arrow=panel.locator('.win-tree-collapse-button');
+  const pin=panel.getByRole('button',{name:'ナビゲーターをピン留め',exact:true});
+  const desktop=page.locator('.win-mdi-desktop');
+  const intent=desktop.locator('.win-mdi-window--intent');
+  const widths=()=>desktop.evaluate(el=>{
+    const box=el.getBoundingClientRect();
+    const tree=el.parentElement!.querySelector('.win-tree-panel')!.getBoundingClientRect();
+    return {
+      left:box.left, width:box.width, treeRight:tree.right,
+      fits:Array.from(el.querySelectorAll('.win-mdi-window')).every(win=>{
+        const r=win.getBoundingClientRect();
+        return !r.width || (r.left>=tree.right-1 && r.right<=box.right+1);
+      }),
+    };
+  });
+  await expect(intent).toBeVisible();
+  const origin=(await intent.boundingBox())!;
+  await arrow.click();await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed','true');
+  const first=await widths();
+  expect(first.treeRight).toBeGreaterThan(150);
+  expect(first.left).toBe(first.treeRight);
+  expect((await intent.boundingBox())!.x).toBe(origin.x+first.left);
+  await panel.locator('.win-tree-leaf').filter({hasText:/^光路図$/}).click();
+  const layout=desktop.locator('[data-mdi-window-id="render"]');
+  await expect(layout).toBeVisible();
+  await layout.locator('.win-mdi-titlebar').click();
+  await page.keyboard.press('Escape');
+  await expect(pin).toBeVisible();
+  await expect.poll(async()=>(await widths()).fits).toBe(true);
+  await layout.getByRole('button',{name:'ウィンドウを最大化'}).click();
+  const maximized=async()=>{
+    const d=(await desktop.boundingBox())!,box=(await layout.boundingBox())!;
+    expect(box.x).toBe(d.x);
+    expect(Math.abs(box.width-await desktop.evaluate(x=>x.clientWidth))).toBeLessThan(1);
+  };
+  await maximized();
+  await page.screenshot({path:info.outputPath('pinned.png')});
+  await arrow.click();await expect(pin).toHaveCount(0);
+  expect((await widths()).left).toBe(0);await maximized();
+  await arrow.click();await maximized();
+  await page.reload();
+  await expect(pin).toHaveAttribute('aria-pressed','true');
+  await expect(layout).toHaveClass(/is-maximized/);
+  await maximized();
+  await page.setViewportSize({width:820,height:625});
+  await expect.poll(async()=>(await widths()).fits).toBe(true);await maximized();
+  await layout.getByRole('button',{name:'元のサイズに戻す'}).click();
+  await expect.poll(async()=>(await widths()).fits).toBe(true);
+  await page.screenshot({path:info.outputPath('pinned-narrow.png')});
+  await page.setViewportSize({width:1550,height:920});
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed','false');
+  expect((await widths()).left).toBe(0);
+  expect(await intent.boundingBox()).toEqual(origin);
+  await page.keyboard.press('Escape');
+  await expect(arrow).toHaveAttribute('aria-expanded','false');
+  await page.reload();await arrow.click();await expect(pin).toHaveAttribute('aria-pressed','false');
+  // New windows, tiling and title-bar drags must use the narrower desktop.
+  await pin.click();
+  await page.getByRole('menubar').getByRole('button',{name:'ウィンドウ',exact:true}).click();
+  await page.getByRole('menu').getByRole('button',{name:'自動整列',exact:true}).click();
+  await expect.poll(async()=>(await widths()).fits).toBe(true);
+  const title=(await intent.locator('.win-mdi-titlebar').boundingBox())!;
+  await page.mouse.move(title.x+40,title.y+12);await page.mouse.down();
+  await page.mouse.move(10,title.y+20,{steps:5});await page.mouse.up();
+  await expect.poll(async()=>(await intent.boundingBox())!.x).toBe(first.treeRight);
+  await expect(pin).toHaveAttribute('aria-pressed','true');
 });

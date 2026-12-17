@@ -72,6 +72,7 @@ export function PhoneNavigation({active,open,editors,analyses,optimizing}:{
         </optgroup>
         <optgroup label={t('Analysis')}>
           <option value="analysis-system-data">{t('System Data')}</option>
+          <option value="analysis-sag">{t('Surface sag')}</option>
           <option value="analysis-glass-map">{t('Glass Map')}</option>
           {analyses.map(({value,label})=><option value={'analysis-'+value} key={value}>{t(label)}</option>)}
         </optgroup>

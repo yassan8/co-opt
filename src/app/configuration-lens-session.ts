@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { flipLensRange } from '../../data/lens-flip';
 import { uiText } from '../shared/ui-language';
-import { publishOpticalLayout } from './publish-optical-layout';
+import { layoutFacesChanged, publishOpticalLayout } from './publish-optical-layout';
 import { getRenderImageSemidiaWarning, readRenderSurfaceSemidiaMm } from './image-aperture';
 import { mdiMessage } from './EditorDialog';
 import { Command } from '../../core/undo-history';
@@ -34,7 +34,7 @@ export function useLensTarget() {
   return useSyncExternalStore(listener=>{listeners.add(listener);return ()=>{listeners.delete(listener);};},currentLensTarget,currentLensTarget);
 }
 
-function publish(project: SystemConfiguration, requirementsChanged=false) {
+function publish(project: SystemConfiguration, requirementsChanged:boolean, changedFaces:Set<string>) {
   saveSystemConfigurations(project);
   const active = project.configurations.find(config => String(config.id) === String(project.activeConfigId));
   const rows = primaryTraceRows(active);
@@ -47,7 +47,7 @@ function publish(project: SystemConfiguration, requirementsChanged=false) {
     window.dispatchEvent(new Event('coopt:requirements-data-changed'));
   }
   window.dispatchEvent(new Event('coopt:system-configurations-updated'));
-  if (active && localStorage.getItem('coopt.render.designIntentLiveSync') !== 'false') {
+  if (active && (changedFaces.has(String(active.id)) || localStorage.getItem('coopt.render.designIntentLiveSync') !== 'false')) {
     publishOpticalLayout(project, rows ?? active.opticalSystem, active.object ?? [], document.querySelectorAll('iframe[data-coopt-window="render"]'));
   }
 }
@@ -65,8 +65,12 @@ export function commitSubsystemChange(edit: (project: SystemConfiguration)=>void
   const affected = after.configurations.filter((config,i)=>JSON.stringify(config)!==JSON.stringify(before.configurations[i]));
   if (!affected.length) return;
   const dirty = new Set<string>();
+  const changedFaces = new Set<string>();
   for (const config of affected) {
     const old = before.configurations.find(c=>c.id===config.id)!;
+    if (layoutFacesChanged(primaryPrescriptionRows(old) ?? old.opticalSystem, primaryPrescriptionRows(config) ?? config.opticalSystem)) {
+      changedFaces.add(String(config.id));
+    }
     if (scanInputSignature(old)!==scanInputSignature(config)) {
       dirty.add(String(config.id));
       delete config.meridionalScan;
@@ -100,9 +104,9 @@ export function commitSubsystemChange(edit: (project: SystemConfiguration)=>void
           _violation:saved._violation,_contribution:saved._contribution,score:saved.score} : row;
       });
     }
-    publish(live,!!staleRequirements.size);
+    publish(live,!!staleRequirements.size,changedFaces);
   };
-  publish(after,!!staleRequirements.size);
+  publish(after,!!staleRequirements.size,changedFaces);
   const command = new Command(description);
   command.undo = ()=>apply(before);
   command.execute = ()=>apply(after);

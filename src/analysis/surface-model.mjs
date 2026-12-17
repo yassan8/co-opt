@@ -1,7 +1,7 @@
 // Convert existing sequential rows only for an explicit surface-v1 request.
 // Saving or inspecting an old prescription never migrates its coefficients.
 import { primaryPrescriptionRows } from '../../data/optical-subsystems.ts';
-import { lensApertureShape } from '../../data/lens-aperture.ts';
+import { apertureHalfSize, lensApertureShape } from '../../data/lens-aperture.ts';
 import { coefficientOrder, higherTermsKey } from '../../optical/asphere-polynomial.ts';
 import { resolveQconScale } from '../../optical/qcon-basis.ts';
 import { selectDesignConfiguration } from './configurations.mjs';
@@ -86,6 +86,35 @@ function aperture(row,id){
   return {outerRadiusMm,innerRadiusMm:num(row.innerRadiusMm,'inner radius',id),
     centerMm:row.apertureCenterMm??[0,0]};
 }
+// A SAG request uses the physical clear aperture, without edge flats or ray
+// coordinates. Rows and standalone shapes share this operation in the Rust core.
+export function surfaceSagRequest(row,index,gridSize=65) {
+  const surfaceId=surfaceKey(row,index);
+  const kind=lensApertureShape(row);
+  const centerMm=row.apertureCenterMm??[0,0];
+  const innerRadiusMm=num(row.innerRadiusMm,'inner radius',surfaceId);
+  const shape=projectSurfaceShape(row,index);
+  const aperture=kind==='circular'?{
+    kind,outerRadiusMm:apertureForSag(row,surfaceId),centerMm,innerRadiusMm,
+  }:{
+    kind:kind==='elliptical'?kind:'rectangular',centerMm,innerRadiusMm,
+    halfSizeMm:['semiX','semiY'].map(axis=>number(apertureHalfSize(row,axis),axis,surfaceId)),
+  };
+  return {op:'sagMap',version:1,surfaceId,shape,gridSize,aperture};
+}
+
+function apertureForSag(row,id) {
+  const radius=aperture(row,id)?.outerRadiusMm;
+  if(!(radius>0)) fail(id,'Specify a finite clear radius / 有限の開口半径を設定してください。');
+  return radius;
+}
+
+function sagFromRows(rows,request) {
+  const i=request.surfaceId!=null?rows.findIndex((s,j)=>surfaceKey(s,j)===request.surfaceId):request.surfaceIndex;
+  if(!Number.isInteger(i)||i<=0||i>=rows.length) throw new Error('Select a surface by surfaceId or surfaceIndex');
+  return surfaceSagRequest(rows[i],i,request.gridSize);
+}
+
 export function launch(config,rows,fieldIndex){
   const row=config.object?.[fieldIndex-1];
   if (!row||row.enabled===false) throw new Error('Choose a saved, enabled, 1-based field number');
@@ -230,6 +259,11 @@ export async function resolveSurfaceRequest(source,conditions) {
   const {config,raw,saved,rows}=source;
   const q=expand(saved,conditions);
   if (['capabilities','reduceMetrics'].includes(q.op)) return q;
+  if (q.op==='sagMap') {
+    if (!raw) return sagFromRows(rows,q);
+    const {surfaceId,shape,aperture,radiusMm,gridSize}=pickLocal(raw,q);
+    return {op:q.op,version:1,surfaceId,shape,aperture,radiusMm,gridSize};
+  }
   if (q.op==='samplePupil') {
     if(q.radiusMm==null) q.radiusMm=q.pupilRadiusMm;
     if (q.pupilRule.domain==='stop') {

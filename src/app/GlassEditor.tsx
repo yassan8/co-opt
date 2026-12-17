@@ -507,14 +507,12 @@ export function GlassEditor({ close, issues, version, onPick }: {
                       {t('材料欄', 'Material')}　<code>{catalogMaterialName(target)}</code>
                     </p>
                     <p>
-                      {formatWave(target.min)} – {formatWave(target.max)} µm
-                      <br />
-                      {formulaLabels[target.formula]}
+                      {formatWave(target.min)} – {formatWave(target.max)} µm　·　{formulaLabels[target.formula]}
                     </p>
                     <DispersionEquation glass={target} />
                     {target.coefficients.length > 0 && (
                       <details>
-                        <summary>{t('係数', 'Coefficients')}</summary>
+                        <summary>{t('係数を一括コピー用に表示', 'Show coefficients for copying')}</summary>
                         <code>{target.coefficients.join(' ')}</code>
                       </details>
                     )}
@@ -572,37 +570,37 @@ export function GlassEditor({ close, issues, version, onPick }: {
                   t('該当なし', 'No results')
                 )}
               </aside>
-            </div>
-            <div className="gc-bar">
-              <button className="gc-primary" onClick={() => start(draft())}>
-                {add}
-              </button>
-              <button
-                onClick={() => {
-                  cancel();
-                  setImporting(true);
-                }}
-              >
-                {t('取込・復元', 'Import / restore')}
-              </button>
-              <button disabled={!personal.length} onClick={backup}>
-                {t('個人データを保存（JSON）', 'Back up personal data (JSON)')}
-              </button>
-            </div>
-            <div className="gc-bar">
-              <a
-                href={import.meta.env.BASE_URL + 'manual/' + t('ja', 'en') + '/source-code.html#glass-editor'}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t('使い方・権利', 'Guide & rights')}
-              </a>
-              <small>
-                {t(
-                  '個人データはこの端末・サイト内に保存。設計JSONには含まれません。',
-                  'Personal records stay in this browser and origin. They are excluded from design JSON.',
-                )}
-              </small>
+              <div className="gc-bar">
+                <button className="gc-primary" onClick={() => start(draft())}>
+                  {add}
+                </button>
+                <button
+                  onClick={() => {
+                    cancel();
+                    setImporting(true);
+                  }}
+                >
+                  {t('取込・復元', 'Import / restore')}
+                </button>
+                <button disabled={!personal.length} onClick={backup}>
+                  {t('個人データを保存（JSON）', 'Back up personal data (JSON)')}
+                </button>
+              </div>
+              <div className="gc-bar">
+                <a
+                  href={import.meta.env.BASE_URL + 'manual/' + t('ja', 'en') + '/source-code.html#glass-editor'}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {t('使い方・権利', 'Guide & rights')}
+                </a>
+                <small>
+                  {t(
+                    '個人データはこの端末・サイト内に保存。設計JSONには含まれません。',
+                    'Personal records stay in this browser and origin. They are excluded from design JSON.',
+                  )}
+                </small>
+              </div>
             </div>
           </>
         )}

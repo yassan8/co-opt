@@ -54,7 +54,7 @@ function readContext() {
   return {config,group,revision:surfaceRevision(config,group),special:group.rows.some(newShape),
     configured:!!((group as Data).surfaceV1||(config as Data).surfaceV1)};
 }
-function useSurfaceContext(enabled=true) {
+export function useSurfaceContext(enabled=true) {
   const [context,setContext]=useState(()=>enabled?readContext():null);
   const [selected,choose]=useState(false);
   useEffect(()=>{
@@ -113,7 +113,7 @@ export function SurfaceSession({view,children}:{view:Exclude<SurfaceView,'shape'
     const s=(group as Data).surfaceV1??(config as Data).surfaceV1;
     if(!special&&!s?.optimization?.variables?.length&&!s?.gradient?.variables?.length)return null;
     return <details className="sv-targets">
-      <summary>{t('面係数のみの評価条件','Surface coefficient study')}</summary>
+      <summary>{t('面係数の試算条件','Coefficient trial settings')}</summary>
       <Suspense fallback={null}>{panel}</Suspense>
     </details>;
   }

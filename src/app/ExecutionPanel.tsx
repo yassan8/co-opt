@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { executionSnapshot, subscribeExecution, type Engine, type ExecutionStatus } from '../shared/execution';
+import { executionSnapshot, subscribeExecution, type Engine, type ExecutionReport, type ExecutionStatus } from '../shared/execution';
 import { uiText as t } from '../shared/ui-language';
 import './ExecutionPanel.css';
 
@@ -22,6 +22,10 @@ function usage(value: boolean | null) {
  * neither move focus nor obscure the result when the calculation completes. */
 export function ExecutionPanel({ operation }: { operation?: string }) {
   const report = useSyncExternalStore(subscribeExecution, executionSnapshot, executionSnapshot);
+  return <ExecutionDetails operation={operation} report={report} />;
+}
+
+export function ExecutionDetails({ operation, report }: { operation?: string; report: ExecutionReport }) {
   const { steps, nativeRust, rustWasm, rayon, cubecl, cuda, rayonWorkersObserved, webWorkersObserved } = report;
   const hasResult = steps.length > 0;
   const reused = report.reused.length > 0;

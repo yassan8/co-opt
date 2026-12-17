@@ -7,7 +7,7 @@ import { traversePrescription } from './traverse-prescription';
 import { drawAsphericProfile, drawPlaneProfile, drawLensSurface, drawLensSurfaceWithOrigin, drawToricSurfaceWithOrigin,
          drawLensCrossSection, drawLensCrossSectionWithSurfaceOrigins, 
          drawSemidiaRingWithOriginAndSurface, drawRectApertureWithOriginAndSurface, asphericSurfaceZ, toricSurfaceZ, addMirrorBackText,
-         drawConnectionCornerRings3D, hasOpticalInterface, apertureOutlineColor, renderApertureShape, renderApertureHalfExtents } from './surface.ts';
+         drawConnectionCornerRings3D, displaySurfaceSag, hasOpticalInterface, apertureOutlineColor, renderApertureShape, renderApertureHalfExtents } from './surface.ts';
 import { calculateSurfaceOrigins } from '../raytracing/core/ray-tracing.ts';
 import { calculatePrincipalPointPositions } from '../raytracing/core/ray-paraxial.ts';
 
@@ -1187,50 +1187,7 @@ function __coopt_getSurfaceUpperEdgePoint(surface, originEntry, axis) {
     const normalizedAxis = String(axis).trim().toUpperCase() === 'XZ' ? 'XZ' : 'YZ';
     const localX = normalizedAxis === 'XZ' ? Math.max(Number(cross?.halfX) || 0, Number(semidia) || 0) : 0;
     const localY = normalizedAxis === 'YZ' ? Math.max(Number(cross?.halfY) || 0, Number(semidia) || 0) : 0;
-    let sagZ = 0;
-    const surfaceType = String(surface?.surfType || '').trim().toLowerCase();
-    const isToric = surfaceType === 'toric' && !__coopt_isThinLensSurface(surface);
-
-    if (isToric) {
-        const radiusX = String(surface?.radiusX).toUpperCase() === 'INF' ? Infinity : Number(surface?.radiusX);
-        const radiusYRaw = surface?.radiusY ?? surface?.radius;
-        const radiusY = String(radiusYRaw).toUpperCase() === 'INF' ? Infinity : Number(radiusYRaw);
-        if ((Number.isFinite(radiusX) || radiusX === Infinity) && (Number.isFinite(radiusY) || radiusY === Infinity)) {
-            sagZ = toricSurfaceZ(localX, localY, {
-                radiusX,
-                radiusY,
-                conic: Number(surface?.conic) || 0,
-                axis: Number(surface?.axis) || 0,
-            });
-        }
-    } else {
-        const radius = Number(surface?.radius);
-        if ((Number.isFinite(radius) && Math.abs(radius) > 0.001) || usesFullPolynomial(surface)) {
-            const params = {
-                radius,
-                conic: Number(surface?.conic) || 0,
-                coef0: surface?.coef0,
-                higherOdd: surface?.higherOdd,
-                higherEven: surface?.higherEven,
-                coef1: Number(surface?.coef1) || 0,
-                coef2: Number(surface?.coef2) || 0,
-                coef3: Number(surface?.coef3) || 0,
-                coef4: Number(surface?.coef4) || 0,
-                coef5: Number(surface?.coef5) || 0,
-                coef6: Number(surface?.coef6) || 0,
-                coef7: Number(surface?.coef7) || 0,
-                coef8: Number(surface?.coef8) || 0,
-                coef9: Number(surface?.coef9) || 0,
-                coef10: Number(surface?.coef10) || 0,
-                qconNrad: Number(surface?.qconNrad ?? surface?.qconNRadius ?? surface?.nrad ?? surface?.NRAD),
-                qconOffset: Number(surface?.qconOffset ?? surface?.qcon_offset) || 0,
-                qconTermCount: Number(surface?.qconTermCount),
-            };
-            const mode = surfaceType.includes('qcon') ? 'qcon' : (surfaceType.includes('odd') ? 'odd' : 'even');
-            sagZ = asphericSurfaceZ(Math.hypot(localX, localY), params, mode);
-        }
-    }
-    if (!Number.isFinite(sagZ)) sagZ = 0;
+    const sagZ = displaySurfaceSag(surface)(localX, localY);
 
     let edgeOffset = new THREE.Vector3(localX, localY, sagZ);
     const rotationMatrix = originEntry?.rotationMatrix;

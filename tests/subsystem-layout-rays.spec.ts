@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import { checkSectionFit } from './layout-rays';
 
 test.use({locale:'ja-JP'});
 test('layout traces both branches and stops clipped rays at the aperture',async({page})=>{
@@ -84,4 +85,23 @@ test('layout traces both branches and stops clipped rays at the aperture',async(
     await expect.poll(layerState).toMatchObject({face:showFaces,aperture:showApertures,rays:true,rayId:initial.rayId});
     expect((await read())?.ends).toBe(endPoints.join(','));
   }
+  const canvas=f.locator('#threejs-canvas-container');
+  await expect(canvas).toHaveCSS('opacity','1');
+  for(const axis of ['XZ','YZ']){
+    await f.getByRole('button',{name:axis[0]+'-Z',exact:true}).click();
+    await expect.poll(()=>frame!.evaluate(()=>{
+      const w=window as any, scene=w.scene??w.getScene();
+      return scene.getObjectByName('coopt-optical-subsystems')?.userData.sectionAxis;
+    })).toBe(axis);
+    await checkSectionFit(frame!,axis);
+    await expect(canvas).toHaveCSS('opacity','1');
+    await expect(f.getByText('No optical data',{exact:true})).toHaveCount(0);
+  }
+  await f.getByRole('button',{name:'3D',exact:true}).click();
+  await expect.poll(()=>frame!.evaluate(()=>{
+    const w=window as any, scene=w.scene??w.getScene();
+    return scene.getObjectByName('coopt-optical-subsystems')?.userData.sectionAxis??'3D';
+  })).toBe('3D');
+  await expect.poll(read).toMatchObject({lambda:550});
+  await expect(canvas).toHaveCSS('opacity','1');
 });

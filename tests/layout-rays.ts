@@ -1,4 +1,4 @@
-import type {Frame} from '@playwright/test';
+import {expect, type Frame} from '@playwright/test';
 
 export function readRays(frame: Frame, axis = '3D') {
   return frame.evaluate(axis => {
@@ -22,4 +22,26 @@ export function readRays(frame: Frame, axis = '3D') {
     });
     return lines;
   }, axis);
+}
+
+// A visible section must already have the same scale, centre and orientation
+// as Fit all, even if an assembly or comparison layer arrived after the trace.
+export async function checkSectionFit(frame:Frame,axis:string) {
+  const projection=()=>frame.evaluate(()=>{
+    const w=window as any, camera=w.camera??w.getCamera(), scene=w.scene??w.getScene();
+    camera.updateMatrixWorld(true);
+    const origin = new w.THREE.Vector3().project(camera);
+    const up = scene.userData.renderSectionAxis==='XZ'
+      ? new w.THREE.Vector3(1,0,0) : new w.THREE.Vector3(0,1,0);
+    const z = new w.THREE.Vector3(0,0,1).project(camera).sub(origin);
+    up.project(camera).sub(origin);
+    return {axis:scene.userData.renderSectionAxis,zoom:camera.zoom,dx:z.x,dy:up.y,x:origin.x,y:origin.y};
+  });
+  const before=await projection();
+  expect(before.axis).toBe(axis);
+  expect(before.dx).toBeGreaterThan(0);
+  expect(before.dy).toBeGreaterThan(0);
+  await frame.getByRole('button',{name:'全体表示',exact:true}).click();
+  const after=await projection();
+  for(const k of ['zoom','dx','dy','x','y'] as const)expect.soft(before[k],axis+' '+k).toBeCloseTo(after[k],7);
 }

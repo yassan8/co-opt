@@ -2,7 +2,7 @@ export const surfaceVersion = 1;
 export const surfaceTag = 'Freeform v1';
 export const defaultRule = Object.freeze({version:1,kind:'gaussDisk',rings:3,innerRatio:0,phaseRad:0,
   normalization:'mean',domain:'entrance',illumination:'uniform'});
-export const surfaceOperations = ['capabilities','compileShape','evalXY','evalUV','intersect','localGeometry','manufacturing','thickness',
+export const surfaceOperations = ['capabilities','compileShape','evalXY','evalUV','sagMap','intersect','localGeometry','manufacturing','thickness',
   'samplePupil','reduceMetrics','inspectSystem','traceWithJacobian','checkConvergence','applyParameters','optimize'];
 export const isSurfaceModel = m => !!m && typeof m==='object' && (m.kind==='co-opt.surface' ||
   (m.version!=null && (Array.isArray(m.surfaces)||m.op && surfaceOperations.includes(m.op)) && !m.configurations));

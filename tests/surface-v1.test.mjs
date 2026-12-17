@@ -1028,3 +1028,63 @@ test('sensitivity studies can vary fixed XY terms without changing V or restorin
   assert.equal(getToleranceVariableValue(sys,p.configId,p.id+'-bad'),null);
   assert.equal(setToleranceVariableValue(sys,p.configId,p.id+'-bad',2),false);
 });
+
+test('SAG rows, axes and CLI CSV use the saved clear aperture and full-precision heights', async()=>{
+  const project=read(cooke);
+  const face=project.configurations.configurations[0].opticalSubsystems.find(g=>g.id==='sequential').rows[1];
+  const q={op:'sagMap',surfaceIndex:1,gridSize:33};
+  const saved=await runLocal('surface',cooke,q);
+  const r=saved.result;
+  assert.equal(r.sagMm.length,33**2);
+  assert.equal(r.xMm[32],9);
+  assert.equal(r.yMm[16],0);
+  assert.equal(r.sagMm[0],null);
+  assert.equal(r.sagMm[16],0);
+  assert.equal(r.sagMm[16*33+16],0);
+  assert.equal(r.minMm,0);
+  assert.equal(r.maxMm,0);
+  assert.equal(r.invalidIndices.length,0);
+  assert.deepEqual((await invokeSurface(saved.conditions.resolved)).result,r);
+  const lines=asCsv('surface',saved).trimEnd().split(/\r?\n/);
+  assert.equal(lines.length,1090);
+  assert.match(lines[0],/^surfaceId,xMm,yMm,sagMm,status,/);
+  assert.match(lines[1],/,-9,-9,,outside,/);
+  assert.match(lines[17],/,0,-9,0,ok,/);
+  await assert.rejects(run(project,{...q,gridSize:32}),/odd/);
+  await assert.rejects(run(project,{...q,surfaceIndex:500}),/surface/);
+  const direct=await runLocal('surface',input,{...q,radiusMm:4});
+  close(direct.result.sagMm[16],0.02*16+0.00001*256);
+  const m=read(input);
+  const {controlNet}=await import('../src/analysis/surface-net.mjs');
+  const patch=controlNet('nurbsPatch',9);
+  for (const p of patch.points.flat()) p[2]=0.12*p[0]-0.07*p[1]+0.1;
+  m.surfaces[0].shape=patch;
+  m.surfaces[0].aperture={outerRadiusMm:9};
+  const z=(await run(m,{...q,surfaceId:'S1'})).result;
+  assert.equal(z.invalidIndices.length,0);
+  assert.equal(z.validCount,r.validCount);
+  for (const [k,h] of z.sagMm.entries()) {
+    if(h==null)continue;
+    close(h,0.12*z.xMm[k%33]-0.07*z.yMm[Math.floor(k/33)]+0.1);
+  }
+  assert.equal(face.semidia,9);
+});
+
+test('SAG of the Cooke NURBS height correction includes its base, aperture and constant term',async()=>{
+  const {selectPrescription}=await import('../src/analysis/surface-presets.mjs');
+  const model=read(cooke);
+  const face=model.configurations.configurations[0].opticalSubsystems.find(g=>g.id==='sequential').rows[1];
+  selectPrescription(face,1,'NURBS H');
+  face.shape.base.c=1/23;
+  const points=face.shape.deformations[0].points;
+  for(const row of points)for(const p of row)p[0]=0.025;
+  points[2][2][0]+=0.65;
+  const q={op:'sagMap',surfaceIndex:1,gridSize:65};
+  const {result:r}=await run(model,q);
+  close(r.sagMm[32*65+32],0.025+0.65*(15/32)**2);
+  close(r.sagMm[32*65+64],0.025+23-Math.sqrt(529-81));
+  close(r.sagMm[32],r.sagMm[32*65+64]);
+  assert.ok(r.sagMm[32*65+16]>r.sagMm[32*65+48]);
+  const same=await run(model,{op:'sagMap',surfaceId:r.surfaceId});
+  assert.deepEqual(r,same.result);
+});

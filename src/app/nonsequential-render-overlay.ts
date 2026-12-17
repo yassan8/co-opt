@@ -713,29 +713,65 @@ function addConnectionOverlay(group: THREE.Group, design: CoherentAssemblyDesign
   group.add(connectionGroup);
 }
 
+export function hasIndependentLayout(config = readActiveConfiguration()): boolean {
+  const groups = opticalSubsystems(config);
+  return groups.length > 0 && (config?.subsystemRouting === 'explicit' ||
+    groups.some(group => group.source === 'route' || group.id !== 'sequential'));
+}
+
 function fitCameraToAssembly(group: THREE.Group): void {
   const parts = group.children.filter((child) =>
     child.userData.type === 'nonSequentialComponent' || child.userData.type === 'portRoutedExactGroup' || child.userData.type === 'opticalSubsystem');
   fitLayoutObjects(group, parts.length ? parts : group.children.filter(child => child.userData.type === 'nonSequentialRay'));
 }
 
-// An explicit fit includes the visible rays and respects the active section,
-// range, orientation and layer filters. No ray tracing is needed.
-export function fitVisibleLayout(): void {
+// The section buttons select an orientation. The viewport, visible layers,
+// rays and margins define one fit for buttons, double-clicks and redraws.
+export function fitVisibleLayout(section?: SectionAxis): void {
   const w = window as any;
   const scene: THREE.Scene = w.scene ?? w.getScene?.();
   const camera: THREE.Camera = w.camera ?? w.getCamera?.();
   if (!scene || !camera) return;
+  fitVisibleCamera(scene, section);
+  (w.renderer ?? w.getRenderer?.())?.render(scene, camera);
+}
+
+export function fitVisibleCamera(scene: THREE.Scene, section?: SectionAxis): void {
+  const w = window as any;
+  const camera: THREE.Camera = w.camera ?? w.getCamera?.();
+  if (!camera) return;
   const objects: THREE.Object3D[] = [];
   scene.traverseVisible(child => {
     if (!child.layers.test(camera.layers) || child.type.endsWith('Helper') || child.type === 'Sprite') return;
     if ((child as THREE.Mesh).geometry?.getAttribute('position')) objects.push(child);
   });
-  fitLayoutObjects(scene, objects);
-  (w.renderer ?? w.getRenderer?.())?.render(scene, camera);
+  fitLayoutObjects(scene, objects, section);
 }
 
-function fitLayoutObjects(group: THREE.Object3D, fitObjects: THREE.Object3D[]): void {
+function fitOrthoFrame(camera: THREE.OrthographicCamera, size: THREE.Vector3, aspect: number) {
+  const height = Math.max(size.y, size.x / aspect, 1e-6) * 1.12;
+  camera.left = -height * aspect / 2;
+  camera.right = height * aspect / 2;
+  camera.top = height / 2;
+  camera.bottom = -height / 2;
+  camera.updateProjectionMatrix();
+}
+
+// Keep a fitted section fitted when the MDI viewport changes aspect. A manual
+// pan or zoom opts out. Resizing needs neither a scene walk nor a new trace.
+const fittedSections = new WeakMap<THREE.OrthographicCamera, {
+  axis: SectionAxis; target: THREE.Vector3; size: THREE.Vector3;
+}>();
+export function resizeFittedSection(camera: THREE.OrthographicCamera, target: THREE.Vector3 | undefined,
+                                    axis: SectionAxis | undefined, aspect: number): boolean {
+  const fit = fittedSections.get(camera);
+  if (!fit || fit.axis !== axis || camera.zoom !== 1 || !target ||
+      fit.target.distanceToSquared(target) > 1e-12) return false;
+  fitOrthoFrame(camera, fit.size, aspect);
+  return true;
+}
+
+function fitLayoutObjects(group: THREE.Object3D, fitObjects: THREE.Object3D[], section?: SectionAxis): void {
   const camera = (window as any).camera ?? (typeof (window as any).getCamera === 'function' ? (window as any).getCamera() : null);
   const controls = (window as any).controls ?? (typeof (window as any).getControls === 'function' ? (window as any).getControls() : null);
   const renderer = (window as any).renderer ?? (typeof (window as any).getRenderer === 'function' ? (window as any).getRenderer() : null);
@@ -751,6 +787,17 @@ function fitLayoutObjects(group: THREE.Object3D, fitObjects: THREE.Object3D[]): 
   // window. The previous hard-coded +Y view overwrote 3D and Y-Z immediately
   // after their base redraw completed, making every button look like X-Z.
   const viewFromTarget = new THREE.Vector3().subVectors(camera.position, controls.target);
+  if (section) {
+    // X-Z looks from +Y with X up. Y-Z looks from -X with Y up.
+    // Set the up vector before lookAt. Both views place +Z to the right.
+    if (section === 'XZ') {
+      camera.up.set(1, 0, 0);
+      viewFromTarget.set(0, 1, 0);
+    } else {
+      camera.up.set(0, 1, 0);
+      viewFromTarget.set(-1, 0, 0);
+    }
+  }
   if (viewFromTarget.lengthSq() < 1e-12) viewFromTarget.set(0, 1, 0);
   viewFromTarget.normalize();
   camera.position.copy(center).addScaledVector(viewFromTarget, distance);
@@ -782,17 +829,15 @@ function fitLayoutObjects(group: THREE.Object3D, fitObjects: THREE.Object3D[]): 
     const size = bounds.getSize(new THREE.Vector3());
     const viewport = renderer.getSize(new THREE.Vector2());
     const aspect = Math.max(1, viewport.x) / Math.max(1, viewport.y);
-    const fitHeight = Math.max(size.y, size.x / aspect, 1e-6) * 1.12;
     const offset = bounds.getCenter(new THREE.Vector3()).setZ(0).applyQuaternion(ortho.quaternion);
     ortho.position.add(offset);
     controls.target.add(offset);
-    ortho.left = -fitHeight * aspect / 2;
-    ortho.right = fitHeight * aspect / 2;
-    ortho.top = fitHeight / 2;
-    ortho.bottom = -fitHeight / 2;
     ortho.zoom = 1;
     ortho.far = Math.max(ortho.far, 2 * distance);
-    ortho.updateProjectionMatrix();
+    fitOrthoFrame(ortho, size, aspect);
+    const axis = section ?? group.userData.renderSectionAxis;
+    if (axis) fittedSections.set(ortho, {axis, size, target: controls.target.clone()});
+    else fittedSections.delete(ortho);
   }
   controls.update?.();
 }
@@ -915,6 +960,7 @@ export function installNonSequentialRenderOverlay(): () => void {
   let subsystemSignature = '';
   let raySignature = '';
   let lastAssemblyFitKey: string | null = null;
+  let lastSectionTraceKey: string | null = null;
   let boundCanvas: HTMLCanvasElement | null = null;
   let tooltip: HTMLDivElement | null = null;
 
@@ -1053,7 +1099,7 @@ export function installNonSequentialRenderOverlay(): () => void {
       }
       const config = readActiveConfiguration();
       const groups = opticalSubsystems(config);
-      const ownsLayout = config?.subsystemRouting === 'explicit' || groups.some(g=>g.source==='route' || g.id!=='sequential');
+      const ownsLayout = hasIndependentLayout(config);
       const previous = scene.getObjectByName('coopt-optical-subsystems');
       if (scene.userData.renderCompareActive) {
         if (previous) { previous.removeFromParent(); disposeObject(previous); }
@@ -1091,6 +1137,7 @@ export function installNonSequentialRenderOverlay(): () => void {
       }
       if (!needsAssembly) { subsystemSignature = ''; lastAssemblyFitKey = null; }
       if (!latestPayload) clearNonSequentialOverlay();
+      const fitLayout = !!layout && (!lastAssemblyFitKey || subsystemSignature !== signature);
       if (layout) {
         if(sectionAxis && (previous!==layout || nextRays!==layout.userData.sectionRaySignature)){
           restrictOpticalGroupToSection(layout,sectionAxis,projectRays);
@@ -1110,7 +1157,7 @@ export function installNonSequentialRenderOverlay(): () => void {
           for(const child of scene.children){
             if(child.userData.type==='apertureStopChevron' && stops.has(child.userData.surfaceIndex)) child.visible=false;
           }
-        } else if (!lastAssemblyFitKey || subsystemSignature !== signature) fitCameraToAssembly(layout);
+        } else if (fitLayout && !sectionAxis) fitCameraToAssembly(layout);
         subsystemSignature = signature;
         lastAssemblyFitKey = signature;
         if (ownsLayout) {
@@ -1123,6 +1170,9 @@ export function installNonSequentialRenderOverlay(): () => void {
         }
       }
       applyLayoutVisibility(scene, visibility);
+      // An independent assembly can be the only prescription. Fit its
+      // *visible* section after replacing the temporary sequential drawing.
+      if (sectionAxis && fitLayout && !latestPayload) fitVisibleCamera(scene, sectionAxis);
       if (layout || !latestPayload) renderScene();
       if (!latestPayload) return;
       // Port-routed Render hides the legacy sequential chain, so its first
@@ -1142,11 +1192,16 @@ export function installNonSequentialRenderOverlay(): () => void {
         })(),
         selectedConnectionId,
         selectedRouteId,
-        fitAssembly: !layout && !!fitKey && fitKey !== lastAssemblyFitKey,
+        fitAssembly: !sectionAxis && !layout && !!fitKey && fitKey !== lastAssemblyFitKey,
       });
+      // A routed trace may finish after the component layout. Give its
+      // first complete ray set the same framing as a manual Fit all.
+      const fitRoutedSection = sectionAxis && (fitLayout || (!!fitKey && fitKey !== lastSectionTraceKey));
+      lastSectionTraceKey = sectionAxis ? fitKey : null;
       if (layout && ownsLayout) setBaseSequentialVisibility(scene, false);
       else if (fitKey) lastAssemblyFitKey = fitKey;
       applyLayoutVisibility(scene, visibility);
+      if (fitRoutedSection) fitVisibleCamera(scene, sectionAxis);
       renderScene();
       const enabledRoutes = (latestPayload.design.portRoutes ?? []).filter((route) => route.enabled !== false);
       const drawableRayCount = latestPayload.result
@@ -1242,6 +1297,7 @@ export function installNonSequentialRenderOverlay(): () => void {
     // X-Z bench plane afterwards so sections downstream of fold mirrors remain
     // visibly folded instead of collapsing onto the original straight axis.
     lastAssemblyFitKey = null;
+    lastSectionTraceKey = null;
     scheduleDraw();
   };
   const visibilityListener = (event: Event) => {

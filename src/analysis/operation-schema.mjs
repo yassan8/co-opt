@@ -31,6 +31,7 @@ const surfaceRequest=z.strictObject({
   op:z.enum(surfaceOperations),configurationId:id.optional(),version:z.literal(1).optional(),
   surfaceId:z.string().optional(),surfaceIndex:z.int().positive().optional(),
   x:z.number().optional(),y:z.number().optional(),xyMm:z.union([vec2,z.array(vec2).max(4096)]).optional(),uv:vec2.optional(),
+  gridSize:z.int().min(9).max(257).describe('Odd number of points per axis for sagMap, default 65.').optional(),
   order:z.int().min(0).max(2).optional(),ray:dict.optional(),range:vec2.optional(),
   frontId:z.string().optional(),backId:z.string().optional(),axisPose:dict.optional(),
   domain:dict.optional(),reference:dict.optional(),limits:z.array(dict).optional(),integration:dict.optional(),

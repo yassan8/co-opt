@@ -21,6 +21,10 @@ const metrics:Record<string,string>={
 export async function saveOutput(data:Data,format:string) {
   const name='co-opt-'+data.conditions.op+'-'+data.conditions.requestSha256.slice(0,10)+'.'+format;
   const text=format==='csv'?'\uFEFF'+[...surfaceCsv(data)].join(''):JSON.stringify(data,null,2);
+  return saveSurfaceFile(name,text,format);
+}
+
+export async function saveSurfaceFile(name:string,text:string,format:string) {
   if(desktopKernels()){
     const {saveTextFromNativeDialog}=await import('../../desktop/adapters/file');
     await saveTextFromNativeDialog(text,{defaultPath:name,filters:[{name:format.toUpperCase(),extensions:[format]}]});

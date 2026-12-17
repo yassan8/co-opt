@@ -9,6 +9,63 @@ export function readyToSubstitute({formula, coefficients, nd, vd}: DispersionInp
       coefficients.every(v => Number.isFinite(v) && Math.abs(v) < 1e12);
 }
 
+function sellmeierOffset(formula: Formula) {
+  return formula === 'RII1' || formula === 'RII2' || formula === 'AGF9' ? 1 : 0;
+}
+
+const digits = (n: number, alphabet: string) => String(n).split('').map(d => alphabet[+d]).join('');
+const symbol = (i: number) => 'c' + digits(i, '₀₁₂₃₄₅₆₇₈₉');
+function power(n: number) {
+  return 'λ' + (n < 0 ? '⁻' : '') + digits(Math.abs(n), '⁰¹²³⁴⁵⁶⁷⁸⁹');
+}
+
+// Expand the summation indices in the same order as the saved coefficient list.
+// Each label shows the part of the displayed formula containing this coefficient.
+export function coefficientTerms(formula: Formula, length: number) {
+  if (formula === 'ND') return [];
+  const size = coefficientCount(formula) ?? Math.min(31, Math.max(3, 1 + 2 * Math.floor(length / 2)));
+  return Array.from({length:size}, (_, i) => {
+    const s = symbol(i);
+    let term: string;
+    let pair: number | undefined;
+    let exponent: string | undefined;
+    switch (formula) {
+      case 'AGF1': case 'AGF10': case 'AGF12': case 'AGF13': {
+        const p = polynomialPowers[formula][i];
+        term = p === 0 ? s : s + power(p);
+        break;
+      }
+      case 'AGF3':
+        term = s + ['', 'L', 'L²', 'λ²', 'λ⁴', 'λ⁶'][i];
+        break;
+      case 'AGF4':
+        term = ['1 + c₀', 'c₁λ²', 'λ² − c₂²', 'c₃', 'λ² − c₄²'][i];
+        break;
+      case 'AGF5':
+        term = i ? s + ' / λ' : s;
+        if (i === 2) exponent = '3.5';
+        break;
+      case 'AGF7': case 'AGF8':
+        term = ['c₀', formula === 'AGF7' ? 'c₁' : 'c₁λ²', 'λ² − c₂', '−c₃λ²'][i];
+        break;
+      case 'RII3':
+        if (i) pair = Math.ceil(i / 2);
+        term = !i ? s : i % 2 ? s + 'λ' : 'λ';
+        if (i) exponent = i % 2 ? symbol(i+1) : s;
+        break;
+      default: {
+        const j = i - sellmeierOffset(formula);
+        if (j < 0) term = formula === 'AGF9' ? s : '1 + ' + s;
+        else {
+          pair = 1 + Math.floor(j / 2);
+          term = j % 2 ? 'λ² − ' + s + (formula === 'RII1' ? '²' : '') : s + 'λ²';
+        }
+      }
+    }
+    return {symbol:s, term, pair, exponent};
+  });
+}
+
 // Only numbers and fixed mathematical notation enter the typesetter. Keep
 // the shortest round-trip decimal and write the exponent explicitly in TeX.
 function decimal(n: number) {
@@ -52,7 +109,7 @@ export function dispersionEquation(input: DispersionInput, substitute: boolean):
     case 'AGF9':
     case 'AGF11': {
       const rii = formula === 'RII1' || formula === 'RII2';
-      const offset = rii || formula === 'AGF9' ? 1 : 0;
+      const offset = sellmeierOffset(formula);
       const base = rii ? '1' + plus(k(0)) : offset ? k(0) : '1';
       const count = (coefficientCount(formula)! - offset) / 2;
       if (!numeric) {

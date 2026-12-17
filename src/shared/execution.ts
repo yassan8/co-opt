@@ -121,22 +121,26 @@ export class Execution {
 
   publish() {
     if (active !== this) return;
-    const steps = Array.from(this.steps.values());
-    const rayonWorkersObserved = Math.max(0, ...steps.map(s => s.rayonWorkersObserved || 0));
-    const webWorkersObserved = Math.max(0, ...steps.map(s => s.webWorkersObserved || 0));
-    // Only a completed transform is evidence. No negative verdict during a run.
-    const absent = steps.length && this.status === 'completed' ? false : null;
-    Object.freeze(steps);
-    publish({
-      operation: this.operation, status: this.status, steps, rayonWorkersObserved, webWorkersObserved,
-      reused: Object.freeze(Array.from(this.reused)),
-      nativeRust: steps.some(s => s.engine === 'native-rust') || absent,
-      rustWasm: steps.some(s => s.engine === 'rust-wasm') || absent,
-      rayon: rayonWorkersObserved > 0 || absent,
-      cubecl: steps.some(s => s.accelerator === 'cubecl-cuda') || absent,
-      cuda: steps.some(s => !!s.accelerator) || absent,
-    });
+    publish(executionReport(this.operation, this.status, Array.from(this.steps.values()), Array.from(this.reused)));
   }
+}
+
+// Inline MDI analyses have their own worker lifetimes but share the page.
+// Their evidence must not replace a concurrent workspace operation.
+export function executionReport(operation: string, status: ExecutionStatus, steps: Evidence[], reused: string[] = []): ExecutionReport {
+  const rayonWorkersObserved = Math.max(0, ...steps.map(s => s.rayonWorkersObserved || 0));
+  const webWorkersObserved = Math.max(0, ...steps.map(s => s.webWorkersObserved || 0));
+  const absent = steps.length && status === 'completed' ? false : null;
+  Object.freeze(steps);
+  return {
+    operation, status, steps, rayonWorkersObserved, webWorkersObserved,
+    reused: Object.freeze(reused),
+    nativeRust: steps.some(s => s.engine === 'native-rust') || absent,
+    rustWasm: steps.some(s => s.engine === 'rust-wasm') || absent,
+    rayon: rayonWorkersObserved > 0 || absent,
+    cubecl: steps.some(s => s.accelerator === 'cubecl-cuda') || absent,
+    cuda: steps.some(s => !!s.accelerator) || absent,
+  };
 }
 
 export function beginExecution(operation: string) {

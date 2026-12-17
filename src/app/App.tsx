@@ -23,7 +23,7 @@ import { beginExecution, currentExecution, computationFailed } from '../shared/e
 import { WIN_ANALYSIS_GROUPS, WIN_ANALYSIS_ITEMS } from './analysis-menu';
 import { traversePrescription } from '../../optical/traverse-prescription';
 import { edgeFlatWidth, setEdgeFlatWidth } from '../../data/lens-edge-flat';
-import { layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility, type LayoutFeature } from './optical-layout-visibility';
+import { applyLayoutVisibility, layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility, type LayoutFeature } from './optical-layout-visibility';
 import { opticalSubsystems, primaryTraceRows, subsystemColors } from '../../data/optical-subsystems';
 import { GlassEditor, openGlass, useGlassCatalog } from './GlassEditor';
 import { glassRevision } from '../../data/glass';
@@ -33,7 +33,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { readDarkMode, setDarkMode, subscribeAppearance } from '../shared/appearance';
 import SystemConsole, { FOCUS_SYSTEM_CONSOLE_EVENT, type SystemConsoleMessage } from "../commands/CommandWorkspace";
 import { syncCommandFrame } from "../commands/browser-command-host";
-import { lazy } from 'react';
+import { lazy, Suspense } from 'react';
 import * as THREE from 'three';
 import { GhostOverlay } from './GhostOverlay';
 import { openGhostLayout, setGhostPath } from './ghost-selection';
@@ -41,6 +41,7 @@ import { isInSection } from '../../optical/section-plane';
 import type { BasicAnalysisType } from './BasicAnalysisPage';
 const GhostPage = lazy(() => import('./GhostPage'));
 const IlluminationPage = lazy(() => import('./IlluminationPage'));
+const SurfaceSag = lazy(() => import('./SurfaceSag'));
 const GlassMapPage = lazy(() => import('./GlassMapPage'));
 const BasicAnalysisPage = lazy(() => import('./BasicAnalysisPage').then(m => ({ default: m.BasicAnalysisPage })));
 const DistortionAnalysisPage = lazy(() => import('./DistortionAnalysisPage').then(m => ({ default: m.DistortionAnalysisPage })));
@@ -54,6 +55,9 @@ import {
   DESIGN_CONNECTION_SELECTED_EVENT,
   installNonSequentialRenderOverlay,
   fitVisibleLayout,
+  fitVisibleCamera,
+  hasIndependentLayout,
+  resizeFittedSection,
   SUBSYSTEM_RAY_STATUS_EVENT,
   PORT_ROUTED_RENDER_STATUS_EVENT,
   RENDER_CONNECTIONS_STORAGE_KEY,
@@ -76,7 +80,7 @@ import {
   selectCanonicalOptimizedRows,
 } from './optimized-result-sync.ts';
 import { MdiTitlebar } from './MdiTitlebar';
-import { NavigatorButton } from './NavigatorButton';
+import { NavigatorButton, NavigatorPin } from './NavigatorButton';
 import { getMaxRenderImageHeightTargetMm, getRenderImageHeightTarget, getRenderImageSemidiaWarning,
   isRenderImageHeightObjectRow, normalizeRenderObjectPositionTag, readRenderSurfaceSemidiaMm,
   type RenderImageSemidiaWarning } from './image-aperture';
@@ -135,6 +139,7 @@ import {
 } from './optimize-console-format.ts';
 import { SurfaceSession, installSurfaceSession, useShapeOptimization, ShapeOptimizer } from './SurfaceSession';
 import { newShape } from '../analysis/surface-contract.mjs';
+import { layoutFacesChanged, publishOpticalLayout } from './publish-optical-layout';
 import { layoutConfig, layoutSettingsKey, traceSurfaceLayout } from './surface-layout';
 import { HistoryActions } from './HistoryActions';
 import { calculateMdiTileLayout, recallMdiLayout, rememberMdiLayout, optimizerViewEvent, optimizerStatusEvent, optimizerWindow, type MonitorWindow, type MdiTileRect, type MdiWindowLayout } from './mdi-layout.ts';
@@ -148,6 +153,7 @@ const RENDER_SHOW_SECTION_CUT_KEY = 'coopt.render.showSectionCut';
 const RENDER_SECTION_ANGLE_KEY = 'coopt.render.sectionAngleDegrees';
 const RENDER_DESIGN_INTENT_SYNC_KEY = 'coopt.render.designIntentLiveSync';
 const OPTIMIZE_PROGRESS_SYNC_KEY = 'coopt.optimizeProgress';
+const NAVIGATOR_PINNED_KEY = 'coopt.workspace.navigatorPinned';
 const NAVIGATOR_COLLAPSED_KEY = 'coopt.workspace.navigatorCollapsed';
 const NAVIGATOR_TREE_GROUPS_KEY = 'coopt.workspace.navigatorTreeGroups';
 const SYSTEM_TEXT_WINDOW_ID = 'system-text-window';
@@ -230,6 +236,7 @@ const buildMdiModeUrl = (mode: 'render' | 'analysis' | 'settings' | 'optimize', 
 };
 
 function restoreAuxWindow(id: string, layout: MdiWindowLayout): MdiAuxWindowState | undefined {
+  if (id === 'analysis-sag') return { ...layout, id, title: 'Surface sag', url: '' };
   if (id === 'glass-editor') return { ...layout, id, title: 'Glass editor', url: '' };
   if (id === SYSTEM_TEXT_WINDOW_ID) return { ...layout, id, title: SYSTEM_TEXT_WINDOW_TITLE, url: '' };
   if (id === 'render' || id === 'optimize' || id === 'settings') {
@@ -4844,6 +4851,10 @@ export default function App() {
       return defaults;
     }
   });
+  const [navigatorPinned, setNavigatorPinned] = useState(() => {
+    try { return localStorage.getItem(NAVIGATOR_PINNED_KEY) === 'true'; }
+    catch { return false; }
+  });
   const [navigatorCollapsed, setNavigatorCollapsed] = useState<boolean>(() => {
     try {
       const stored = localStorage.getItem(NAVIGATOR_COLLAPSED_KEY);
@@ -4852,6 +4863,7 @@ export default function App() {
       return true;
     }
   });
+  const navigatorDocked = navigatorPinned && !navigatorCollapsed && !phone;
   const renderScaleRafRef = useRef<number | null>(null);
   const optimizeDisplaySleepBlockTokenRef = useRef<string | null>(null);
   const optimizeWakeLockRef = useRef<any>(null);
@@ -5726,6 +5738,38 @@ export default function App() {
         }
       } catch (_) {}
     });
+  };
+
+  const clearLayoutDrawing = (scene: any) => {
+    if (!scene) return;
+    try { (window as any).clearAllOpticalElements?.(scene); } catch (_) {}
+    const discarded: any[] = [];
+    traversePrescription(scene, (child: any) => {
+      if (child.userData?.type === 'renderCompareGroup') {
+        child.traverse((item: any) => discarded.push(item));
+      } else if (isRenderWindowOpticalArtifact(child)) discarded.push(child);
+    });
+    removeRenderWindowObjects(scene, discarded);
+  };
+
+  const failLayoutDrawing = (requestId: number | undefined, error: unknown) => {
+    if (!isLatestRenderDrawRequest(requestId)) return;
+    const w = window as any;
+    const scene = w.scene ?? w.getScene?.();
+    // traceLayout can fail before normal scene preparation. Neither the
+    // immediate cross-section preview nor the next fit may reuse that mesh.
+    layoutRowsRef.current = [];
+    renderLastCompletedSyncSignatureRef.current = '';
+    renderImageSemidiaWarningRef.current = null;
+    if (scene) {
+      delete scene.userData.surfaceLayout;
+      clearLayoutDrawing(scene);
+    }
+    const reason = error instanceof Error ? error.message : String(error);
+    setSurfaceLayoutInfo({error: reason});
+    setRenderStartupBreakdown(reason);
+    setRenderWindowStatus(uiText('Cannot draw the current design. Check the surface and aperture.'));
+    setRenderViewportVisible(false);
   };
 
   const getRenderCompareStep = (entries: RenderCompareEntry[]): number => {
@@ -6606,6 +6650,9 @@ export default function App() {
       if (!Number.isFinite(width) || !Number.isFinite(height) || width < 2 || height < 2) return;
 
       const aspect = width / height;
+      const scene = w.scene ?? w.getScene?.();
+      const controls = w.controls ?? w.getControls?.();
+      if (resizeFittedSection(camera, controls?.target, scene?.userData.renderSectionAxis, aspect)) return;
       const currentHeight = (camera.top - camera.bottom) || 1;
       const centerX = (camera.left + camera.right) / 2;
       const centerY = (camera.top + camera.bottom) / 2;
@@ -7446,6 +7493,29 @@ const collectLegacyCrossRays = async (
     return true;
   };
 
+  // Explicitly connected systems need no primary sequential table. Their
+  // geometry and rays arrive via the overlay after render-redraw-complete.
+  const drawIndependentLayout = (mode: '3D' | 'XZ' | 'YZ'): boolean => {
+    const w = window as any;
+    const scene = w.scene ?? w.getScene?.();
+    if (!scene || !hasIndependentLayout()) return false;
+    layoutRowsRef.current = [];
+    render3DPrevRowsRef.current = null;
+    render3DPrevOriginsRef.current = null;
+    renderImageSemidiaWarningRef.current = null;
+    setSurfaceLayoutInfo(null);
+    clearLayoutDrawing(scene);
+    scene.userData.renderSectionAxis = mode === '3D' ? undefined : mode;
+    scene.userData.renderCompareActive = false;
+    scene.userData.projectSectionRays = projectSectionRays;
+    delete scene.userData.surfaceLayout;
+    if (mode === '3D') w.fitCameraToOpticalSystem?.();
+    markRenderViewportReady();
+    setRenderWindowStatus(mode === '3D' ? 'Ready (3D)' : `Ready (${mode} section)`);
+    scheduleRenderScaleOverlayUpdate();
+    return true;
+  };
+
   const drawCrossSectionView = async (axis: 'YZ' | 'XZ', requestId?: number, redrawOptions?: RenderRedrawOptions): Promise<boolean> => {
     if (!getRustRayTracingWasmSync()) await preloadRustRayTracingWasm();
     if (!isLatestRenderDrawRequest(requestId)) return false;
@@ -7517,6 +7587,7 @@ const collectLegacyCrossRays = async (
     const execution = beginExecution('render');
     try {
       if (!rows.length) {
+        if (isLatestRenderDrawRequest(requestId) && drawIndependentLayout(axis)) return true;
         execution.mark('failed');
         setRenderWindowStatus('No optical data');
         return false;
@@ -7550,37 +7621,7 @@ const collectLegacyCrossRays = async (
       let rayCollectMs = 0;
       let rayDrawMs = 0;
       let renderAngleStatusSuffix = '';
-      if (sceneForDraw && typeof w.clearAllOpticalElements === 'function') {
-        try { w.clearAllOpticalElements(sceneForDraw); } catch (_) {}
-      }
-      if (sceneForDraw) {
-        try {
-          const compareGroupsToRemove: any[] = [];
-          const raysToRemove: any[] = [];
-          traversePrescription(sceneForDraw, (child: any) => {
-            if (child?.userData?.type === 'renderCompareGroup') {
-              compareGroupsToRemove.push(child);
-              return;
-            }
-            if (isRenderWindowOpticalArtifact(child)) {
-              raysToRemove.push(child);
-            }
-          });
-          [...new Set(compareGroupsToRemove)].forEach((group: any) => {
-            try {
-              group.traverse((child: any) => {
-                if (child?.geometry) child.geometry.dispose();
-                if (child?.material) {
-                  if (Array.isArray(child.material)) child.material.forEach((m: any) => m.dispose());
-                  else child.material.dispose();
-                }
-              });
-            } catch (_) {}
-            sceneForDraw.remove(group);
-          });
-          removeRenderWindowObjects(sceneForDraw, raysToRemove);
-        } catch (_) {}
-      }
+      clearLayoutDrawing(sceneForDraw);
       timingStages.push({ label: 'scene', ms: performance.now() - scenePrepStartMs });
 
       if (typeof w.drawOpticalSystemSurfaces === 'function' && sceneForDraw) {
@@ -7743,48 +7784,19 @@ const collectLegacyCrossRays = async (
       if (rayCollectMs > 0) timingStages.push({ label: 'rayCollect', ms: rayCollectMs });
       if (rayDrawMs > 0) timingStages.push({ label: 'rayDraw', ms: rayDrawMs });
 
+      if (!isLatestRenderDrawRequest(requestId)) return false;
       const cameraStartMs = performance.now();
-      const compareBounds = new THREE.Box3();
-      if (compareEnabled) {
-        for (const group of sceneForDraw?.children ?? []) {
-          if (group.userData.type === 'renderCompareGroup') compareBounds.expandByObject(group);
-          else if (group.userData.independentOpticalLayout) group.visible = false;
+      if (sceneForDraw) {
+        if (compareEnabled) {
+          for (const group of sceneForDraw.children) if (group.userData.independentOpticalLayout) group.visible = false;
         }
-      }
-      const vertical = axis === 'XZ' ? 'x' : 'y';
-      const cameraBoundsOverride = compareBounds.isEmpty() ? undefined
-        : {minY:compareBounds.min[vertical],maxY:compareBounds.max[vertical]};
-      if (axis === 'XZ' && typeof w.setCameraForXZCrossSection === 'function') {
-        w.setCameraForXZCrossSection({
-          includeRayStartMargin: true,
-          storeDrawCrossBounds: true,
-          centerVerticalOnOpticalAxis: true,
-          fitOpticalSystemOnly: !compareEnabled,
-          cameraBoundsOverride,
-        });
-      } else if (axis === 'YZ' && typeof w.setCameraForYZCrossSection === 'function') {
-        w.setCameraForYZCrossSection({
-          includeRayStartMargin: true,
-          storeDrawCrossBounds: true,
-          centerVerticalOnOpticalAxis: true,
-          fitOpticalSystemOnly: !compareEnabled,
-          cameraBoundsOverride,
-        });
+        applyLayoutVisibility(sceneForDraw, readLayoutVisibility());
+        fitVisibleCamera(sceneForDraw, axis);
       }
       timingStages.push({ label: 'camera', ms: performance.now() - cameraStartMs });
-
-      if (!isLatestRenderDrawRequest(requestId)) {
-        return false;
-      }
-
-      syncOrthoBoundsToRendererAspect();
       const renderStartMs = performance.now();
-      const renderer = w.renderer || (typeof w.getRenderer === 'function' ? w.getRenderer() : null);
-      const scene = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
-      const camera = w.camera || (typeof w.getCamera === 'function' ? w.getCamera() : null);
-      if (renderer && scene && camera && typeof renderer.render === 'function') {
-        renderer.render(scene, camera);
-      }
+      const camera = w.camera ?? w.getCamera?.();
+      if (camera && sceneForDraw) (w.renderer ?? w.getRenderer?.())?.render(sceneForDraw, camera);
       timingStages.push({ label: 'render', ms: performance.now() - renderStartMs });
       scheduleRenderScaleOverlayUpdate();
 
@@ -7802,9 +7814,8 @@ const collectLegacyCrossRays = async (
       return true;
     } catch (err) {
       computationFailed(err, execution);
-      if(isLatestRenderDrawRequest(requestId))setSurfaceLayoutInfo({error:String(err?.message??err)});
+      failLayoutDrawing(requestId, err);
       console.error('[RenderWindow] Cross-section draw failed:', err);
-      setRenderWindowStatus('Draw failed');
       return false;
     } finally {
       if (!isLatestRenderDrawRequest(requestId)) execution.mark('cancelled');
@@ -7870,6 +7881,7 @@ const collectLegacyCrossRays = async (
       }
 
       if (!rows.length) {
+        if (isLatestRenderDrawRequest(requestId) && drawIndependentLayout('3D')) return true;
         execution.mark('failed');
         setRenderWindowStatus('No optical data');
         return false;
@@ -8014,19 +8026,7 @@ const collectLegacyCrossRays = async (
       const scenePrepStartMs = performance.now();
       setRenderWindowStatus('Preparing render scene...');
       if (Array.isArray(startupStages)) updateRenderStartupBreakdown(timingStages);
-      if (typeof w.clearAllOpticalElements === 'function') {
-        try { w.clearAllOpticalElements(sceneForDraw); } catch (_) {}
-      }
-
-      try {
-        const objectsToRemove: any[] = [];
-        traversePrescription(sceneForDraw, (child: any) => {
-          if (child?.userData?.type === 'renderCompareGroup' || isRenderWindowOpticalArtifact(child)) {
-            objectsToRemove.push(child);
-          }
-        });
-        removeRenderWindowObjects(sceneForDraw, objectsToRemove);
-      } catch (_) {}
+      clearLayoutDrawing(sceneForDraw);
       timingStages.push({ label: 'scene', ms: performance.now() - scenePrepStartMs });
 
       if (typeof w.drawOpticalSystemSurfaces === 'function') {
@@ -8226,9 +8226,8 @@ const collectLegacyCrossRays = async (
       return true;
     } catch (err) {
       computationFailed(err, execution);
-      if(isLatestRenderDrawRequest(requestId))setSurfaceLayoutInfo({error:String(err?.message??err)});
+      failLayoutDrawing(requestId, err);
       console.error('[RenderWindow] 3D draw failed:', err);
-      setRenderWindowStatus('Draw failed');
       return false;
     } finally {
       if (!isLatestRenderDrawRequest(requestId)) execution.mark('cancelled');
@@ -8687,6 +8686,15 @@ const collectLegacyCrossRays = async (
         renderPendingObjectRowsRef.current = objectRows.length > 0 ? objectRows : [];
       }
       if (Array.isArray(rows) && rows.length > 0) {
+        if (layoutRowsRef.current.length && layoutFacesChanged(layoutRowsRef.current, rows)) {
+          // Retire an incompatible preview immediately, before awaiting Rust.
+          beginRenderDrawRequest();
+          layoutRowsRef.current = [];
+          setSurfaceLayoutInfo(null);
+          setRenderStartupBreakdown('');
+          setRenderWindowStatus(uiText('Updating surface geometry…'));
+          setRenderViewportVisible(false);
+        }
         renderActiveRowsRef.current = rows;
         if (normalizedSyncStamp) {
           renderPendingSyncStampRef.current = normalizedSyncStamp;
@@ -9004,7 +9012,7 @@ const collectLegacyCrossRays = async (
             }
           } catch (_) {}
 
-          if (rowCount === 0) {
+          if (rowCount === 0 && !hasIndependentLayout()) {
             // Show empty-state immediately; do table/config hydration in background so
             // users are not blocked for several seconds before seeing "No optical data".
             setRenderWindowStatus('No optical data');
@@ -11367,10 +11375,17 @@ const collectLegacyCrossRays = async (
 
     // Sampling settings never replace the requirements optimizer. A saved
     // coefficient-only study is available as an explicit, separate method.
+    const methodHint = shapeRun.active
+      ? uiText('Test only V coefficients from the extended editor. The design changes when you select Apply candidate.')
+      : shapeRun.available && optMethod === 'kkt-sqp'
+        ? uiText('Optimize the V variables in the lens and extended editors using the requirements table.')
+        : undefined;
     const methodField = (disabled: boolean) => (
       <label className="analysis-window-field optimize-progress-field is-method">
         <span>{uiText("Method")}</span>
-        <select data-coopt-optimize-method="" value={shapeRun.active?'shape-sqp':optMethod} disabled={disabled} onChange={e=>{
+        <select data-coopt-optimize-method="" title={methodHint}
+          aria-describedby={shapeRun.active?'coefficient-trial-note':undefined}
+          value={shapeRun.active?'shape-sqp':optMethod} disabled={disabled} onChange={e=>{
           const shape = e.target.value === 'shape-sqp';
           shapeRun.choose(shape);
           if (!shape) setOptMethod(e.target.value as OptMethod);
@@ -11381,7 +11396,7 @@ const collectLegacyCrossRays = async (
           <option value="global-lm">{uiText("Global LM (LM + Escape Function)")}</option>
           <option value="lm">Levenberg-Marquardt (LM)</option>
           <option value="cd">{uiText("Coordinate Descent (CD)")}</option>
-          {shapeRun.available && <option value="shape-sqp">{uiText('KKT-SQP (surface coefficients only)')}</option>}
+          {shapeRun.available && <option value="shape-sqp">{uiText('KKT-SQP (coefficient trial)')}</option>}
         </select>
       </label>
     );
@@ -11784,7 +11799,7 @@ const collectLegacyCrossRays = async (
           }
         } catch (_) {}
 
-        if (rowCount === 0) {
+        if (rowCount === 0 && !hasIndependentLayout()) {
           const empty = beginExecution('render');
           empty.mark('failed');
           empty.finish();
@@ -11892,10 +11907,10 @@ const collectLegacyCrossRays = async (
     const refreshRenderCrossSectionSurfaces = (axis: 'XZ' | 'YZ') => {
       const w = window as any;
       const scene = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
-      const rows = typeof w.getOpticalSystemRows === 'function'
-        ? w.getOpticalSystemRows(w.tableOpticalSystem)
-        : [];
-      if (!scene || !Array.isArray(rows) || rows.length === 0) return;
+      // Use the same sampled faces as the visible drawing until its new ray
+      // pass completes. Raw table rows have no sag grid for a freeform face.
+      const rows = layoutRowsRef.current;
+      if (!scene || !rows.length || rows.some(r=>newShape(r) && !r.__cooptLayoutSag)) return;
       if(scene.userData.renderSectionAxis!==axis) {
         for(const child of scene.children) if(child.userData.independentOpticalLayout) child.visible=false;
       }
@@ -11908,6 +11923,7 @@ const collectLegacyCrossRays = async (
       if (typeof w.drawOpticalSystemSurfaces === 'function') {
         w.drawOpticalSystemSurfaces({
           opticalSystemData: rows,
+          layoutSurfaceRange: shownSurfaces(layoutRangeRef.current, rows.length),
           scene,
           crossSectionOnly: true,
           showSurfaceOrigins: false,
@@ -11932,55 +11948,25 @@ const collectLegacyCrossRays = async (
       });
     };
 
-    const switchRenderSectionView = (axis: 'XZ' | 'YZ') => {
-      const w = window as any;
+    const selectRenderSection = (axis: 'XZ' | 'YZ') => {
+      renderViewAxisRef.current = axis;
+      renderViewModeRef.current = axis;
+      setRenderViewAxis(axis);
+      setRenderViewMode(axis);
       refreshRenderCrossSectionSurfaces(axis);
-      if (axis === 'XZ' && typeof w.setCameraForXZCrossSection === 'function') {
-        w.setCameraForXZCrossSection({
-          includeRayStartMargin: true,
-          preserveDrawCrossBounds: true,
-          storeDrawCrossBounds: true,
-        });
-      } else if (axis === 'YZ' && typeof w.setCameraForYZCrossSection === 'function') {
-        w.setCameraForYZCrossSection({
-          includeRayStartMargin: true,
-          preserveDrawCrossBounds: true,
-          storeDrawCrossBounds: true,
-        });
-      }
-      syncOrthoBoundsToRendererAspect();
-      const renderer = w.renderer || (typeof w.getRenderer === 'function' ? w.getRenderer() : null);
-      const scene = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
-      const camera = w.camera || (typeof w.getCamera === 'function' ? w.getCamera() : null);
-      if (renderer && scene && camera && typeof renderer.render === 'function') {
-        renderer.render(scene, camera);
-      }
-      setRenderWindowStatus(`Ready (${axis} view)`);
-    };
-
-    const handleViewXZ = () => {
-      renderViewAxisRef.current = 'XZ';
-      renderViewModeRef.current = 'XZ';
-      setRenderViewAxis('XZ');
-      setRenderViewMode('XZ');
-      switchRenderSectionView('XZ');
-      setRenderWindowStatus('Tracing XZ section rays...');
-      scheduleRenderRedraw('XZ', 'XZ', beginRenderDrawRequest()).catch(() => {
+      const w = window as any;
+      const scene = w.scene ?? w.getScene?.();
+      if (scene) applyLayoutVisibility(scene, readLayoutVisibility());
+      fitVisibleLayout(axis);
+      scheduleRenderScaleOverlayUpdate();
+      setRenderWindowStatus(`Tracing ${axis} section rays...`);
+      scheduleRenderRedraw(axis, axis, beginRenderDrawRequest()).catch(() => {
         setRenderWindowStatus('Draw failed');
       });
     };
 
-    const handleViewYZ = () => {
-      renderViewAxisRef.current = 'YZ';
-      renderViewModeRef.current = 'YZ';
-      setRenderViewAxis('YZ');
-      setRenderViewMode('YZ');
-      switchRenderSectionView('YZ');
-      setRenderWindowStatus('Tracing YZ section rays...');
-      scheduleRenderRedraw('YZ', 'YZ', beginRenderDrawRequest()).catch(() => {
-        setRenderWindowStatus('Draw failed');
-      });
-    };
+    const handleViewXZ = () => selectRenderSection('XZ');
+    const handleViewYZ = () => selectRenderSection('YZ');
 
     const handleRenderCompareScopeChange = (scope: RenderCompareScope) => {
       if (renderViewModeRef.current === '3D') {
@@ -12057,6 +12043,15 @@ const collectLegacyCrossRays = async (
       try {
         localStorage.setItem(RENDER_DESIGN_INTENT_SYNC_KEY, enabled ? 'true' : 'false');
       } catch (_) {}
+      if (enabled) {
+        const host = getRenderHostWindow();
+        const config = layoutConfig(host);
+        const project = host.loadSystemConfigurations?.();
+        const rows = getConfigRowsForRender(host, config, project);
+        if (project && rows.length) {
+          publishOpticalLayout(project, rows, config.object ?? [], host.document.querySelectorAll('iframe[data-coopt-window="render"]'));
+        }
+      }
     };
 
     const comparePreviewEntries = renderCompareScope === 'all' ? getRenderCompareEntries(window as any) : [];
@@ -12236,7 +12231,7 @@ const collectLegacyCrossRays = async (
                 <label className="render-option-toggle"><input type="checkbox" checked={renderShowDesignIntentLabels} onChange={(e) => handleToggleRenderLabels(e.target.checked)} />{uiText("Labels")}</label>
                 <label className="render-option-toggle"><input type="checkbox" checked={renderShowPrincipalPointLabels} onChange={(e) => handleToggleRenderPrincipalPoints(e.target.checked)} />{uiText("Paraxial")}</label>
                 <label className="render-option-toggle"><input type="checkbox" checked={renderShowSurfaceNumberLabels} onChange={(e) => handleToggleRenderSurfaceNumbers(e.target.checked)} />{uiText("Surface No.")}</label>
-                <label className="render-option-toggle" title={uiText("Reflect Design Intent numeric edits in an open Render window")}><input type="checkbox" checked={renderDesignIntentLiveSync} onChange={(e) => handleToggleRenderDesignIntentLiveSync(e.target.checked)} />{uiText("Intent Sync")}</label>
+                <label className="render-option-toggle" title={uiText("Sync numerical edits. Changes to the surface type or order always update the layout.")}><input type="checkbox" checked={renderDesignIntentLiveSync} onChange={(e) => handleToggleRenderDesignIntentLiveSync(e.target.checked)} />{uiText("Intent Sync")}</label>
                 {renderCompareScope === 'all' && <span className="render-options-note">{renderViewMode === '3D' ? 'Compare offset applies to X-Z / Y-Z views.' : `${comparePreviewEntries.length || 0} configs, ${compareDirectionLabel}, step ${comparePreviewStep} mm, align ${compareAlignLabel}`}</span>}
               </div>
             )}
@@ -12593,7 +12588,7 @@ const collectLegacyCrossRays = async (
       const target = event.target;
       if (!(target instanceof Node)) return;
       const menuHost = document.querySelector('.app-shell__menubar');
-      if (!navigatorCollapsed && !document.querySelector('.win-tree-panel')?.contains(target)) {
+      if (!navigatorPinned && !navigatorCollapsed && !document.querySelector('.win-tree-panel')?.contains(target)) {
         setNavigatorHidden(true);
       }
       if (menuHost && !menuHost.contains(target)) {
@@ -12604,7 +12599,7 @@ const collectLegacyCrossRays = async (
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setOpenMenu(null);
-        if (!navigatorCollapsed && !document.querySelector('dialog[open]')) {
+        if (!navigatorPinned && !navigatorCollapsed && !document.querySelector('dialog[open]')) {
           setNavigatorHidden(true);
           document.querySelector<HTMLButtonElement>('.win-tree-collapse-button')?.focus({preventScroll:true});
         }
@@ -12617,7 +12612,7 @@ const collectLegacyCrossRays = async (
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [navigatorCollapsed]);
+  }, [navigatorCollapsed, navigatorPinned]);
 
   useEffect(() => {
     if (openMenu !== 'file' && isExamplesMenuExpanded) {
@@ -12807,6 +12802,10 @@ const collectLegacyCrossRays = async (
   };
 
   const openAnalysisMdiWindow = (value: string, label?: string) => {
+    if (value === 'sag') {
+      openMdiAuxWindow('analysis-sag', 'Surface sag', '', { width: 882, height: 610, x: 166, y: 70 });
+      return;
+    }
     const item = WIN_ANALYSIS_ITEMS.find((a) => a.value === value);
     const title = label || item?.label || (value === 'glass-map' ? 'Glass Map' : value);
     openMdiAuxWindow(`analysis-${value}`, title, buildMdiModeUrl('analysis', value),
@@ -14473,7 +14472,7 @@ const collectLegacyCrossRays = async (
       pointerId: e.pointerId,
       startMouseX: e.clientX,
       startMouseY: e.clientY,
-      startWinX: wsState.x,
+      startWinX: navigatorDocked ? el.offsetLeft : wsState.x,
       startWinY: wsState.y,
       lastX: wsState.x,
       lastY: wsState.y,
@@ -14506,7 +14505,7 @@ const collectLegacyCrossRays = async (
       pointerId: e.pointerId,
       startMouseX: e.clientX,
       startMouseY: e.clientY,
-      startWidth: wsState.width,
+      startWidth: navigatorDocked ? el.offsetWidth : wsState.width,
       startHeight: wsState.height,
       el,
     };
@@ -14664,13 +14663,31 @@ const collectLegacyCrossRays = async (
     window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
   };
 
+  function toggleNavigatorPin() {
+    const pinned = !navigatorPinned;
+    setNavigatorPinned(pinned);
+    try { localStorage.setItem(NAVIGATOR_PINNED_KEY, String(pinned)); } catch { /* session only */ }
+  }
+
   function setNavigatorHidden(hidden: boolean) {
     setNavigatorCollapsed(hidden);
     try { localStorage.setItem(NAVIGATOR_COLLAPSED_KEY, String(hidden)); } catch { /* session only */ }
   }
 
+  // Keep the saved geometry relative to the desktop. A pinned tree takes its
+  // own column, so the temporary right-edge fit must not overwrite the layout.
+  function windowPlacement(w: MdiWindowLayout, fitWidth = navigatorDocked): React.CSSProperties {
+    return {
+      left: w.maximized ? 0 : fitWidth ? `clamp(0px, ${w.x}px, 100% - ${Math.max(320, w.width)}px)` : w.x,
+      top: w.y,
+      width: w.maximized ? '100%' : fitWidth ? `min(100%, ${w.width}px)` : w.width,
+      height: w.minimized ? 'auto' : w.maximized ? '100%' : w.height,
+      zIndex: w.zIndex,
+    };
+  }
+
   const syncWindowGeometry = (key: WorkspaceFocus, el: HTMLElement | null) => {
-    if (phone) return;
+    if (phone || navigatorDocked) return;
     if (!el) return;
     setMdiWindowStates(prev => {
       const w = prev[key];
@@ -14693,7 +14710,7 @@ const collectLegacyCrossRays = async (
   };
 
   const syncAuxWindowGeometry = (key: string, el: HTMLElement | null) => {
-    if (phone) return;
+    if (phone || navigatorDocked) return;
     if (!el) return;
     setMdiAuxWindows(prev => {
       const w = prev[key];
@@ -14781,6 +14798,7 @@ const collectLegacyCrossRays = async (
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'analysis'} onClick={toggleWorkspaceMenu('analysis')}>{uiText("Analysis")}</button>
           <div className="app-shell__menuPanel" role="menu">
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openGlass)}>{uiText('Glass editor')}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('sag')}>{uiText('Surface sag')}</button>
             <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('glass-map')}>{uiText('Glass Map')}</button>
             {WIN_ANALYSIS_ITEMS.map(a => (
               <button key={a.value} type="button" className="app-shell__menuAction" onClick={runAnalysisAction(a.value)}>{uiText(a.label)}</button>
@@ -14824,18 +14842,18 @@ const collectLegacyCrossRays = async (
         <MainToolbar minimal />
       </div>
 
-      {/* Navigator and windows share a single full-width work area. */}
-      <div className="win-mdi-body">
+      <div className={navigatorDocked ? 'win-mdi-body is-navigator-pinned' : 'win-mdi-body'}>
 
         {/* Left navigator tree */}
         <aside className={`win-tree-panel${navigatorCollapsed ? ' is-collapsed' : ''}`} aria-label={uiText("Workspace navigator")}>
           <div className="win-tree-panel-header">
             {!navigatorCollapsed && <div className="win-tree-section-header">{uiText("Navigator")}</div>}
+            {!navigatorCollapsed && <NavigatorPin pinned={navigatorPinned} toggle={toggleNavigatorPin} />}
             <NavigatorButton collapsed={navigatorCollapsed} toggle={()=>setNavigatorHidden(!navigatorCollapsed)} />
           </div>
 
           {!navigatorCollapsed && <div id="coopt-navigator-items" className="win-tree-content" onClick={event=>{
-            if((event.target as Element).closest('.win-tree-leaf'))setNavigatorHidden(true);
+            if(!navigatorPinned && (event.target as Element).closest('.win-tree-leaf'))setNavigatorHidden(true);
           }}>
 
           <div className="win-tree-group">
@@ -14895,6 +14913,8 @@ const collectLegacyCrossRays = async (
                       className={`win-tree-leaf${mdiAuxWindows['analysis-system-data']?.open ? ' is-open' : ''}`}
                       onClick={() => { closeWorkspaceMenus(); openSystemDataMdiWindow(); }}
                     >{uiText("System Data")}</div>
+                    <div className={'win-tree-leaf' + (mdiAuxWindows['analysis-sag']?.open ? ' is-open' : '')}
+                      onClick={runAnalysisAction('sag')}>{uiText("Surface sag")}</div>
                     <div className={'win-tree-leaf' + (mdiAuxWindows['analysis-glass-map']?.open ? ' is-open' : '')}
                       onClick={() => { closeWorkspaceMenus(); openAnalysisMdiWindow('glass-map'); }}
                     >{uiText("Glass Map")}</div>
@@ -14942,7 +14962,7 @@ const collectLegacyCrossRays = async (
                 key={s.key}
                 data-phone-active={phone?phoneActive===s.key:undefined}
                 className={`win-mdi-window win-mdi-window--${s.key}${ws.minimized ? ' is-minimized' : ''}${ws.maximized ? ' is-maximized' : ''}${workspaceFocus === s.key ? ' is-focused' : ''}`}
-                style={{ left: ws.x, top: ws.y, width: ws.width, height: ws.minimized ? 'auto' : ws.height, zIndex: ws.zIndex }}
+                style={windowPlacement(ws)}
                 onPointerDownCapture={() => bringMdiToFront(s.key)}
                 onFocusCapture={() => bringMdiToFront(s.key)}
                 onPointerUp={(e) => syncWindowGeometry(s.key, e.currentTarget as HTMLElement)}
@@ -14986,7 +15006,7 @@ const collectLegacyCrossRays = async (
                 data-phone-active={phone?phoneActive===aux.id:undefined}
                 className={`win-mdi-window${isSystemConsoleWindow ? ' win-mdi-window--system-console' : ''}${aux.minimized ? ' is-minimized' : ''}${aux.maximized ? ' is-maximized' : ''}`}
                 data-mdi-window-id={aux.id}
-                style={{ left: aux.x, top: aux.y, width: aux.width, height: aux.minimized ? 'auto' : aux.height, zIndex: aux.zIndex, display: aux.open ? undefined : 'none' }}
+                style={{ ...windowPlacement(aux, navigatorDocked || aux.id === 'analysis-sag'), display: aux.open ? undefined : 'none' }}
                 onPointerDownCapture={() => bringMdiAuxToFront(aux.id)}
                 onFocusCapture={() => bringMdiAuxToFront(aux.id)}
                 onPointerUp={(e) => syncAuxWindowGeometry(aux.id, e.currentTarget as HTMLElement)}
@@ -15004,7 +15024,9 @@ const collectLegacyCrossRays = async (
                   onClose={isSystemConsoleWindow ? undefined : () => closeMdiAuxWindow(aux.id)}
                 />
                 <div id={`mdi-aux-${aux.id}`} className="win-mdi-content" hidden={!phone && aux.minimized} style={{ padding: 0 }}>
-                  {aux.id === 'glass-editor' ? (
+                  {aux.id === 'analysis-sag' ? (
+                    <Suspense fallback={null}><SurfaceSag /></Suspense>
+                  ) : aux.id === 'glass-editor' ? (
                     <GlassEditor issues={glassCatalog.issues} version={glassCatalog.version} close={() => closeMdiAuxWindow(aux.id)} />
                   ) : isSystemConsoleWindow ? (
                     <SystemConsole onOptimize={request => sendOptimizerCommand(request, openOptimizeMdiWindow)} diagnosticLines={systemTextLines} onClearDiagnostics={() => setSystemTextLines([])} onLegacyCommand={runSystemTextCommand} onAnalysis={(value) => value === "render" ? openRenderMdiWindow() : openAnalysisMdiWindow(value)} onRequestOpen={focusSystemConsoleWindow} />
