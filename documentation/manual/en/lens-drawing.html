@@ -6,6 +6,19 @@
 <p>Dimensions are in mm. Each φe is a clear diameter. Without an outside diameter (OD), the largest clear diameter is marked as provisional. Enter the mechanical OD if known. An invalid sag sample or intersecting profiles at the checked heights blocks export. Edge thickness is axial thickness at the lower rim before bevel.</p>
 <p>Enter the part number, revision and notes. Pick each face to enter radius tolerances, bevel, coating or optical specifications. An unsigned numerical tolerance gets a ± sign. Other specifications print as entered. Blank values remain unspecified. Edits apply to this drawing only and reset on switching lens or prescription.</p>
 <p>CX denotes a convex surface, CC a concave one and R∞ a plane. On a shared surface, CX/CC describes the right face of the left part followed by the left face of the right part. Material specifications apply to all part sheets of a group. Use single-element mode to give each part different specifications.</p>
+<h2 id="dxf">Editing a DXF in CAD</h2>
+<p>Choose a format under Export DXF. Lens geometry in model space is full size in millimetres. Neither preview zoom nor the paper scale affects the imported dimensions.</p>
+<figure>
+<img src="../images/en-lens-drawing-0-d53122fdbef7.png" loading="lazy" alt="DXF export choices for the front cemented pair of the double Gauss sample">
+<figcaption>Surfaces S3 to S5 from Double Gauss Optimization Start with a 26 mm outside diameter. The tolerances are unspecified.</figcaption>
+</figure>
+<ul>
+<li><strong>Drawing with dimensions and tables</strong> separates the profiles, axis, hatching, dimension lines, borders and text into layers. The dimensions are lines and text. Update them if you edit the geometry.</li>
+<li><strong>Profile only</strong> contains the full meridional outline for overlays or dimensioning in CAD.</li>
+<li><strong>Half profile for revolve</strong> closes the positive-Y section along the axis for rotationally symmetric lenses. Import on the CAD XY plane and revolve each closed region 360° about X. Select the elements of a cemented group separately.</li>
+</ul>
+<p>The first vertex is at the origin. Optical +Z points along CAD +X, and optical +Y along CAD +Y. Include part sheets places each element to the right of the assembly in the same file. The profile layers are <code>PROFILE</code> for the assembly and <code>PROFILE-P1</code>, <code>PROFILE-P2</code> and so on for the elements. Each cemented interface occurs once in the assembly.</p>
+<p>The file uses DXF 2007 and UTF-8. Planes are lines, ordinary spheres are circular arcs and aspheres are polylines through the sampled sag values. Half profiles require confirmed rotational symmetry. Import at scale 1 in millimetres. To view the annotations, enable text and dimension import and choose a font covering the language used.</p>
 <h2 id="pdf">Export the PDF</h2>
 <p>Export PDF creates vector pages on landscape A4 with embedded type. Print at actual size to preserve the drawing scale. Preview zoom is independent of the PDF scale.</p>
 <p>For centered circular refracting optics. The drawing shows the Y-Z section at X = 0. Aspheres need the prescription and coefficients in addition to the base radii and outlines shown. Coatings and bevels appear as instructions only. The review drawing uses conventions from JIS B 0090. It does not certify compliance or release parts for manufacture.</p>

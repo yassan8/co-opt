@@ -1,5 +1,6 @@
 import {PDFDocument, degrees, rgb, moveTo, lineTo, setLineWidth, stroke, fill, pushGraphicsState, popGraphicsState, setDashPattern} from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
+import {saveDrawing} from './download';
 import type {Sheet} from './sheet';
 
 const unit=72/25.4, bottom=(mm:number)=>(210-mm)*unit;
@@ -40,9 +41,5 @@ export async function drawingPdf(sheets:Sheet[]){
 
 export async function savePdf(sheets:Sheet[],id:string) {
   const bytes=await drawingPdf(sheets);
-  const name=(id.trim()||'co-opt').replace(/[\\/:*?"<>|]/g,'_')+'-lens.pdf';
-  const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'application/pdf'}));
-  const a=document.createElement('a');
-  a.href=url;a.download=name;a.click();
-  setTimeout(()=>URL.revokeObjectURL(url),30000);
+  saveDrawing(new Blob([new Uint8Array(bytes)],{type:'application/pdf'}),id,'lens.pdf');
 }

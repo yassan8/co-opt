@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 
 test('Double Gauss · 22 variables, 24 fields and wavelengths, KKT-SQP', async ({ page }, info) => {
   test.setTimeout(190_000);
-  const name = 'Double Gauss Start.json';
+  const name = 'Double Gauss Optimization Start.json';
   const model = JSON.parse(readFileSync('Examples/' + name, 'utf8'));
   const errors: string[] = [];
   page.on('dialog', d => d.accept());

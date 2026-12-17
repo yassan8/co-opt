@@ -166,7 +166,7 @@
     "configurations": [
       {
         "id": 1,
-        "name": "Double Gauss 50 mm F/4.6",
+        "name": "Double Gauss Optimization Start",
         "schemaVersion": "0.1",
         "object": [
           {
@@ -242,7 +242,7 @@
         "opticalSubsystems": [
           {
             "id": "sequential",
-            "name": "Double Gauss",
+            "name": "Double Gauss 50 mm F/4.6",
             "source": "rows",
             "pathId": "main",
             "visible": true,

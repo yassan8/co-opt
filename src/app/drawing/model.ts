@@ -6,7 +6,7 @@ import type {Engine} from '../../shared/execution';
 type Row = Record<string,any>;
 export type Text = (ja:string, en:string)=>string;
 export type Lens = {id:string; start:number; end:number; numbers:number[]; rows:Row[]; materials:string[]};
-export type Section = {s:number; radius:number; clear:number; kind:string; z:number[]};
+export type Section = {s:number; radius:number; clear:number; kind:string; rotational:boolean; z:number[]};
 export type Drawing = {faces:Section[]; y:number[]; materials:string[]; vertices:number[]; diameter:number;
   thickness:number[]; backend:Engine; workers?:number};
 export type SurfaceSpec = {radius:string; bevel:string; coating:string; form:string; centre:string; defects:string};
@@ -59,9 +59,11 @@ function sectionInfo(row:Row, index:number, t:Text) {
   }
   const basic=b?.kind==='conic'||b?.kind==='plane';
   const asphere=shape.kind!=='graph'||!basic||b.k||shape.deformations?.some(d=>d.terms?.some(term=>term.a)||!d.terms);
+  const rotational=shape.kind==='graph'&&(basic||b?.kind==='multiZone')&&
+    (shape.deformations??[]).every(d=>d.kind==='radial'||d.kind==='qcon'||d.terms?.every(term=>!term.a));
   const curvature=b?.kind==='plane'?0:b?.kind==='multiZone'?b.zones[0].c:b?.c;
   const radius=curvature===undefined?NaN:curvature===0?Infinity:1/curvature;
-  return {q,clear:2*a.outerRadiusMm,radius,kind:asphere?String(b?.kind==='multiZone'?'Multi-zone':row.surfType||'Asphere'):''};
+  return {q,rotational,clear:2*a.outerRadiusMm,radius,kind:asphere?String(b?.kind==='multiZone'?'Multi-zone':row.surfType||'Asphere'):''};
 }
 
 export async function makeDrawing(lens:Lens, od:string, signal:AbortSignal,t:Text):Promise<Drawing> {
@@ -94,7 +96,7 @@ export async function makeDrawing(lens:Lens, od:string, signal:AbortSignal,t:Tex
   }
   const y=[...heights].sort((a,b)=>a-b),faces:Section[]=[];
   let backend:Engine, workers:number;
-  for(const [i,{q,clear,kind,radius}] of info.entries()){
+  for(const [i,{q,rotational,clear,kind,radius}] of info.entries()){
     const s=lens.numbers[i];
     try {
       const answer=await runSurfaceWorker({...q,aperture:{kind:'circular',outerRadiusMm:half},sectionYMm:y},signal);
@@ -105,7 +107,7 @@ export async function makeDrawing(lens:Lens, od:string, signal:AbortSignal,t:Tex
       const prev=faces[i-1];
       if(prev&&z.some((v,j)=>v+thickness[i-1]<=prev.z[j]))
         throw Error(t('指定した外径内で隣の面と交差または接触します。','Adjacent surfaces meet or cross inside the requested diameter.'));
-      faces.push({s,radius,clear,kind,z});
+      faces.push({s,radius,clear,kind,rotational,z});
       backend=answer.backend;workers=answer.webWorkersObserved;
     }catch(e){throw Error('S'+s+' / '+(e as Error).message);}
   }

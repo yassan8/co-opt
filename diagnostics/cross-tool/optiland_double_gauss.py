@@ -1,4 +1,4 @@
-"""Trace Double Gauss Start or an optimized copy with Optiland 0.6.3.
+"""Trace Double Gauss Optimization Start or an optimized copy with Optiland 0.6.3.
 
 Use the separate validation environment. Supply a co-opt prescription and a
 new JSON result filename. The calculation reads no co-opt spot values.

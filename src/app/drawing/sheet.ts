@@ -3,9 +3,10 @@
 import {value, type Drawing, type Options, type Text} from './model';
 
 export type Point=[number,number];
-export type Line={points:Point[];stroke:number;solid?:boolean;dash?:number[]};
+type Role='profile'|'hatch'|'frame'|'dimension';
+export type Line={role?:Role;points:Point[];stroke:number;solid?:boolean;dash?:number[]};
 export type Label={x:number;y:number;text:string;size:number;vertical:boolean;align:'start'|'middle'|'end'};
-export type Sheet={lines:Line[];labels:Label[];title:string;scale:number;name:string};
+export type Sheet={first:number;last:number;origin:Point;lines:Line[];labels:Label[];title:string;scale:number;name:string};
 const lineWidth=(s:string)=>Array.from(s).reduce((n,c)=>n+(/^[\x00-\x7f]$/.test(c)?.5:1),0);
 
 // Clip a short-long-short group of hatch lines against both real contours.
@@ -25,7 +26,7 @@ function hatch(out:Sheet, left:Point[], right:Point[], dir:number){
       for(let i=0;i+1<cuts.length;i+=2){
         let lo=cuts[i],hi=cuts[i+1];const mid=(hi+lo)/2;
         if(d){lo=Math.max(mid-1.7,lo);hi=Math.min(mid+1.7,hi);}
-        if(hi-lo>.24)out.lines.push({stroke:.14,points:[[b-dir*lo,lo],[b-dir*hi,hi]]});
+        if(hi-lo>.24)out.lines.push({role:'hatch',stroke:.14,points:[[b-dir*lo,lo],[b-dir*hi,hi]]});
       }
     }
   }
@@ -46,8 +47,9 @@ function sheet(d:Drawing,o:Options,t:Text,part:number,num:number,count:number):S
   const l=Math.min(...sections[0]),r=Math.max(...sections[n]);
   const bound=Math.min(107/(r-l),66/d.diameter);
   const scale=scaleChoices.find(s=>s<=bound)??bound;
-  const out:Sheet={lines:[],labels:[],scale,title,name};
-  const line=(x1:number,y1:number,x2:number,y2:number,stroke=.18)=>out.lines.push({stroke,points:[[x1,y1],[x2,y2]]});
+  const out:Sheet={lines:[],labels:[],scale,title,name,first,last,origin:[101+(v[0]-(r+l)/2)*scale,60]};
+  let role:Role='dimension';
+  const line=(x1:number,y1:number,x2:number,y2:number,stroke=.18)=>out.lines.push({role,stroke,points:[[x1,y1],[x2,y2]]});
   const label=(x:number,y:number,text:string,size=3.4,width=80,align:Label['align']='start',vertical=false)=>{
     const str=text.trim().replace(/\s+/g,' ');
     if(!str)return;
@@ -63,8 +65,10 @@ function sheet(d:Drawing,o:Options,t:Text,part:number,num:number,count:number):S
   const bottom=Y(-d.diameter/2),top=Y(d.diameter/2),x0=X(v[0]),x1=X(v[n]);
   const profiles=sections.map(zz=>zz.map((z,j):Point=>[X(z),Y(d.y[j])]));
   for(let i=0;i<n;i++)hatch(out,profiles[i],profiles[i+1],i%2?-1:1);
-  for(const points of profiles)out.lines.push({points,stroke:.42});
+  role='profile';
+  for(const points of profiles)out.lines.push({role,points,stroke:.42});
   for(const k of [0,d.y.length-1])line(profiles[0][k][0],profiles[0][k][1],profiles[n][k][0],profiles[n][k][1],.42);
+  role='dimension';
   out.lines.push({points:[[26,60],[164,60]],stroke:.19,dash:[10,1.6,1.1,1.6,1.1,1.6]});
   const j=d.y.findIndex(y=>y>=.32*d.diameter);
   for(let i=0;i<=n;i++){
@@ -97,6 +101,7 @@ function sheet(d:Drawing,o:Options,t:Text,part:number,num:number,count:number):S
   label(23,89,'+Z',3,10);line(23,92,36,92);arrow(36,92,-1,0);
   label(23,103,'Y-Z',3,15);
   // Component list and notes. Mechanical diameter and optical aperture are distinct.
+  role='frame';
   line(188,10,188,112,.35);
   label(191,16,name,3.7,91);line(188,21,287,21,.28);
   label(191,25.5,t('部品','Part'),3,13);label(206,25.5,t('硝材','Material'),3,36);
@@ -174,7 +179,7 @@ function sheet(d:Drawing,o:Options,t:Text,part:number,num:number,count:number):S
   label(153,193.5,(faces.some(f=>f.kind)?'*  ':'')+`S${faces[0].s} - S${faces[n].s}`+
     (assembled?'    '+t('接合面 CX/CC は左右部品順','CX/CC in part order'):''),3.1,64);
   label(223,193.5,'Rev.  '+o.revision,3.3,29);mid(271,193.5,`${num} / ${count}`,3.5,27);
-  out.lines.push({points:[[20,10],[287,10],[287,200],[20,200],[20,10]],stroke:.5});
+  out.lines.push({role,points:[[20,10],[287,10],[287,200],[20,200],[20,10]],stroke:.5});
   return out;
 }
 

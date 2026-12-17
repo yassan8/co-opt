@@ -6,7 +6,7 @@ test.use({locale:'ja-JP'});
 const samples = [
   {name:'JPA1981042208_ex1.json', count:3, max:21.633},
   {name:'Cooke Triplet Start.json', count:1, max:21.633},
-  {name:'Double Gauss Start.json', count:1, max:14},
+  {name:'Double Gauss Optimization Start.json', count:1, max:14},
   {name:'WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json', count:3, max:21.633},
   {name:'US3834556_RETROFUCUS WIDE-ANGLE LENS SYSTEM_1／3.5.json', count:1, max:1.0037071704864502},
 ];
@@ -29,6 +29,11 @@ test('published samples load sequentially, retain eight image heights and round-
     await menu.getByRole('button',{name,exact:true}).click();
     await page.locator('dialog.win-mdi-prompt[open] button[type=submit]').click();
     await expect.poll(()=>page.evaluate(()=>window.loadSystemConfigurations()?.configurations?.length)).toBe(count);
+    if (name === 'Double Gauss Optimization Start.json') {
+      const c = await page.evaluate(()=>window.loadSystemConfigurations().configurations[0]);
+      expect(c.name).toBe('Double Gauss Optimization Start');
+      expect(c.opticalSubsystems[0].name).toBe('Double Gauss 50 mm F/4.6');
+    }
     const fields=await page.evaluate(()=>{
       const w=window as any;
       return [w.getObjectRows(w.tableObject),...w.loadSystemConfigurations().configurations.flatMap(c=>[c.object,c.fieldSets[0].rows])];

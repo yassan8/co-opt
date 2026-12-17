@@ -790,6 +790,8 @@
       "src/app/drawing/model.ts",
       "src/app/drawing/sheet.ts",
       "src/app/drawing/pdf.ts",
+      "src/app/drawing/dxf.ts",
+      "src/app/drawing/dxf-writer.ts",
       "rust-shared/surface_v1/sag.rs"
     ],
     "notes": [
@@ -800,6 +802,16 @@
         ],
         "ja": "断面、光軸、表の区分、曲率の表示を参照しています。単体は左面・材料・右面、組立図は接合面を一面として一欄ずつ示します。",
         "en": "Section, optical axis, radius and data table conventions. A singlet uses left, material and right columns. Each distinct assembly surface gets one column."
+      },
+      {
+        "refs": [
+          "R57",
+          "R58",
+          "R59",
+          "R60"
+        ],
+        "ja": "DXFの単位、円弧、ポリラインと文字コードはAutodeskの仕様に従います。非球面の座標はPDFと同じRust計算の断面点を使います。",
+        "en": "The DXF header, arcs, polylines and text encoding follow the Autodesk reference. Aspheres use the same Rust section samples as the PDF."
       }
     ]
   }

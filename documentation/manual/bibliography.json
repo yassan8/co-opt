@@ -390,5 +390,33 @@
     "url": "https://ansyshelp.ansys.com/public/Views/Secured/Zemax/v251/en/OpticStudio_User_Guide/OpticStudio_Help/topics/Interferogram.html",
     "section": "optics",
     "basis": "related"
+  },
+  {
+    "id": "R57",
+    "title": "Autodesk, HEADER Section Group Codes (DXF)",
+    "url": "https://help.autodesk.com/cloudhelp/2023/ENU/AutoCAD-DXF/files/GUID-A85E8E67-27CD-4C59-BE61-4DC9FADBE74A.htm",
+    "section": "optics",
+    "basis": "related"
+  },
+  {
+    "id": "R58",
+    "title": "Autodesk, ARC (DXF)",
+    "url": "https://help.autodesk.com/cloudhelp/2020/ENU/AutoCAD-DXF/files/GUID-0B14D8F1-0EBA-44BF-9108-57D8CE614BC8.htm",
+    "section": "optics",
+    "basis": "related"
+  },
+  {
+    "id": "R59",
+    "title": "Autodesk, LWPOLYLINE (DXF)",
+    "url": "https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-DXF/files/GUID-748FC305-F3F2-4F74-825A-61F04D757A50.htm",
+    "section": "optics",
+    "basis": "related"
+  },
+  {
+    "id": "R60",
+    "title": "Autodesk, Group Code Value Types Reference (DXF)",
+    "url": "https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-DXF/files/GUID-2553CF98-44F6-4828-82DD-FE3BC7448113.htm",
+    "section": "optics",
+    "basis": "related"
   }
 ]

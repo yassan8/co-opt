@@ -3,12 +3,12 @@
   src:url('./BIZUDGothic-Regular.ttf') format('truetype');
   font-display:swap;
 }
+.ld-container { container:sheet / size; height:100%; min-height:0; }
 .lens-print-pane {
   --edge:var(--ui-line,#c6d2e0);
   --paper:var(--ui-panel,white);
   --text:var(--ui-fg,#1b304c);
   --strip:var(--ui-raised,#f2f5f9);
-  container:sheet / size;
   height:100%;
   display:grid;
   grid-template-columns:minmax(0,1fr) auto;
@@ -38,6 +38,19 @@
 .lens-print-pane .ld-choice, .ld-toolbar { padding:6px 8px; border-bottom:1px solid var(--edge); }
 .lens-print-pane .ld-choice select { flex:1; max-width:460px; }
 .lens-print-pane button.ld-pdf { background:var(--ui-link,#0d5dbc); border-color:transparent; color:white; padding:3px 12px; font-weight:600; cursor:pointer; }
+.ld-output { display:flex; align-items:center; gap:6px; margin-inline-start:auto; position:relative; }
+.lens-print-pane .ld-dxf { display:flex; gap:6px; align-items:center; cursor:pointer; font-weight:600; }
+.ld-cad-choices {
+  position:absolute; z-index:8; top:calc(100% + 3px); right:0;
+  display:grid; min-width:max-content; padding:3px;
+  background:var(--paper); border:1px solid var(--edge); border-radius:4px;
+  box-shadow:0 3px 9px #172c4426;
+}
+.ld-cad-choices :is(span,small) { padding:4px 8px; color:var(--ui-dim,#53657a); font-size:11px; }
+.ld-cad-choices span { border-bottom:1px solid var(--edge); }
+.lens-print-pane .ld-cad-choices button { margin:0; box-shadow:none; text-align:left; cursor:pointer; border:0; padding:5px 8px; }
+.lens-print-pane :is(.ld-dxf,.ld-cad-choices button):is(:hover,:focus-visible):enabled,
+.lens-print-pane .ld-dxf[aria-expanded=true] { background:var(--strip); }
 .lens-print-pane button:disabled { opacity:.55; cursor:default; }
 .lens-print-pane > :nth-child(n+3) { grid-column:1/-1; }
 .ld-body {
@@ -58,8 +71,9 @@
   .ld-body { grid-template-columns:183px minmax(0,1fr); }
   .ld-scroll svg { min-width:610px; }
 }
-@container sheet (max-width:640px) {
+@container sheet (max-width:840px) {
   .lens-print-pane .ld-choice, .ld-toolbar { grid-column:1/-1; }
-  .ld-body { grid-row:4; min-height:360px; }
-  .ld-toolbar { justify-content:space-between; }
+  .lens-print-pane { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto auto minmax(180px,1fr); }
+  .ld-body { grid-row:4; }
+  .ld-toolbar { justify-content:flex-start; }
 }

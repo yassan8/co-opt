@@ -1,10 +1,11 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {useSurfaceContext} from '../SurfaceSession';
 import {useLabel} from '../../ui/components/SurfaceControls';
 import {executionReport} from '../../shared/execution';
 import {ExecutionDetails} from '../ExecutionPanel';
 import {lensChoices, faceSpan, dia, makeDrawing, defaultOptions, value, type Options, type Lens, type Drawing, type SurfaceSpec} from './model';
 import {buildSheets, type Sheet} from './sheet';
+import type {DxfMode} from './dxf';
 import './drawing.css';
 
 function Preview({sheet, zoom}:{sheet:Sheet; zoom:number}) {
@@ -17,6 +18,47 @@ function Preview({sheet, zoom}:{sheet:Sheet; zoom:number}) {
       <text key={i} transform={`translate(${l.x},${l.y}) rotate(${l.vertical?-90:0})`} y={.34*l.size}
         fontSize={l.size} textAnchor={l.align}>{l.text}</text>)}</g>
   </svg>;
+}
+
+function DxfMenu({disabled,rotational,onExport}:{
+  disabled:boolean;rotational:boolean;onExport:(mode:DxfMode)=>void;
+}) {
+  const t=useLabel();
+  const [open,toggle]=useState(false);
+  const root=useRef<HTMLDivElement>(null);
+  const trigger=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{
+    if (!open) return;
+    const close=(e:Event)=>{if (!root.current?.contains(e.target as Node)) toggle(false);};
+    document.addEventListener('pointerdown',close,true);
+    document.addEventListener('focusin',close,true);
+    return ()=>{
+      document.removeEventListener('pointerdown',close,true);
+      document.removeEventListener('focusin',close,true);
+    };
+  },[open]);
+  useEffect(()=>{if(disabled)toggle(false);},[disabled]);
+  const choice=(mode:DxfMode,text:string,blocked=false)=>
+    <button type="button" disabled={blocked||disabled} onClick={()=>{
+      toggle(false);trigger.current?.focus();onExport(mode);
+    }}>{text}</button>;
+  return <div className="ld-cad" ref={root} onKeyDown={e=>{
+    if(open&&e.key==='Escape'){e.stopPropagation();toggle(false);trigger.current?.focus();}
+  }}>
+    <button type="button" className="ld-dxf" ref={trigger} disabled={disabled}
+      aria-expanded={open} onClick={e=>{
+        // WebKit can leave focus outside the group after a pointer click.
+        e.currentTarget.focus({preventScroll:true});
+        toggle(v=>!v);
+      }}>{t('DXF出力','Export DXF')}<span aria-hidden="true">▾</span></button>
+    {open&&<div className="ld-cad-choices" role="group" aria-label={t('DXFの内容','DXF content')}>
+      <span>{t('実寸・mm','Full size · mm')}</span>
+      {choice('drawing',t('図面（寸法・表付き）','Drawing with dimensions and tables'))}
+      {choice('outline',t('断面輪郭のみ','Profile only'))}
+      {choice('half',t('回転用の半断面','Half profile for revolve'),!rotational)}
+      {!rotational&&<small>{t('半断面は回転対称面のみ','Half profiles require rotational symmetry.')}</small>}
+    </div>}
+  </div>;
 }
 
 function Editor({lens}:{lens:Lens}) {
@@ -55,9 +97,13 @@ function Editor({lens}:{lens:Lens}) {
     <label>{caption}<input value={o.faces[face][key]} maxLength={24} onChange={e=>change({
       faces:o.faces.map((f,i)=>face===i?{...f,[key]:e.target.value}:f)
     })}/></label>;
-  const write=async()=>{
+  const write=async(mode:'pdf'|DxfMode)=>{
+    if(!r?.data||!sheets.length||saving)return;
     save(true);warn('');
-    try{await (await import('./pdf')).savePdf(sheets,o.no);}
+    try{
+      if(mode==='pdf')await (await import('./pdf')).savePdf(sheets,o.no);
+      else (await import('./dxf')).saveDxf(r.data,sheets,o.no,mode);
+    }
     catch(e){warn((e as Error).message);}
     finally{save(false);}
   };
@@ -71,8 +117,11 @@ function Editor({lens}:{lens:Lens}) {
       <select aria-label={t('表示倍率','Zoom')} value={zoom} onChange={e=>zoomTo(Number(e.target.value))}>
         {[0,125,150,200,300].map(v=><option value={v} key={v}>{v?v+'%':t('幅に合わせる','Fit width')}</option>)}
       </select>
-      <button className="ld-pdf" type="button" disabled={saving||!sheets.length} onClick={write}>
-        {saving?t('作成中…','Preparing…'):t('PDF出力','Export PDF')}</button>
+      <div className="ld-output">
+        <DxfMenu disabled={saving||!sheets.length} rotational={!!r?.data?.faces.every(f=>f.rotational)} onExport={write}/>
+        <button className="ld-pdf" type="button" disabled={saving||!sheets.length} onClick={()=>write('pdf')}>
+          {saving?t('作成中…','Preparing…'):t('PDF出力','Export PDF')}</button>
+      </div>
     </div>
     <ExecutionDetails report={report}/>
     <div className="ld-body">
@@ -119,7 +168,7 @@ export default function LensDrawing() {
   const choices=useMemo(()=>context?lensChoices(context.group):[],[context]);
   const lens=choices.find(c=>c.id===id)??choices[0];
   if(!lens)return <p>{t('LDEにレンズを入力してください。','Enter a lens in the LDE.')}</p>;
-  return <div className="lens-print-pane">
+  return <div className="ld-container"><div className="lens-print-pane">
     <label className="ld-choice">{t('出図対象','Lens')}
       <select value={lens.id} onChange={e=>choose(e.target.value)}>
         {choices.map(c=><option value={c.id} key={c.id}>
@@ -128,5 +177,5 @@ export default function LensDrawing() {
       </select>
     </label>
     <Editor key={JSON.stringify([context.config.id,lens.id,lens.rows])} lens={lens}/>
-  </div>;
+  </div></div>;
 }

@@ -2,7 +2,7 @@
 
 ## 比較の手順
 
-軽い検査には [Cooke Triplet Start](../../Examples/Cooke%20Triplet%20Start.json)、変数と面数を増やす検査には [Double Gauss Start](../../Examples/Double%20Gauss%20Start.json) を開く。計算方法を KKT-SQP、最大反復を10、光線格子を32×32、自動微分と必須制約を有効にする。速度を比べるときは光学配置を開くか閉じるか、採択時の再描画、アプリの種類、計算経路、機器もそろえる。毎回初期ファイルから始める。
+軽い検査には [Cooke Triplet Start](../../Examples/Cooke%20Triplet%20Start.json)、変数と面数を増やす検査には [Double Gauss Optimization Start](../../Examples/Double%20Gauss%20Optimization%20Start.json) を開く。計算方法を KKT-SQP、最大反復を10、光線格子を32×32、自動微分と必須制約を有効にする。速度を比べるときは光学配置を開くか閉じるか、採択時の再描画、アプリの種類、計算経路、機器もそろえる。毎回初期ファイルから始める。
 
 |条件|クック|ダブルガウス|
 |---|---|---|
@@ -22,7 +22,7 @@
 - [Optilandの検算](../../diagnostics/cross-tool/optiland_double_gauss.py)は専用の0.6.3環境で実施する。入力はサンプルまたは自動試験の `final.json`。主光線の像高と絞り中心を同時に解き、全瞳点を物理的な絞り位置に合わせて各面で遮蔽を判定する。各条件のRMS差を0.01 µm以内、EFL差を0.00001 mm以内で照合する。Optilandはアプリに同梱しない。
 
 ```sh
-python diagnostics/cross-tool/optiland_double_gauss.py "Examples/Double Gauss Start.json" start-results.json
+python diagnostics/cross-tool/optiland_double_gauss.py "Examples/Double Gauss Optimization Start.json" start-results.json
 python diagnostics/cross-tool/optiland_double_gauss.py final.json final-results.json
 ```
 

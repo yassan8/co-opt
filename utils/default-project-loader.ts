@@ -6,7 +6,7 @@ const EXAMPLE_PROJECT_MODULES = import.meta.env.DEV
   : import.meta.glob([
       '../Examples/JPA1981042208_ex1.json',
       '../Examples/Cooke Triplet Start.json',
-      '../Examples/Double Gauss Start.json',
+      '../Examples/Double Gauss Optimization Start.json',
       '../Examples/Afocal Telescope.json',
       '../Examples/Interferogram Two Paths.json',
       '../Examples/US3834556_RETROFUCUS WIDE-ANGLE LENS SYSTEM_1／3.5.json',

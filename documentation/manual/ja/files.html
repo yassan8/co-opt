@@ -54,15 +54,15 @@
 <p>メニューバー左端の［ファイル］を開きます。保存したJSONは［開く…］、同梱の設計は［サンプル］から選びます。ZemaxのZMXファイルはインポート機能で読み込みます。</p>
 <h2 id="s1-8">例題を読み込んで保存する</h2>
 <figure>
-<img src="../images/ja-files-1-aeea0d94f15c.png" loading="lazy" alt="図5 ［ファイル］→［サンプル］。設計の名前を選択して開きます。">
+<img src="../images/ja-files-1-1e19128d0d2f.png" loading="lazy" alt="図5 ［ファイル］→［サンプル］。設計の名前を選択して開きます。">
 <figcaption>
 <p>図5　［ファイル］→［サンプル］。設計の名前を選択して開きます。</p>
 </figcaption>
 </figure>
 <ol><li>現在の設計をSaveします。ファイル名に設計名と日付を付け、保存先を確認します。</li>
-<li>［ファイル］→［サンプル］で設計を選びます。レンズの調整には Cooke Triplet Start、アフォーカル系には Afocal Telescope、干渉縞には Interferogram Two Paths を使えます。</li>
-<li>Configの名前と光学系編集を確認します。例題ごとにSource、Field、物理Sourceの役割が異なります。</li>
-<li>自分の条件に変更する前に別名でSaveします。例題の元データと変更した実習結果を区別します。</li>
+<li>［ファイル］→［サンプル］で設計を選びます。最適化には Cooke Triplet Start または <a href="optimization.html#double-gauss">Double Gauss Optimization Start</a>、アフォーカル系には Afocal Telescope、干渉縞には Interferogram Two Paths を使えます。</li>
+<li>構成名と光学系編集の内容を確認します。光源、視野、物理光源の使い方は例題によって異なります。</li>
+<li>例題と実習結果を区別するため、変更前に［名前をつけて保存…］で作業用のファイルを作ります。</li>
 </ol>
 <p>JSONを読み込むと、旧形式の面列やcoherentDesignが現在の保存形式へ変換されることがあります。読込後にSaveしたファイルは元ファイルと完全に同じ構造とは限りません。変換前のファイルを保管し、System DataとRenderで光学系を照合します。</p>
 <p>例題名は同梱状態に依存します。名称に空白や全角記号を含むファイルもあるため、名称を推測して打ち直さず一覧から選びます。</p>
