@@ -578,6 +578,16 @@ test('surface refresh never holds a retired mesh when numeric sync is disabled',
   await expect.poll(height,{timeout:5000}).toBeCloseTo(0,6);
   await activate(page,'光学系編集');
   await editCell(page.getByRole('gridcell',{name:'S1 曲率半径 (mm)',exact:true}).first(),'23');
+  // Re-populating the field table schedules another layout request. Exercise
+  // the same timer after the LDE value has changed, not just during startup.
+  const radiusSent=await page.evaluate(async()=>{
+    const fields=(window as any).tableObject;
+    await fields.replaceData(fields.getData());
+    await new Promise<void>(resolve=>setTimeout(resolve,0));
+    const payload=JSON.parse(localStorage.getItem('coopt.renderSyncRequest')||'{}');
+    return Number(payload.rows?.[1]?.radius);
+  });
+  expect(radiusSent).toBe(0);
   await activate(page,'光学配置');
   await button.click();
   await expect(live).not.toBeChecked();

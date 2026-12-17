@@ -224,13 +224,19 @@ const createCellEvent = (field: string, value: any, rowData: ObjectRow): CellEve
   };
 };
 
+// A deferred field-table refresh sends the entire prescription. Honor a
+// paused layout both when scheduling and if the user pauses before dispatch.
+const layoutSyncPaused = () => storageGetItem('coopt.render.designIntentLiveSync') === 'false';
 function scheduleRenderObjectRowsSync(): void {
   if (!hasWindow) return;
   if (objectRowsRenderSyncTimer !== null) {
     clearTimeout(objectRowsRenderSyncTimer);
+    objectRowsRenderSyncTimer = null;
   }
+  if (layoutSyncPaused()) return;
   objectRowsRenderSyncTimer = setTimeout(() => {
     objectRowsRenderSyncTimer = null;
+    if (layoutSyncPaused()) return;
     try {
       const objectRows = tableObject && typeof tableObject.getData === 'function' ? tableObject.getData() : [];
       const token = `${Date.now()}-object-rows-sync`;
