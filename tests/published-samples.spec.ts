@@ -26,9 +26,16 @@ test('published samples load sequentially, retain eight image heights and round-
       await expect(entries).toHaveCount(published.length);
       expect((await entries.allTextContents()).map(s=>s.trim()).sort()).toEqual(published);
     }
+    const previousLoad = await page.evaluate(() => Number((window as any).__cooptFileLoadSessionId ?? 0));
     await menu.getByRole('button',{name,exact:true}).click();
     await page.locator('dialog.win-mdi-prompt[open] button[type=submit]').click();
-    await expect.poll(()=>page.evaluate(()=>window.loadSystemConfigurations()?.configurations?.length)).toBe(count);
+    // A new configuration is stored before its field and lens tables are replaced.
+    // Consecutive samples may have the same configuration count.
+    await page.waitForFunction(previous => {
+      const w = window as any;
+      return w.__cooptFileLoadSessionId > previous && !w.__cooptFileLoadInProgress;
+    }, previousLoad);
+    expect(await page.evaluate(()=>window.loadSystemConfigurations().configurations.length)).toBe(count);
     if (name === 'Double Gauss Optimization Start.json') {
       const c = await page.evaluate(()=>window.loadSystemConfigurations().configurations[0]);
       expect(c.name).toBe('Double Gauss Optimization Start');
