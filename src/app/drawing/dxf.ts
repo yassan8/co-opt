@@ -1,9 +1,12 @@
 import type {Drawing,Section} from './model';
 import type {Point,Sheet} from './sheet';
 import {DxfWriter} from './dxf-writer';
-import {saveDrawing} from './download';
+import {drawingFileName, saveDrawing} from './download';
+import type {OutlineLabel} from './dxf-glyphs';
 
 export type DxfMode = 'drawing' | 'outline' | 'half';
+export type DxfLayout = 'separate' | 'current' | 'combined';
+export type DxfOptions = {layout:DxfLayout;page:number;lettering:'curves'|'text'};
 
 // CAD +X = optical +Z, CAD +Y = optical +Y. A shared cemented boundary
 // is one curve. Split each rim at the interfaces so every face has a node.
@@ -41,7 +44,7 @@ function canUseArc(f:Section,half:number) {
   return !f.kind&&r>=half&&r<=1e7&&r<=1e8*half;
 }
 
-function annotations(writer:DxfWriter,sheet:Sheet,offset:number,suffix:string) {
+function annotations(writer:DxfWriter,sheet:Sheet,offset:number,suffix:string,outline?:OutlineLabel) {
   const {scale,origin}=sheet;
   const xy=([x,y]:Point):Point=>[offset+(x-origin[0])/scale,(origin[1]-y)/scale];
   for(const {points,stroke,dash,role} of sheet.lines) {
@@ -61,11 +64,13 @@ function annotations(writer:DxfWriter,sheet:Sheet,offset:number,suffix:string) {
     writer.polyline(layer,points.map(xy),stroke);
   }
   for(const label of sheet.labels) {
-    writer.label('NOTES'+suffix,xy([label.x,label.y]),label.text,label.size/scale,label.vertical,label.align);
+    const anchor=xy([label.x,label.y]),size=label.size/scale;
+    if(outline)outline(writer,'NOTES'+suffix,anchor,label,size);
+    else writer.label('NOTES'+suffix,anchor,label.text,size,label.vertical,label.align);
   }
 }
 
-export function drawingDxf(d:Drawing,sheets:Sheet[],mode:DxfMode):string {
+export function drawingDxf(d:Drawing,sheets:Sheet[],mode:DxfMode,outline?:OutlineLabel):string {
   if(mode==='half'&&d.faces.some(f=>!f.rotational)) throw Error('DXF: rotational surfaces required');
   const writer=new DxfWriter();
   let previousRight=0;
@@ -77,12 +82,34 @@ export function drawingDxf(d:Drawing,sheets:Sheet[],mode:DxfMode):string {
     const offset=i?previousRight-left+Math.max(5,d.diameter*.25):0;
     previousRight=right+offset;
     profile(writer,'PROFILE'+suffix,d,s,offset,mode==='half');
-    if(mode==='drawing')annotations(writer,s,offset,suffix);
+    if(mode==='drawing')annotations(writer,s,offset,suffix,outline);
   }
   return writer.serialize();
 }
 
-export function saveDxf(d:Drawing,sheets:Sheet[],id:string,mode:DxfMode) {
+export async function saveDxf(d:Drawing,sheets:Sheet[],id:string,mode:DxfMode,
+    options:DxfOptions={layout:'separate',page:0,lettering:'curves'}) {
+  if(!sheets.length)throw Error('DXF: no sheets');
   const label=mode==='drawing'?'lens':'lens-'+mode;
-  saveDrawing(new Blob([drawingDxf(d,sheets,mode)],{type:'image/vnd.dxf;charset=utf-8'}),id,label+'.dxf');
+  const outline=mode==='drawing'&&options.lettering==='curves'
+    ? await (await import('./dxf-glyphs')).outlineLabels() : undefined;
+  const encode=(pages:Sheet[])=>drawingDxf(d,pages,mode,outline);
+  const suffix=(index:number)=>label+(index?'-P'+index:'-assembly')+'.dxf';
+  if (sheets.length>1 && options.layout==='separate') {
+    // Each file starts at its own first vertex. One download also works in
+    // browsers that block consecutive file saves.
+    const {default:JSZip}=await import('jszip');
+    const archive=new JSZip();
+    for (const [i,sheet] of sheets.entries()) {
+      archive.file(drawingFileName(id,suffix(i)),encode([sheet]));
+    }
+    const blob=await archive.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3}});
+    saveDrawing(blob,id,label+'.zip');
+    return;
+  }
+  const single=options.layout==='current'&&sheets.length>1;
+  if(single&&!sheets[options.page])throw Error('DXF: unknown sheet');
+  const pages=single?[sheets[options.page]]:sheets;
+  const filename=single?suffix(options.page):label+'.dxf';
+  saveDrawing(new Blob([encode(pages)],{type:'image/vnd.dxf;charset=utf-8'}),id,filename);
 }

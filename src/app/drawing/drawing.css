@@ -42,12 +42,17 @@
 .lens-print-pane .ld-dxf { display:flex; gap:6px; align-items:center; cursor:pointer; font-weight:600; }
 .ld-cad-choices {
   position:absolute; z-index:8; top:calc(100% + 3px); right:0;
-  display:grid; min-width:max-content; padding:3px;
+  display:grid; min-width:min(286px,94cqw); max-width:96cqw; max-height:max(140px,calc(100cqh - 95px));
+  overflow:auto; padding:4px; gap:1px;
   background:var(--paper); border:1px solid var(--edge); border-radius:4px;
   box-shadow:0 3px 9px #172c4426;
 }
 .ld-cad-choices :is(span,small) { padding:4px 8px; color:var(--ui-dim,#53657a); font-size:11px; }
 .ld-cad-choices span { border-bottom:1px solid var(--edge); }
+.ld-toolbar .ld-cad-choices label { display:grid; grid-template-columns:auto minmax(0,1fr); padding:3px 6px; }
+.ld-toolbar .ld-cad-choices select { width:100%; }
+.ld-toolbar .ld-cad-choices label:last-of-type { padding-bottom:6px; margin-bottom:2px; border-bottom:1px solid var(--edge); }
+.ld-toolbar > select { max-width:100%; }
 .lens-print-pane .ld-cad-choices button { margin:0; box-shadow:none; text-align:left; cursor:pointer; border:0; padding:5px 8px; }
 .lens-print-pane :is(.ld-dxf,.ld-cad-choices button):is(:hover,:focus-visible):enabled,
 .lens-print-pane .ld-dxf[aria-expanded=true] { background:var(--strip); }

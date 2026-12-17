@@ -5,7 +5,7 @@ import {executionReport} from '../../shared/execution';
 import {ExecutionDetails} from '../ExecutionPanel';
 import {lensChoices, faceSpan, dia, makeDrawing, defaultOptions, value, type Options, type Lens, type Drawing, type SurfaceSpec} from './model';
 import {buildSheets, type Sheet} from './sheet';
-import type {DxfMode} from './dxf';
+import type {DxfMode,DxfLayout,DxfOptions} from './dxf';
 import './drawing.css';
 
 function Preview({sheet, zoom}:{sheet:Sheet; zoom:number}) {
@@ -20,11 +20,14 @@ function Preview({sheet, zoom}:{sheet:Sheet; zoom:number}) {
   </svg>;
 }
 
-function DxfMenu({disabled,rotational,onExport}:{
-  disabled:boolean;rotational:boolean;onExport:(mode:DxfMode)=>void;
+function DxfMenu({disabled,preparing,rotational,count,page,onExport}:{
+  disabled:boolean;preparing:boolean;rotational:boolean;count:number;page:number;
+  onExport:(mode:DxfMode,options:DxfOptions)=>void;
 }) {
   const t=useLabel();
   const [open,toggle]=useState(false);
+  const [layout,setLayout]=useState<DxfLayout>('separate');
+  const [lettering,setLettering]=useState<DxfOptions['lettering']>('curves');
   const root=useRef<HTMLDivElement>(null);
   const trigger=useRef<HTMLButtonElement>(null);
   useEffect(()=>{
@@ -40,7 +43,7 @@ function DxfMenu({disabled,rotational,onExport}:{
   useEffect(()=>{if(disabled)toggle(false);},[disabled]);
   const choice=(mode:DxfMode,text:string,blocked=false)=>
     <button type="button" disabled={blocked||disabled} onClick={()=>{
-      toggle(false);trigger.current?.focus();onExport(mode);
+      toggle(false);trigger.current?.focus();onExport(mode,{layout,page,lettering});
     }}>{text}</button>;
   return <div className="ld-cad" ref={root} onKeyDown={e=>{
     if(open&&e.key==='Escape'){e.stopPropagation();toggle(false);trigger.current?.focus();}
@@ -50,9 +53,22 @@ function DxfMenu({disabled,rotational,onExport}:{
         // WebKit can leave focus outside the group after a pointer click.
         e.currentTarget.focus({preventScroll:true});
         toggle(v=>!v);
-      }}>{t('DXF出力','Export DXF')}<span aria-hidden="true">▾</span></button>
+      }}>{preparing?t('作成中…','Preparing…'):t('DXF出力','Export DXF')}<span aria-hidden="true">▾</span></button>
     {open&&<div className="ld-cad-choices" role="group" aria-label={t('DXFの内容','DXF content')}>
       <span>{t('実寸・mm','Full size · mm')}</span>
+      {count>1&&<label>{t('出力範囲','Sheets')}
+        <select value={layout} onChange={e=>setLayout(e.target.value as DxfLayout)}>
+          <option value="separate">{t('全'+count+'枚を個別に保存（ZIP）','All '+count+' sheets separately (ZIP)')}</option>
+          <option value="current">{t('表示中のみ','Current sheet')+'　'+(page?'P'+page:t('組立図','Assembly'))}</option>
+          <option value="combined">{t('全'+count+'枚を横に配置（1ファイル）','All '+count+' side by side (one file)')}</option>
+        </select>
+      </label>}
+      <label>{t('図面の文字','Lettering')}
+        <select value={lettering} onChange={e=>setLettering(e.target.value as DxfOptions['lettering'])}>
+          <option value="curves">{t('輪郭線（FreeCAD向け）','Outlines for FreeCAD')}</option>
+          <option value="text">{t('編集可能な文字（TEXT）','Editable text (TEXT)')}</option>
+        </select>
+      </label>
       {choice('drawing',t('図面（寸法・表付き）','Drawing with dimensions and tables'))}
       {choice('outline',t('断面輪郭のみ','Profile only'))}
       {choice('half',t('回転用の半断面','Half profile for revolve'),!rotational)}
@@ -65,7 +81,7 @@ function Editor({lens}:{lens:Lens}) {
   const t=useLabel(), language=t('ja','en');
   const [o,set]=useState(()=>defaultOptions(lens));
   const [page,turn]=useState(0),[zoom,zoomTo]=useState(0),[face,selectFace]=useState(0);
-  const [saving,save]=useState(false),[fileError,warn]=useState('');
+  const [saving,save]=useState<'pdf'|'dxf'|null>(null),[fileError,warn]=useState('');
   const [reply,update]=useState<{data?:Drawing;error?:string;key:object}>();
   const key=useMemo(()=>({lens,od:o.od}),[lens,o.od,language]);
   const r=reply?.key===key?reply:null;
@@ -97,30 +113,33 @@ function Editor({lens}:{lens:Lens}) {
     <label>{caption}<input value={o.faces[face][key]} maxLength={24} onChange={e=>change({
       faces:o.faces.map((f,i)=>face===i?{...f,[key]:e.target.value}:f)
     })}/></label>;
-  const write=async(mode:'pdf'|DxfMode)=>{
+  const write=async(mode:'pdf'|DxfMode,options?:DxfOptions)=>{
     if(!r?.data||!sheets.length||saving)return;
-    save(true);warn('');
+    save(mode==='pdf'?'pdf':'dxf');warn('');
     try{
       if(mode==='pdf')await (await import('./pdf')).savePdf(sheets,o.no);
-      else (await import('./dxf')).saveDxf(r.data,sheets,o.no,mode);
+      else await (await import('./dxf')).saveDxf(r.data,sheets,o.no,mode,options);
     }
     catch(e){warn((e as Error).message);}
-    finally{save(false);}
+    finally{save(null);}
   };
   return <>
     <div className="ld-toolbar">
       {assembled&&<label><input type="checkbox" checked={o.parts} onChange={e=>{change({parts:e.target.checked});turn(0);}}/>
         {t('単体図も出力','Include part sheets')}</label>}
       {sheets.length>1&&<select aria-label={t('プレビューのページ','Preview page')} value={idx} onChange={e=>turn(Number(e.target.value))}>
-        {sheets.map((s,i)=><option key={i} value={i}>{i+1} / {sheets.length}　{i?'P'+i+'　':''}{s.name}</option>)}
+        {sheets.map((s,i)=><option key={i} value={i}>
+          {i+1} / {sheets.length}　{i?'P'+i+'　'+lens.materials[i-1]+'　S'+lens.numbers[i-1]+'–S'+lens.numbers[i]:s.name}
+        </option>)}
       </select>}
       <select aria-label={t('表示倍率','Zoom')} value={zoom} onChange={e=>zoomTo(Number(e.target.value))}>
         {[0,125,150,200,300].map(v=><option value={v} key={v}>{v?v+'%':t('幅に合わせる','Fit width')}</option>)}
       </select>
       <div className="ld-output">
-        <DxfMenu disabled={saving||!sheets.length} rotational={!!r?.data?.faces.every(f=>f.rotational)} onExport={write}/>
-        <button className="ld-pdf" type="button" disabled={saving||!sheets.length} onClick={()=>write('pdf')}>
-          {saving?t('作成中…','Preparing…'):t('PDF出力','Export PDF')}</button>
+        <DxfMenu count={sheets.length} page={idx} disabled={!!saving||!sheets.length} preparing={saving==='dxf'}
+          rotational={!!r?.data?.faces.every(f=>f.rotational)} onExport={write}/>
+        <button className="ld-pdf" type="button" disabled={!!saving||!sheets.length} onClick={()=>write('pdf')}>
+          {saving==='pdf'?t('作成中…','Preparing…'):t('PDF出力','Export PDF')}</button>
       </div>
     </div>
     <ExecutionDetails report={report}/>

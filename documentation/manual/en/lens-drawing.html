@@ -1,24 +1,28 @@
 <h1>Lens drawing</h1>
 <h2 id="parts">Choose an element or a cemented group</h2>
 <p>Open Analysis → Lens drawing. Each interval with glass after the first surface forms an element. A continuous run of glass sharing interfaces is also offered as a possible assembly. An air row separates the parts even at zero thickness.</p>
-<p>For a group of two to five elements, choose Include part sheets to add one page per part after the assembly. The assembly assumes shared surfaces with zero cement thickness. Check the proposed group and bonding method before use.</p>
+<p>For groups of two to five elements, Include part sheets is on by default. A doublet has three sheets (assembly, P1 and P2). A triplet has four. Check the glass and surface numbers in the preview. Clear the checkbox to export only the assembly.</p>
+<p>The assembly assumes shared surfaces with zero cement thickness. Check the selected group and bonding method before use.</p>
 <h2 id="dimensions">Enter drawing data</h2>
 <p>Dimensions are in mm. Each φe is a clear diameter. Without an outside diameter (OD), the largest clear diameter is marked as provisional. Enter the mechanical OD if known. An invalid sag sample or intersecting profiles at the checked heights blocks export. Edge thickness is axial thickness at the lower rim before bevel.</p>
 <p>Enter the part number, revision and notes. Pick each face to enter radius tolerances, bevel, coating or optical specifications. An unsigned numerical tolerance gets a ± sign. Other specifications print as entered. Blank values remain unspecified. Edits apply to this drawing only and reset on switching lens or prescription.</p>
 <p>CX denotes a convex surface, CC a concave one and R∞ a plane. On a shared surface, CX/CC describes the right face of the left part followed by the left face of the right part. Material specifications apply to all part sheets of a group. Use single-element mode to give each part different specifications.</p>
 <h2 id="dxf">Editing a DXF in CAD</h2>
-<p>Choose a format under Export DXF. Lens geometry in model space is full size in millimetres. Neither preview zoom nor the paper scale affects the imported dimensions.</p>
+<p>Under Export DXF, choose Sheets and Lettering, then Drawing with dimensions and tables. By default a cemented group downloads as a ZIP archive. Extract the archive to open the assembly (<code>-assembly</code>) and each part (<code>-P1</code>, <code>-P2</code> and so on) as separate DXF files. A singlet saves directly as a DXF.</p>
+<p>For a single part, select its preview page and choose Current sheet. Choose the side-by-side option to place all sheets in one file.</p>
 <figure>
-<img src="../images/en-lens-drawing-0-b4eb71a12ac6.png" loading="lazy" alt="DXF export choices for the front cemented pair of the double Gauss sample">
-<figcaption>Surfaces S3 to S5 from Double Gauss Optimization Start with a 26 mm outside diameter. The tolerances are unspecified.</figcaption>
+<img src="../images/en-lens-drawing-0-eca2af000d71.png" loading="lazy" alt="DXF export choices for the front cemented pair of the double Gauss sample">
+<figcaption>The front doublet from Double Gauss Optimization Start with a 26 mm outside diameter. The assembly spans S3 to S5. S4 is the right side of P1 (S3 to S4) and the left side of P2 (S4 to S5). Tolerances are unspecified.</figcaption>
 </figure>
 <ul>
 <li><strong>Drawing with dimensions and tables</strong> separates the profiles, axis, hatching, dimension lines, borders and text into layers. The dimensions are lines and text. Update them if you edit the geometry.</li>
 <li><strong>Profile only</strong> contains the full meridional outline for overlays or dimensioning in CAD.</li>
 <li><strong>Half profile for revolve</strong> closes the positive-Y section along the axis for rotationally symmetric lenses. Import on the CAD XY plane and revolve each closed region 360° about X. Select the elements of a cemented group separately.</li>
 </ul>
-<p>The first vertex is at the origin. Optical +Z points along CAD +X, and optical +Y along CAD +Y. Include part sheets places each element to the right of the assembly in the same file. The profile layers are <code>PROFILE</code> for the assembly and <code>PROFILE-P1</code>, <code>PROFILE-P2</code> and so on for the elements. Each cemented interface occurs once in the assembly.</p>
-<p>The file uses DXF 2007 and UTF-8. Planes are lines, ordinary spheres are circular arcs and aspheres are polylines through the sampled sag values. Half profiles require confirmed rotational symmetry. Import at scale 1 in millimetres. To view the annotations, enable text and dimension import and choose a font covering the language used.</p>
+<p>Import at scale 1 in millimetres. Each file places its first vertex at the origin. Optical +Z points along CAD +X, and optical +Y along CAD +Y. The <code>PROFILE</code> layer contains the lens geometry. Side-by-side files put the additional parts on <code>PROFILE-P1</code>, <code>PROFILE-P2</code> and so on. Each cemented interface occurs once in the assembly.</p>
+<p>The file uses DXF 2007 and UTF-8. Planes are lines, ordinary spheres are circular arcs and aspheres are polylines through the sampled sag values. Half profiles require confirmed rotational symmetry.</p>
+<h3 id="lettering">Viewing notes in FreeCAD</h3>
+<p>Outlines for FreeCAD, the default, draws characters as closed polylines on the <code>NOTES</code> layer. This preserves labels when text import is off. For editable labels, choose Editable text (TEXT), enable text and dimension import in FreeCAD’s DXF settings before opening the file and use a font covering the language of the notes. The two profile-only options omit labels.</p>
 <h2 id="pdf">Export the PDF</h2>
-<p>Export PDF creates vector pages on landscape A4 with embedded type. Print at actual size to preserve the drawing scale. Preview zoom is independent of the PDF scale.</p>
+<p>Export PDF creates vector pages on landscape A4 with embedded type. A multi-page PDF starts with the assembly followed by the parts in order. Print at actual size to preserve the drawing scale. Preview zoom is independent of the PDF scale.</p>
 <p>For centered circular refracting optics. The drawing shows the Y-Z section at X = 0. Aspheres need the prescription and coefficients in addition to the base radii and outlines shown. Coatings and bevels appear as instructions only. The review drawing uses conventions from JIS B 0090. It does not certify compliance or release parts for manufacture.</p>

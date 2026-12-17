@@ -1,21 +1,19 @@
 import {PDFDocument, degrees, rgb, moveTo, lineTo, setLineWidth, stroke, fill, pushGraphicsState, popGraphicsState, setDashPattern} from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import {saveDrawing} from './download';
+import {drawingFont} from './font';
 import type {Sheet} from './sheet';
 
 const unit=72/25.4, bottom=(mm:number)=>(210-mm)*unit;
-const fontUrl=new URL('./BIZUDGothic-Regular.ttf',import.meta.url).href;
 
 export async function drawingPdf(sheets:Sheet[]){
   const doc=await PDFDocument.create();
   doc.registerFontkit(fontkit);
   doc.setTitle(sheets[0].title);
   doc.setProducer('co-opt');doc.setCreator('co-opt');
-  const res=await fetch(fontUrl);
-  if(!res.ok)throw Error('BIZ UDGothic / '+res.status);
   // Preserve original glyph IDs. Subsetting this Japanese TrueType face can leave
   // composite glyphs blank even though the ToUnicode text extracts correctly.
-  const font=await doc.embedFont(await res.arrayBuffer(),{subset:false});
+  const font=await doc.embedFont(await drawingFont(),{subset:false});
   const chars = new Set(font.getCharacterSet());
   for(const sheet of sheets){
     const page=doc.addPage([297*unit,210*unit]);

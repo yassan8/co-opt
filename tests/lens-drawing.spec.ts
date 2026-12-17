@@ -1,6 +1,7 @@
 import {test,expect,type Page,type Locator} from '@playwright/test';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {PDFDocument} from 'pdf-lib';
+import JSZip from 'jszip';
 import {prepare} from './triplet-fixture';
 
 test.use({locale:'ja-JP',viewport:{width:1500,height:940}});
@@ -27,11 +28,17 @@ async function setup(page:Page,n:number,parabola=false) {
 async function exportDxf(page:Page,panel:Locator,mode:'drawing'|'outline'|'half',filename:string) {
   const labels={drawing:'図面（寸法・表付き）',outline:'断面輪郭のみ',half:'回転用の半断面'};
   await panel.getByRole('button',{name:'DXF出力',exact:true}).click();
+  const menu=panel.locator('.ld-cad-choices');
+  if(await menu.getByLabel('出力範囲').count())await menu.getByLabel('出力範囲').selectOption('combined');
+  if(mode==='drawing')await menu.getByLabel('図面の文字').selectOption('text');
   const pending=page.waitForEvent('download',{timeout:12000});
   await panel.getByRole('button',{name:labels[mode],exact:true}).click();
   const file=await pending;
   await file.saveAs(filename);
   const text=readFileSync(filename,'utf8');
+  return {name:file.suggestedFilename(),rows:entitiesOf(text),text};
+}
+function entitiesOf(text:string){
   expect(text).toContain('9\r\n$INSUNITS\r\n70\r\n4\r\n');
   expect(text).toContain('9\r\n$ACADVER\r\n1\r\nAC1021\r\n');
   expect(text.endsWith('0\r\nEOF\r\n')).toBe(true);
@@ -43,7 +50,61 @@ async function exportDxf(page:Page,panel:Locator,mode:'drawing'|'outline'|'half'
     if(key==='0')rows.push({});
     rows[rows.length-1][key]=entities[i+1];
   }
-  return {name:file.suggestedFilename(),rows,text};
+  return rows;
+}
+
+async function checkSheets(page:Page,panel:Locator,n:number){
+  const prefix='EX-0'+n+'-lens';
+  const menu=panel.locator('.ld-cad-choices');
+  const layout=menu.getByLabel('出力範囲');
+  const lettering=menu.getByLabel('図面の文字');
+  const open=()=>panel.locator('.ld-dxf').click();
+  const download=async(expected:string)=>{
+    const pending=page.waitForEvent('download',{timeout:20000});
+    await menu.getByRole('button',{name:'図面（寸法・表付き）'}).click();
+    const file=await pending;
+    expect(file.suggestedFilename()).toEqual(expected);
+    return readFileSync(await file.path());
+  };
+  const check=(buf:Buffer,p:number)=>{
+    const rows=entitiesOf(buf.toString('utf8'));
+    const notes=rows.filter(e=>e[8]==='NOTES');
+    expect(notes.length).toBeGreaterThan(100);
+    expect(notes.every(e=>e[0]==='LWPOLYLINE'&&e[70]==='1'&&Number(e[90])>=3)).toBe(true);
+    expect(rows.some(e=>e[0]==='TEXT'||e[8]?.includes('-P'))).toBe(false);
+    const arcs=rows.filter(e=>e[0]==='ARC'&&e[8]==='PROFILE');
+    const radii=[32,-36,55,-85], start=p?p-1:0;
+    expect(arcs.map(r=>Number(r[40]))).toEqual(radii.slice(start,p?p+1:n+1).map(Math.abs));
+    expect(Number(arcs[0][10])).toBe(radii[start]); // each DXF starts at its own front vertex
+    expect(Number(arcs[1][10])-radii[start+1]).toBeCloseTo([4,3,3.2][start],9);
+  };
+  await open();
+  await expect(lettering).toHaveValue('curves');
+  if(n===1){
+    await expect(layout).toHaveCount(0);
+    check(await download(prefix+'.dxf'),0);
+    return;
+  }
+  await expect(layout).toHaveValue('separate');
+  const names=Array.from({length:n+1},(_,i)=>prefix+(i?'-P'+i:'-assembly')+'.dxf');
+  const archive=await JSZip.loadAsync(await download(prefix+'.zip'),{checkCRC32:true});
+  expect(Object.keys(archive.files).sort()).toEqual([...names].sort());
+  for(const [i,file] of names.entries())check(await archive.file(file)!.async('nodebuffer'),i);
+  if(n===2){
+    const preview=panel.getByLabel('プレビューのページ');
+    await preview.selectOption('2');
+    await expect(panel.locator('.ld-scroll svg')).toContainText('S2 左面（接合面）');
+    await open();
+    await layout.selectOption('current');
+    const p2=await download(names[2]);
+    expect(p2.equals(await archive.file(names[2])!.async('nodebuffer'))).toBe(true);
+    await panel.getByLabel('単体図も出力').uncheck();
+    await expect(preview).toHaveCount(0);
+    await open();
+    await expect(layout).toHaveCount(0);
+    check(await download(prefix+'.dxf'),0);
+    await panel.getByLabel('単体図も出力').check();
+  }
 }
 
 for(const n of [1,2,3]){
@@ -58,7 +119,7 @@ for(const n of [1,2,3]){
     await expect(svg).toContainText(n===1?'R 36 CX':'R 36 CX/CC');
     await expect(svg.locator('polyline[stroke-width="0.42"]')).toHaveCount(n+3);
     if(n>1){
-      await panel.getByLabel('単体図も出力').check();
+      await expect(panel.getByLabel('単体図も出力')).toBeChecked();
       await panel.getByLabel('接合剤').fill('未選定');
       await expect(panel.getByLabel('プレビューのページ').locator('option')).toHaveCount(n+1);
       await panel.getByLabel('プレビューのページ').selectOption('2');
@@ -90,6 +151,7 @@ for(const n of [1,2,3]){
       expect(p.getWidth()*25.4/72).toBeCloseTo(297,6);
       expect(p.getHeight()*25.4/72).toBeCloseTo(210,6);
     }
+    await checkSheets(page,panel,n);
     for (const mode of ['drawing','outline','half'] as const) {
       const {name,rows,text}=await exportDxf(page,panel,mode,info.outputPath('lens-'+n+'-'+mode+'.dxf'));
       expect(name).toBe('EX-0'+n+'-lens'+(mode==='drawing'?'':'-'+mode)+'.dxf');

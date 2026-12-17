@@ -1,5 +1,9 @@
+export function drawingFileName(id:string,suffix:string) {
+  return (id.trim()||'co-opt').replace(/[\x00-\x1f\\/:*?"<>|]/g,'_')+'-'+suffix;
+}
+
 export function saveDrawing(data:Blob,id:string,suffix:string) {
-  const name=(id.trim()||'co-opt').replace(/[\x00-\x1f\\/:*?"<>|]/g,'_')+'-'+suffix;
+  const name=drawingFileName(id,suffix);
   const url=URL.createObjectURL(data);
   const a=document.createElement('a');
   a.href=url;

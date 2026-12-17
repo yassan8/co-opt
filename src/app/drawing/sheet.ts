@@ -147,8 +147,9 @@ function sheet(d:Drawing,o:Options,t:Text,part:number,num:number,count:number):S
     const shape=i===0?fromLeft:i===n?fromRight:fromRight+'/'+fromLeft;
     const rad=Number.isNaN(f.radius)?'R -':Number.isFinite(f.radius)?
       'R '+value(Math.abs(f.radius))+tol(spec.radius)+' '+shape:'R∞';
-    const side=assembled&&i>0&&i<n?t('接合する','Cement')+` P${i}/P${i+1}`:
-      (i===0?t('左面','Left'):t('右面','Right'));
+    const bonded=first+i>0&&first+i<d.materials.length;
+    const side=assembled&&bonded?t('接合面','Joint')+` P${i}/P${i+1}`:
+      (i===0?t('左面','Left'):t('右面','Right'))+(bonded?t('（接合面）',' (cemented)'):'');
     table(!assembled&&i?2:i,[
       'S'+f.s+'   '+side,
       rad+(f.kind?'  *':''),
@@ -167,7 +168,7 @@ function sheet(d:Drawing,o:Options,t:Text,part:number,num:number,count:number):S
     t('0/  応力複屈折','0/  Stress birefringence')+'  '+o.stress,
     t('1/  泡・異物','1/  Bubbles and inclusions')+'  '+o.inclusions,
     t('2/  不均一性・脈理','2/  Inhomogeneity and striae')+'  '+o.striae,
-    part==null?'':t('接合する','Cement')+'  '+o.cement,
+    part==null?'':t('接合剤','Cement')+'  '+(o.cement||t('未指定','Unspecified')),
   ]);
   // Lower right is reserved for drawing number, scale, revision and sheet.
   line(20,187,287,187,.24);

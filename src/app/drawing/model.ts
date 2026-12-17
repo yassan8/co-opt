@@ -40,7 +40,7 @@ export function lensChoices(group:RowSubsystem):Lens[] {
 
 export const faceSpan=({numbers:n}:Lens)=>`S${n[0]}-S${n[n.length-1]}`;
 export const defaultOptions=(lens:Lens):Options=>({
-  od:'',odTol:'',title:'',no:faceSpan(lens),revision:'',remark:'',cement:'',parts:false,materialQuality:'',stress:'',inclusions:'',striae:'',
+  od:'',odTol:'',title:'',no:faceSpan(lens),revision:'',remark:'',cement:'',parts:lens.materials.length>1,materialQuality:'',stress:'',inclusions:'',striae:'',
   thickness:lens.materials.map(()=>''),
   faces:lens.rows.map(r=>({radius:'',bevel:'',coating:typeof r.coating==='string'?r.coating:'',form:'',centre:'',defects:''})),
 });
