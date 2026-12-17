@@ -28,6 +28,7 @@ import { traversePrescription } from '../../optical/traverse-prescription';
 import { edgeFlatWidth, setEdgeFlatWidth } from '../../data/lens-edge-flat';
 import { applyLayoutVisibility, layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility, type LayoutFeature } from './optical-layout-visibility';
 import { opticalSubsystems, primaryTraceRows, subsystemColors } from '../../data/optical-subsystems';
+import { layoutRayInputs } from './subsystem-layout-rays';
 import { GlassEditor, openGlass, useGlassCatalog } from './GlassEditor';
 import { glassRevision } from '../../data/glass';
 import { uiText, useUiLanguage, setUiLanguage, updateDocumentLanguage } from '../shared/ui-language';
@@ -4699,6 +4700,7 @@ export default function App() {
   const [layoutRange, setLayoutRange] = useState<LayoutRange>(allSurfaces);
   const layoutRangeRef = useRef(layoutRange);
   const layoutRowsRef = useRef<any[]>([]);
+  const pausedRouteKey = useRef<string | null>(null);
   const changeLayoutRange = (range: LayoutRange) => {
     layoutRangeRef.current = range;
     setLayoutRange(range);
@@ -11870,17 +11872,37 @@ const collectLegacyCrossRays = async (
       setRenderDesignIntentLiveSync(enabled);
       try {
         localStorage.setItem(RENDER_DESIGN_INTENT_SYNC_KEY, enabled ? 'true' : 'false');
-      window.dispatchEvent(new Event(drawingOptionsEvent));
       } catch (_) {}
-      if (enabled) {
-        const host = getRenderHostWindow();
-        const config = layoutConfig(host);
-        const project = host.loadSystemConfigurations?.();
-        const rows = getConfigRowsForRender(host, config, project);
+      const host = getRenderHostWindow();
+      const project = host.loadSystemConfigurations?.();
+      const config = project?.configurations?.find((c: any) => String(c.id) === String(project.activeConfigId))
+        ?? layoutConfig(host);
+      const groups = opticalSubsystems(config);
+      if (groups.length && groups.every(group => group.source === 'route')) {
+        // A routed drawing can have an empty or synthetic sequential table.
+        // Resume from the editor only if its prescription changed while paused.
+        // Field-table autosave also adds bookkeeping to rows. Compare the
+        // optical inputs, so that metadata cannot displace an edited route.
+        const routeKey = JSON.stringify([config.id, groups, config.interferometerPrescription?.design,
+          config.subsystemRouting, config.subsystemConnections, layoutRayInputs(config)]);
+        if (enabled && host !== window && project && routeKey !== pausedRouteKey.current) {
+          const view = window as any;
+          view.__cooptSystemConfig = structuredClone(project);
+          // An embedded frame normally follows the same project storage.
+          // Keep an in-memory override only while the host uses one too.
+          view.__cooptPreferRuntimeSystemConfig = !!host.__cooptPreferRuntimeSystemConfig || window.parent !== host;
+          window.dispatchEvent(new Event('coopt:system-configurations-updated'));
+        }
+        pausedRouteKey.current = enabled ? null : routeKey;
+      } else if (enabled) {
+        pausedRouteKey.current = null;
+        const sequential = layoutConfig(host);
+        const rows = getConfigRowsForRender(host, sequential, project);
         if (project && rows.length) {
-          publishOpticalLayout(project, rows, config.object ?? [], host.document.querySelectorAll('iframe[data-coopt-window="render"]'));
+          publishOpticalLayout(project, rows, sequential.object ?? [], host.document.querySelectorAll('iframe[data-coopt-window="render"]'));
         }
       }
+      window.dispatchEvent(new Event(drawingOptionsEvent));
     };
 
     const comparePreviewEntries = renderCompareScope === 'all' ? getRenderCompareEntries(window as any) : [];

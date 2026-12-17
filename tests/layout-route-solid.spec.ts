@@ -88,17 +88,30 @@ test('imported doublet has four joins per glass interval and a cut in its own fr
     return line?.geometry.attributes.position.getY(0);
   });
   const y=await edgeCoordinate();
-  await f.evaluate(()=>{
+  const changePower=(curvature:number)=>{
     const w=window as any,data=w.loadSystemConfigurations();
     const face=data.configurations[0].interferometerPrescription.design.routes[0].surfaces[1];
-    face.overrides.push('CUY 0.05');
+    face.overrides.unshift('CUY '+curvature);
     w.__cooptSystemConfig=data;
     w.__cooptPreferRuntimeSystemConfig=true;
     w.dispatchEvent(new Event('coopt:system-configurations-updated'));
-  });
+  };
+  await f.evaluate(changePower,0.05);
+  // Run the normal five-second autosave between the edit and resume.
+  // This normalizes the host field rows without changing the optical path.
+  await page.evaluate(()=>(window as any).ConfigurationManager.saveCurrentToActiveConfiguration());
   await toggle('面番号',false);
   await expect.poll(async()=>(await inspect()).labels).toContain('Plane 2');
   expect(await edgeCoordinate()).toBeCloseTo(y,5);
   await toggle('光学系編集と同期');
   await expect.poll(edgeCoordinate).toBeCloseTo(5+20-Math.sqrt(20**2-6**2),4);
+  // The host can also change while the layout is paused. Apply that latest
+  // prescription on resume, even for a route without sequential rows.
+  await toggle('光学系編集と同期',false);
+  await page.evaluate(changePower,0.04);
+  await toggle('面番号');
+  await expect.poll(async()=>(await inspect()).labels).toContain('S2 · Plane 2');
+  expect(await edgeCoordinate()).toBeCloseTo(5+20-Math.sqrt(20**2-6**2),4);
+  await toggle('光学系編集と同期');
+  await expect.poll(edgeCoordinate).toBeCloseTo(5+25-Math.sqrt(25**2-6**2),4);
 });
