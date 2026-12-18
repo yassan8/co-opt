@@ -45,6 +45,31 @@ test('KKT consumes signed, weighted residuals only if the complete nominal vecto
   assert.deepEqual(await spotJacobian(input),{reason:'unsupported-operands'});
 });
 
+test('DIST keeps the RMS AD rows, differencing the isolated edge response into the box', async()=>{
+  const input=request();
+  const dist={req:{operand:'DIST',enabled:true,op:'<=',weight:4,target:1.5,param1:'d'}};
+  input.items.push(dist);
+  input.limit=r=>r.operand!=='SPOT_SIZE_ANNULAR';
+  input.r0=[12,3,1,3,1];
+  input.steps=()=>[-0.125];
+  const seen=[];
+  input.editor.calculateDistortionAtMaxFieldAsync=async(op,rows,diagram,opts)=>{
+    assert.equal(op.configId,'1');
+    assert.equal(opts.candidate,true);
+    const r=rows[1].radius;
+    seen.push(r);
+    return 2+5*(r-10);
+  };
+  const mixed=await spotJacobian(input);
+  assert.deepEqual(mixed.jacobian,[[4],[-9],[10],[-9],[10]]);
+  assert.deepEqual(seen,[10,9.875]);
+  assert.equal(mixed.adSpotRows,1);
+  assert.equal(mixed.fdDistortionRows,1);
+  input.editor.calculateDistortionAtMaxFieldAsync=async()=>1e9;
+  assert.equal((await spotJacobian(input)).reason,'distortion');
+});
+
+
 test('unresolved pupil targets use bounded FD only for affected spot rows',async()=>{
   const input=request();
   const spot={req:{...input.items[0].req,param2:'2'}};

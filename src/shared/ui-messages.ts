@@ -976,6 +976,8 @@ export const uiMessages: Record<string, string> = {
   "Completed iterations / limit": "完了した反復数／反復上限",
   "Escape limit": "最大脱出回数",
   "Enforce constraints": "必須制約を適用",
+  "Constraints unmet": "必須制約未達",
+  "No trial met all constraints. Check the limits and variable bounds.": "必須制約をすべて満たす候補が見つかりませんでした。制約条件と変数の範囲を確認してください。",
   "Redraw on accept": "採択時に再描画",
   "Locked while optimization is running": "最適化の実行中は変更できません",
   "Max iterations": "最大反復回数",

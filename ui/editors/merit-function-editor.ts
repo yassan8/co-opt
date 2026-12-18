@@ -3145,7 +3145,8 @@ class MeritFunctionEditor {
         return Number.isFinite(value) ? value : 1e9;
     }
 
-    async calculateDistortionAtMaxFieldAsync(operand: any, opticalSystemData: any[], diagram?:Array<{x:number;y:number}>): Promise<number> {
+    async calculateDistortionAtMaxFieldAsync(operand: any, opticalSystemData: any[],
+        diagram?:Array<{x:number;y:number}>, {candidate=false} = {}): Promise<number> {
         try {
             if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return 1e9;
 
@@ -3155,7 +3156,15 @@ class MeritFunctionEditor {
             if (!Array.isArray(objectRows) || objectRows.length === 0) return 1e9;
 
             const wavelength = this.getSystemWavelengthFromOperandOrPrimary(operand, sourceRows);
-            const normalizedObjectRows = objectRows.map((row:any)=>normalizeDiagramObject(row,opticalSystemData,wavelength));
+            // For a table of specified image heights the distortion kernel takes
+            // the heights themselves and traces its own 21 chief rays. Solving
+            // the inverse field at every UI row first discards all those angles.
+            const rawHeights = objectRows.every((row:any) =>
+                String(row?.position ?? '').trim().toLowerCase() === 'imageheight'
+                && !row.__cooptOriginalPosition && !row.__cooptImageHeightTarget
+                && row.yHeightAngle != null && Number.isFinite(Number(row.yHeightAngle)));
+            const normalizedObjectRows = rawHeights ? objectRows
+                : objectRows.map((row:any)=>normalizeDiagramObject(row,opticalSystemData,wavelength));
             const tags = normalizedObjectRows
                 .map((row: any) => String(row?.__cooptOriginalPosition ?? row?.position ?? row?.fieldType ?? row?.type ?? '').trim().toLowerCase())
                 .filter(Boolean);
@@ -3218,7 +3227,10 @@ class MeritFunctionEditor {
 
             const cfgKey = operand?.configId ? String(operand.configId) : 'active';
             const cacheKey = `distortion-max:${cfgKey}:wl=${wavelength}:field=${maxField}:height=${heightMode}`;
-            const cached = this._runtimeCache ? this._runtimeCache.get(cacheKey) : null;
+            // Difference probes supply their own projected prescription. They
+            // must neither read nor update the active prescription's cache.
+            const cache = candidate ? null : this._runtimeCache;
+            const cached = cache?.get(cacheKey);
             if (!diagram && Number.isFinite(cached)) return Number(cached);
 
             const ipcMod = await import('../../src/desktop/ipc/client.ts');
@@ -3232,7 +3244,7 @@ class MeritFunctionEditor {
                 distortionMetric: 'chief-ray',
                 wavelength
             });
-            this.executionOwner?.response('Distortion', response);
+            if (!candidate) this.executionOwner?.response('Distortion', response);
             const responseFields = Array.isArray(response?.fieldValues) ? response.fieldValues : fieldSamples;
             const correctedData = applyDistortionHorizontalOffset([{
                 fieldValues: responseFields,
@@ -3269,7 +3281,7 @@ class MeritFunctionEditor {
             const distortionPercent = edge ? edge[1] : maxFieldIndex >= 0 ? Number(responseValues[maxFieldIndex]) : Number.NaN;
             if (!Number.isFinite(distortionPercent)) return 1e9;
 
-            this.stampRequirementBackend('distortion', {
+            if (!candidate) this.stampRequirementBackend('distortion', {
                 backend: String(response?.backend || response?.meta?.backend || 'unknown'),
                 route: 'ipc-wrapper',
                 operand: 'DIST',
@@ -3280,7 +3292,7 @@ class MeritFunctionEditor {
                 heightMode,
                 distortionPercent
             });
-            if (this._runtimeCache) this._runtimeCache.set(cacheKey, distortionPercent);
+            cache?.set(cacheKey, distortionPercent);
             return distortionPercent;
         } catch {
             return 1e9;
@@ -4267,12 +4279,15 @@ class MeritFunctionEditor {
     }
 
     private async poolSurfaceSpot(operand: any, data: any[],
-        pool: import('../../optimization/optimizer-spot-pool.ts').OptimizerSpotPool, variables?: string[], includeCounts=false) {
+        pool: import('../../optimization/optimizer-spot-pool.ts').OptimizerSpotPool, variables?: string[], includeCounts=false, referenceOnly=false) {
         const conditions = this.spotConditions(operand, data, {
             useUiDefaults:false, pattern:operand.operand==='SPOT_SIZE_RECT'?'grid':'annular',
         });
         if (!conditions) throw new Error('Missing spot field');
         const surfaceRequest=surfaceSpotRequest(data,{...conditions,variables},getRefractiveIndex);
+        // Both spot patterns start at the same physical chief ray. A one-ray
+        // check can reject a blocked reference but never supplies a score.
+        if (referenceOnly) Object.assign(surfaceRequest,{pattern:'annular',ringCount:1,rayCount:1});
         const result=await pool.submit({surfaceRequest,metric:conditions.metric,includeCounts});
         const n=variables?.length??0,packed=n*(n+1)/2;
         const withNormal=n>0 && n<=16 && !includeCounts && result.length===1+n+packed;
@@ -4288,6 +4303,15 @@ class MeritFunctionEditor {
         }
         return {value:result[0], gradient:variables?Array.from(result.subarray(1,1+n)):null,
             normal:withNormal?Array.from(result.subarray(1+n)):null};
+    }
+
+    async checkSpotReferences(operands:any[],pool:import('../../optimization/optimizer-spot-pool.ts').OptimizerSpotPool) {
+        if (!operands.length) return;
+        const data = this.getOpticalSystemDataByConfigId(operands[0].configId);
+        if (!this.usesSurfaceSpot(data,operands[0])) return;
+        // Drain every reply before moving to a different design.
+        const checked=await Promise.allSettled(operands.map(op=>this.poolSurfaceSpot(op,data,pool,undefined,false,true)));
+        for (const result of checked) if (result.status==='rejected') throw result.reason;
     }
 
     surfaceSpotGradient(operand: any, data: any[], variables: string[],

@@ -197,7 +197,7 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
 }) {
   const used=items.filter(active);
   if (!used.length || !groups.length || !used.every(it=>!it.scenarioId && (isRmsSpot(it.req)
-    || (firstOrder.includes(it.req.operand) && ['=','<=','>='].includes(it.req.op))))) {
+    || ((firstOrder.includes(it.req.operand) || it.req.operand==='DIST') && ['=','<=','>='].includes(it.req.op))))) {
     return {reason:'unsupported-operands'};
   }
   const rows=project(x)?.[config];
@@ -207,28 +207,49 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
   const offTarget=new Set<Item>();
   const n=x.length;
   const common = rows.some(newShape) || editor.usesSurfaceSpot?.(rows,{...groups[0][0]?.item.req,configId:config});
+  // Keep the RMS rows on their AD path when the merit also includes
+  // distortion. Only the scalar result at the field edge needs differences.
+  // Reuse a projected prescription (including the focus solve) per column,
+  // never a ray result from the nominal surface or a previous column.
+  const scalarItems=used.filter(({req})=>req.operand==='DIST' || (common && !isRmsSpot(req)));
+  const fdDistortionRows=scalarItems.filter(({req})=>req.operand==='DIST').length;
+  if (scalarItems.length) {
+    const delta=steps();
+    if (delta.length!==n || !delta.every(Number.isFinite)) return {reason:'step'};
+    const probes=delta.map((h,col)=>{
+      if (!h) return rows;
+      const point=x.slice(); point[col]+=h;
+      return project(point)?.[config];
+    });
+    for (const {req} of scalarItems) {
+      const key=req.operand+'|'+String(req.param1??'');
+      if (para.has(key)) continue;
+      const op={...req,configId:config};
+      const distortion=req.operand==='DIST';
+      const measure=(data:any[])=>distortion
+        ? editor.calculateDistortionAtMaxFieldAsync(op,data,undefined,{candidate:true})
+        : editor.surfaceFirstOrder(op,data)?.[req.operand];
+      const valid=(v:number)=>Number.isFinite(v) && (!distortion || Math.abs(v)<1e9);
+      const reason=distortion?'distortion':'first-order';
+      const value=await measure(rows);
+      if (!valid(value)) return {reason};
+      const gradient:number[]=[];
+      for (const [col,h] of delta.entries()) {
+        if (!h) {gradient.push(0); continue;}
+        const probe=probes[col];
+        if (!probe) return {reason};
+        if (distortion) await checkpoint?.();
+        const shifted=await measure(probe);
+        if (!valid(shifted)) return {reason};
+        gradient.push((shifted-value)/h);
+      }
+      if (!gradient.every(Number.isFinite)) return {reason};
+      para.set(key,{value,gradient});
+    }
+  }
   if (common) {
     const plan=surfaceColumns(vars,x,rows,config,project);
     if (!plan) return {reason:'surface-variables'};
-    // Continuous first-order constraints are inexpensive. Use the standard
-    // bounded step for these rows and AD through re-aiming for every spot.
-    const delta=steps();
-    if (delta.length!==n || !delta.every(Number.isFinite)) return {reason:'step'};
-    for (const {req} of used) {
-      if (isRmsSpot(req)) continue;
-      const key=req.operand+'|'+String(req.param1??'');
-      if (para.has(key)) continue;
-      const metric=(data:any[])=>editor.surfaceFirstOrder({...req,configId:config},data)?.[req.operand];
-      const value=metric(rows);
-      const gradient=delta.map((h,col)=>{
-        if (!h) return 0;
-        const point=x.slice();point[col]+=h;
-        const projected=project(point)?.[config];
-        return projected?(metric(projected)-value)/h:NaN;
-      });
-      if (!Number.isFinite(value) || !gradient.every(Number.isFinite)) return {reason:'first-order'};
-      para.set(key,{value,gradient});
-    }
     const measure=async(item:Item)=>{
       const r=await editor.surfaceSpotGradient({...item.req,configId:config},rows,plan.names,pool);
       if (r?.gradient) values.set(item,projectSpot(r,plan));
@@ -321,7 +342,7 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
   const jacobian=J.concat(C);
   if (!jacobian.every(row=>row.length===n && row.every(Number.isFinite))) return {reason:'invalid'};
   const normal=common ? spotNormalMatrix(used,values,J,limit) : null;
-  return {jacobian,adSpotRows:values.size-offTarget.size,fdSpotRows:offTarget.size,normal};
+  return {jacobian,adSpotRows:values.size-offTarget.size,fdSpotRows:offTarget.size,fdDistortionRows,normal};
 }
 
 // For a pure RMS objective, differentiating one positive length loses changes

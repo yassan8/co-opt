@@ -377,8 +377,10 @@ test('native cell controls round-trip through the two sheets and console and dri
   const load=async(data:unknown)=>{await page.evaluate(async data=>{await (window as any).__loadAllDataObjectIntoApp(data,{filename:'singlet.json'});},data);};
   await load(project);
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
-  if(await nav.count()) await nav.first().click();
-  const open=(name:string)=>page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+name+'$')}).click();
+  const open=async(name:string)=>{
+    if(await nav.isVisible()) await nav.click();
+    await page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+name+'$')}).click({timeout:10000});
+  };
   await open('拡張データエディタ');
   const ext=page.getByRole('region',{name:'拡張データエディタ',exact:true});
   await expect(ext.getByRole('region',{name:'面形状・係数'})).toBeVisible();

@@ -10979,6 +10979,9 @@ const collectLegacyCrossRays = async (
         const finalBest = finalTableScore;
         const aborted = tsAborted || !!w.__cooptOptimizeStopRequested;
         if (aborted) currentExecution()?.mark('cancelled');
+        const limitsUnmet = !aborted && tsResult?.termination === 'no-feasible-step';
+        const limitsLabel = limitsUnmet && Array.isArray(tsResult.unmetOperands)
+          ? tsResult.unmetOperands.join(', ') : '';
         recordAnalysisResult('optimize', {
           method: optMethod, iterations: tsIterations, variables: tsResult?.variables, aborted,
           requirements: countActiveRequirements(systemRequirementsRows, false),
@@ -10989,7 +10992,10 @@ const collectLegacyCrossRays = async (
           ...prev,
           status: aborted ? 'stopped' : 'done',
           phase: aborted ? 'stopped' : 'done',
-          issue: aborted ? 'Stopped by user' : '-',
+          limitsUnmet,
+          issue: aborted ? 'Stopped by user' : limitsUnmet
+            ? [limitsLabel, uiText('No trial met all constraints. Check the limits and variable bounds.')].filter(Boolean).join(' · ')
+            : '-',
           iterations: Number.isFinite(tsIterations) ? tsIterations : prev.iterations,
           variableCount: Number.isFinite(Number(tsResult?.variables)) ? Number(tsResult.variables) : prev.variableCount,
           requirementCount: countActiveRequirements(systemRequirementsRows, false),
@@ -11252,7 +11258,7 @@ const collectLegacyCrossRays = async (
             + (Number.isFinite(optimizeDisplayScore) ? optimizeDisplayScore : '-')
             + ' · ' + computeLabel
             + (optCompute ? ' · ' + optCompute.engines.join(' + ') : '')
-            + (optimizeStateStatus === 'error' ? ' · ' + optimizeState.issue : '');
+            + (optimizeState.issue && !['-', 'Stopped by user'].includes(optimizeState.issue) ? ' · ' + optimizeState.issue : '');
         }} />
         <OptimizerPanel
           running={optRunning} stopping={optStopRequested}
@@ -11260,7 +11266,7 @@ const collectLegacyCrossRays = async (
           percent={percent} elapsed={optLastRunMs} method={optMethod} grid={optRunGrid}
           completed={Number(optRunning && !optimizeHasTerminalStatus ? optimizeState.completedIterations ?? 0 : optimizeState.iterations ?? 0)}
           limit={optimizeStateStatus === 'idle' ? optMaxIterations : optimizeState.runLimit ?? optMaxIterations}
-          score={optimizeDisplayScore} best={optimizeDisplayBest} issue={optimizeState.issue}
+          score={optimizeDisplayScore} best={optimizeDisplayBest} issue={optimizeState.issue} limitsUnmet={optimizeState.limitsUnmet}
           accepted={Number(optimizeState.acceptCount || 0)} rejected={Number(optimizeState.rejectCount || 0)}
           glass={optimizeState.glassDecisions}
           onRun={() => { if (!primaryRun.current) startOptimization(); }} onStop={requestOptimizeStop}

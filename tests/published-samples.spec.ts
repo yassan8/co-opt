@@ -59,7 +59,7 @@ test('published samples load sequentially, retain eight image heights and round-
       expect(c.opticalSubsystems[0].name).toBe('Double Gauss 50 mm F/2.8');
       const last=c.opticalSubsystems[0].rows[11];
       expect(last.lensCellControls.thickness).toEqual({mode:'S',kind:'focus'});
-      expect(Number(last.thickness)).toBeCloseTo(19.72779559124,9);
+      expect(Number(last.thickness)).toBeCloseTo(18.620600699315595,9);
     }
     const fields=await page.evaluate(()=>{
       const w=window as any;

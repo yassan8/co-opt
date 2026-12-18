@@ -25,6 +25,7 @@ type Props = {
   glass?: { accepted: number; rejected: number; lastChange?: string };
   elapsed: number | null;
   issue?: string;
+  limitsUnmet?: boolean;
   onRun: () => void;
   onStop: () => void;
   settings: ReactNode;
@@ -52,6 +53,7 @@ const names: Record<string, string> = {
 
 export function OptimizerPanel(p: Props) {
   const [compact, setCompact] = useState(false);
+  const unmet = p.state === 'done' && p.limitsUnmet;
   const body = useRef<HTMLDivElement>(null);
   // Notify only this workspace on state changes, even when the panel is folded.
   useEffect(() => {
@@ -104,8 +106,8 @@ export function OptimizerPanel(p: Props) {
         <div className="optimize-progress-heading">
           <h1>{t('Optimize Progress')}</h1>
           <span role="status" data-optimize-state={p.state}
-            className={'optimize-progress-status' + (p.state === 'error' ? ' is-error' : p.state === 'done' ? ' is-complete' : '')}>
-            {p.status}
+            className={'optimize-progress-status' + (p.state === 'error' || unmet ? ' is-error' : p.state === 'done' ? ' is-complete' : '')}>
+            {unmet ? t('Constraints unmet') : p.status}
           </span>
           <span className="optimize-iterations" title={t('Completed iterations / limit')}>
             {t('Iteration')} <b>{p.completed} / {p.limit}</b>

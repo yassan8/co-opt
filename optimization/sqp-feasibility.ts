@@ -141,9 +141,10 @@ export async function restoreSqpFeasibility(
             for (let col = 0; col < point.length; col++) {
                 const h = 1e-5 * Math.max(1e-8, Math.abs(point[col]), scales[col]);
                 const probe = point.slice();
-                probe[col] = clamp(point[col] + h, col);
-                if (probe[col] === point[col]) probe[col] = clamp(point[col] - h, col);
-                const step = probe[col] - point[col];
+                // A point just inside an upper bound can have only a few
+                // ulps of room. Use the full inward step when possible.
+                const step = boundedDifferenceStep(point[col], h, bounds[col]);
+                probe[col] += step;
                 if (!step) continue;
                 const sample = await evaluate(probe);
                 if (sample.length !== residuals.length || !sample.every(Number.isFinite)) return null;

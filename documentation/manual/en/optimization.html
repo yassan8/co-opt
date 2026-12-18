@@ -2,7 +2,7 @@
 <!-- src/app/App.tsx -->
 <h2 id="s3-1">Preparation for Optimization</h2>
 <figure>
-<img src="../images/en-optimization-0-b6b836c202eb.png" alt="Figure 51. The optimization window" loading="lazy">
+<img src="../images/en-optimization-0-8b952add0e78.png" alt="Figure 51. The optimization window" loading="lazy">
 <figcaption>
 <p>Figure 51. The optimization window</p>
 </figcaption>
@@ -16,16 +16,19 @@
 <p>Just having the initial Score displayed does not mean the optimization is complete. Apply the best values to recheck the optical system and Requirements. Increasing the number of design variables does not always improve the solution; local minima or failure to find a solution may occur.</p>
 <h3 id="double-gauss">Optimize a double Gauss lens</h3>
 <p>Choose File → Examples → Double Gauss Optimization Start.json. The initial design is a 50 mm f/2.8 lens with six elements in four groups. Evaluate the F, d and C lines at eight image heights equally spaced from 0 to 21.633 mm, including both endpoints.</p>
-<p>In Requirements, select the annular spot in row 3 and open Condition breakdown 8 × 3. Each cell shows a spot RMS radius relative to the chief ray at that field and wavelength. Current reports the largest of the 24 radii, initially 125.355409 µm. An exclamation point beside a number means it exceeds the 10 µm target. <a href="requirements.html#blocked-chief">Check the clear aperture if a cell shows FAIL.</a></p>
+<p>In Requirements, select the annular spot in row 3 and open Condition breakdown 8 × 3. Each cell shows a spot RMS radius relative to the chief ray at that field and wavelength. Current reports the largest of the 24 radii, initially 115.116678 µm. An exclamation point beside a number means it exceeds the 10 µm target. <a href="requirements.html#blocked-chief">Check the clear aperture if a cell shows FAIL.</a></p>
 <figure>
-<img src="../images/en-optimization-1-721ef2c2562f.png" loading="lazy" alt="Spot radii for the eight field heights and three wavelengths of the double Gauss">
-<figcaption>Initial spot values. At 21.633 mm for the F line, 482 of 1,024 rays reach the image, including the chief ray.</figcaption>
+<img src="../images/en-optimization-1-24bbd33aca5a.png" loading="lazy" alt="Spot radii for the eight field heights and three wavelengths of the double Gauss">
+<figcaption>Initial spot values. At 21.633 mm for the F line, 470 of 1,024 rays reach the image, including the chief ray.</figcaption>
 </figure>
-<p>Run KKT-SQP for 10 iterations with a 32 × 32 grid, automatic differentiation and hard constraints enabled. The 21 variables comprise 10 radii, 10 axial spacings and the stop radius. The S mark on the spacing following S11 denotes a paraxial focus solve at the d line. The initial distance to image plane S12 is 19.727796 mm and follows the focus at each trial. The optimization score sums the positive excess over 10 µm across the 24 conditions. After optimization, check the largest radius and the d-line constraints of 49.95–50.05 mm focal length and f/2.8. Changing a spacing ahead of the stop also moves the stop.</p>
+<p>Run KKT-SQP for 10 iterations with a 32 × 32 grid, automatic differentiation and hard constraints enabled. The 21 variables comprise 10 radii, 10 axial spacings and the stop radius. The S mark on the spacing following S11 denotes a paraxial focus solve at the d line. The distance to image plane S12 starts at 18.620601 mm and follows the focus at each trial. Changing a spacing ahead of the stop also moves the stop.</p>
+<p>The d-line focal length of 49.95–50.05 mm and image-side f/2.8 are required. Row 5 treats distortion (DIST) as an objective with a 1.5% upper target and a weight of 1. A trial can be accepted above 1.5% if other improvements compensate. Check distortion and the maximum spot radius separately after the run.</p>
+<p>In the outer field of this example, the front apertures clip the chief ray at the angle derived from the ideal image height. DIST includes an approximation for that ray and a correction for the near-axis offset. The spot calculation solves for the angle that places the chief ray at the specified real image height.</p>
+<p>If you see “Constraints unmet”, check the limits on the listed operands and the bounds on the variables. The search did not find a trial satisfying all required limits.</p>
 <h3 id="accepted-score">Follow an accepted design</h3>
-<p>Place Requirements beside Optimize and start the run. The initial double Gauss design has a maximum annular RMS radius of 125.355409 µm and a <a href="requirements.html#score">total score</a> of 1984.882318. Each accepted step updates Current, Status, Score and the breakdown together. A rejected trial leaves the table unchanged.</p>
+<p>Place Requirements beside Optimize. Initially the excess over 10 µm summed across the 24 spots is 1859.889354. Distortion is 12.235239%, contributing 10.735239 above the target. Adding the unrounded values gives a <a href="requirements.html#score">total score</a> of 1870.624592. Each accepted step updates Current, Status, Score and the breakdown together. A rejected trial leaves the table unchanged.</p>
 <figure>
-<img src="../images/en-optimization-2-0b757a410cb0.png" loading="lazy" alt="Matching scores in Requirements and Optimize during an accepted step">
+<img src="../images/en-optimization-2-14dcb8e7d9e4.png" loading="lazy" alt="Matching scores in Requirements and Optimize during an accepted step">
 <figcaption>Compare Total score above the table with Score in Optimize. The applied design is evaluated again at the end of the run.</figcaption>
 </figure>
 <p>During the run, the displayed values use the optimizer’s sampling grid. At the end, both windows use the sampling saved in Requirements. Different grid sizes can change the value between the last accepted step and the final evaluation.</p>

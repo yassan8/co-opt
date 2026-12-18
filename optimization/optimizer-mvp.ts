@@ -9683,7 +9683,7 @@ export async function runOptimizationMVP(options = {}) {
       }
       const spotGroups = Array.from(optimizerSpotGroups(residualItems, new Map()).values());
       const parallelOperands = new Set<string>([...primaryMetricKeys, ...Object.keys(dimensionOperations),
-        'EFFL', 'PP1', 'PP2', 'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT']);
+        'EFFL', 'PP1', 'PP2', 'DIST', 'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT']);
       const fastSampling = (globalThis as any).__cooptMeritFastMode;
       const nativeSpotHost = hasOpticalHost();
       if ((nativeSpotHost || (opticalWorkersEnabled() && navigator.hardwareConcurrency > 1))
@@ -9709,6 +9709,7 @@ export async function runOptimizationMVP(options = {}) {
             return result.metrics;
           } : undefined);
       }
+      let checkReferences = false;
       const parallelSpots = async (candidates: Array<Record<string, any[]> | undefined>) => {
         const pool = sqpSpotPool;
         if (!pool || pool.closed || !candidates.length) return null;
@@ -9717,6 +9718,13 @@ export async function runOptimizationMVP(options = {}) {
         const savedSeeds = new Map(fastSampling.imageHeightAngleSeeds);
         const stopTimer = setInterval(() => { if (shouldStopKKT()) pool.dispose('stop'); }, 50);
         try {
+          // Once a trial loses its chief ray, test those references before
+          // tracing entire pupils on the following line search candidates.
+          if (checkReferences && candidates.length===1 && !candidates[0]) {
+            bumpOptimizerProfileCount('kktChiefChecks');
+            await editor.checkSpotReferences(spotGroups.flatMap(group=>group.map(({item})=>
+              ({...item.req,configId:String(item.configId)}))),pool);
+          }
           const columns = await Promise.all(candidates.map(async candidate => {
             const cache = new Map<string, number>();
             await Promise.all(spotGroups.map(async group => {
@@ -9894,7 +9902,10 @@ export async function runOptimizationMVP(options = {}) {
           if (!overlapSpot) await mtfDone;
           try {
             await prefetchOptimizerAsyncRequirementGroups(editor, items, operandValueCache, taPool, checkpoint);
-            if (!evalPolicy?.constraintsOnly && !operandValueCache.size && sqpSpotPool && !sqpSpotPool.closed) {
+            // Other operands (e.g. DIST) may already have been prefetched.
+            // Only a seeded spot column should bypass the worker batch.
+            if (!evalPolicy?.constraintsOnly && sqpSpotPool && !sqpSpotPool.closed
+                && spotGroups.every(g=>g.every(e=>!operandValueCache.has(e.cacheKey)))) {
               const columns = await parallelSpots([undefined]);
               columns?.[0].forEach((value, key) => operandValueCache.set(key, value));
             }
@@ -10049,8 +10060,11 @@ export async function runOptimizationMVP(options = {}) {
         && residualItems.some(({req}) => !isRequirementLimit(req) && isRmsSpot(req))
         && targetConfigIds.length === 1 && !catVars.length && !escapeMinima.length
         && residualItems.every(({req}) => isRequirementLimit(req)
-          ? primaryMetricKeys.includes(req.operand)
-          : isRmsSpot(req));
+          ? (primaryMetricKeys.includes(req.operand) || req.operand === 'DIST')
+          : isRmsSpot(req) || req.operand === 'DIST');
+      const restoreEdgeLimit = useKktSqp && singlePassSpots
+        && residualItems.some(({req}) => req.operand === 'DIST' && isRequirementLimit(req));
+      let noFeasibleStep = false;
       // Use a private copy only for a single, directly mapped prescription.
       // Check the first projected point against the complete evaluator before
       // enabling this path. All line search and final scores remain independent.
@@ -10068,11 +10082,13 @@ export async function runOptimizationMVP(options = {}) {
             variables:vars, config:String(targetConfigIds[0]), project:buildNativeCandidateRows,
             limits:residualItems.filter(it=>isRequirementLimit(it.req)),
             measure:(req,rows)=>window.meritFunctionEditor.surfaceFirstOrder(req,rows),
+            distortion:(req,rows)=>window.meritFunctionEditor.calculateDistortionAtMaxFieldAsync(
+              req, rows, undefined, {candidate:true}),
           });
         }
         if (!trialLimits) return full();
         await checkpoint();
-        const direct = trialLimits(candidate);
+        const direct = await trialLimits(candidate);
         if (!direct) {
           // A singular trial (e.g. a vanishing pupil) need not invalidate
           // a cell mapping already verified at a regular point.
@@ -10221,6 +10237,7 @@ export async function runOptimizationMVP(options = {}) {
         try { return await evaluate(); } catch (error) {
           if (!commonSpots || !rejectedSpotTrial(error) || shouldStopKKT()) throw error;
           bumpOptimizerProfileCount('kktUntraceableTrials');
+          if ((error as any).diagnostic?.code === 'REFERENCE_UNAVAILABLE') checkReferences = true;
           if (__profile) __profile.lastRejectedSpot = (error as any).diagnostic;
           return null;
         }
@@ -12945,7 +12962,8 @@ export async function runOptimizationMVP(options = {}) {
                   bumpOptimizerProfileCount('kktAdColumns', n);
                   bumpOptimizerProfileCount('kktAdSpotRows', result.adSpotRows);
                   bumpOptimizerProfileCount('kktFdSpotRows', result.fdSpotRows);
-                  if (result.fdSpotRows) bumpOptimizerProfileCount('kktMixedJacobianCalls');
+                  if (result.fdDistortionRows) bumpOptimizerProfileCount('kktFdDistortionRows', result.fdDistortionRows);
+                  if (result.fdSpotRows || result.fdDistortionRows) bumpOptimizerProfileCount('kktMixedJacobianCalls');
                   if (surfaceAd) bumpOptimizerProfileCount('kktAdSurfaceRows', result.adSpotRows);
                   else if (!pool?.native) bumpOptimizerProfileCount('kktAdWasmJobs', spotGroups.length);
                 } else {
@@ -13563,11 +13581,30 @@ export async function runOptimizationMVP(options = {}) {
 
         let lastAlpha = 0; // Track last alpha tried for progress reporting
         const lineSearchCurrentXKey = buildKktXKey(currentX);
+        const repairEdge = restoreEdgeLimit && !preFeasible && currentConstraints.length===kktRequirementIneqCount;
+        let triedStarts = false;
+        let reachedLimits = false;
         const feasibleTrial = async (x: number[]) => {
           const bounded = clampToBounds(x);
           if (!enforceRequiredLimits || !currentConstraints.length) return bounded;
-          return restoreSqpFeasibility(bounded, hardConstraintRows, trustScales, varBounds, projectLimits,
+          let point = await restoreSqpFeasibility(bounded, hardConstraintRows, trustScales, varBounds, projectLimits,
             exactEqualityStarts);
+          if (!point && repairEdge && !triedStarts) {
+            // A poor local linearization at a box face can miss a valid
+            // start. Recompute the hard rows at the current design and at
+            // the box centre, without accepting either until the full check.
+            triedStarts = true;
+            const mid = interiorStart(currentX,varBounds,0);
+            const starts = mid && mid.some((v,i)=>v!==currentX[i]) ? [currentX,mid] : [currentX];
+            for (const seed of starts) {
+              bumpOptimizerProfileCount('kktLimitRestarts');
+              point = await restoreSqpFeasibility(seed,null,trustScales,varBounds,projectLimits,
+                exactEqualityStarts,24);
+              if (point) break;
+            }
+          }
+          if (point) reachedLimits = true;
+          return point;
         };
         const respectsLimits = (base) => !enforceRequiredLimits || (base?.constraints?.length === currentConstraints.length
           && base.constraints.every(value => Number.isFinite(value) && value <= 0));
@@ -13593,7 +13630,13 @@ export async function runOptimizationMVP(options = {}) {
             || (!preFeasible && ((violation <= 1e-6 && (costOk || scoreOk))
               || (violation < currentMaxViol - 1e-9 && costOk && scoreOk)));
         };
-        for (const alpha of factors(run, backtrackLimit, kktSqpStepLookahead, () => accepted, () => allowSqpLookahead)) {
+        // A valid design may be very close to the edge of the clear pupil.
+        // Try smaller steps only while all projected candidates are blocked.
+        const edgeSteps = useKktSqp && commonSpots && preFeasible && opts?.kktSqpLineSearchMaxBacktrack == null;
+        const searchCount = edgeSteps ? Math.min(lineSearchMaxBacktrack, Math.max(backtrackLimit,12)) : backtrackLimit;
+        let blockedTrials = 0;
+        for (const alpha of factors(run, searchCount, kktSqpStepLookahead, () => accepted, () => allowSqpLookahead)) {
+          if (alpha < 2 ** (1-backtrackLimit) && (!blockedTrials || blockedTrials < lineSearchTriedKeys.size-1)) break;
           const isLookaheadAlpha = useKktSqp && alpha > 1;
           if (isLookaheadAlpha && !allowSqpLookahead) continue;
           const trialX = await feasibleTrial(Core
@@ -13616,7 +13659,7 @@ export async function runOptimizationMVP(options = {}) {
           }
           const actualDxStep = trialX.map((value, index) => value - currentX[index]);
           let aug1 = await tryOpticalStep(() => evalAugmentedResiduals(trialX, lambdaVec, mu, currentMaxViol));
-          if (!aug1) continue;
+          if (!aug1) { blockedTrials++; continue; }
           let r1 = aug1.residuals;
           let cost1 = useKktSqp || projectedAl
             ? evaluateSqpFilterMerit(aug1.base, mu)
@@ -13766,8 +13809,13 @@ export async function runOptimizationMVP(options = {}) {
               break;
             }
           }
-          const allowExpensiveScoreProbe = iter < kktSqpScoreProbeMaxIter
-            || currentMaxViol >= kktSqpScoreProbeMinViolation;
+          // Every score probe requires a feasible point first. If the
+          // constrained direction, backtracking, two restarts and gradient
+          // recovery all missed, probing both sides of each coordinate at
+          // the unchanged design can repeat thousands of failed projections.
+          noFeasibleStep = repairEdge && triedStarts && !reachedLimits && !accepted;
+          const allowExpensiveScoreProbe = !noFeasibleStep && (iter < kktSqpScoreProbeMaxIter
+            || currentMaxViol >= kktSqpScoreProbeMinViolation);
           if (!accepted && (kktRejectStreak + 1) >= kktSqpScoreProbeRejectStreak && allowExpensiveScoreProbe) {
             const scoreGradient = new Array(n).fill(0);
             let coordinateBestScore = score0;
@@ -13798,8 +13846,15 @@ export async function runOptimizationMVP(options = {}) {
               const variable = { id: varIds[col], key: vars[col]?.key, value: currentX[col] };
               const step = finiteDifferenceStepForVar(variable);
               if (!Number.isFinite(step) || step <= 0) continue;
-              const plusX = await feasibleTrial(currentX.map((value, index) => index === col ? value + step : value)) ?? currentX;
-              const minusX = await feasibleTrial(currentX.map((value, index) => index === col ? value - step : value)) ?? currentX;
+              // A clipped step at a box face can be just a few ulps. Do
+              // not let it trigger a full trace or a false coordinate win.
+              const probeAt = async (h:number) => {
+                const shifted = clampToBounds(currentX.map((value,index)=>index===col ? value+h : value));
+                if (Math.abs(shifted[col]-currentX[col]) <= step*1e-6) return currentX;
+                return await feasibleTrial(shifted) ?? currentX;
+              };
+              const plusX = await probeAt(step);
+              const minusX = await probeAt(-step);
               const plusKey = buildKktXKey(plusX);
               const minusKey = buildKktXKey(minusX);
               if (plusKey === currentXKey && minusKey === currentXKey) {
@@ -14125,7 +14180,7 @@ export async function runOptimizationMVP(options = {}) {
           // A small accepted line-search factor means the current trust region
           // overestimates this local model. Start the next iteration near the
           // proven step rather than re-evaluating the same rejected full steps.
-          if (acceptedAlpha < 0.5 && (!useKktSqp || kktSqpShrinkTrustOnBacktrack)) {
+          if (acceptedAlpha < 0.5 && (!useKktSqp || kktSqpShrinkTrustOnBacktrack || (edgeSteps && blockedTrials>0))) {
             trustRegionDeltaEff = Math.max(0.01, trustRegionDeltaEff * acceptedAlpha);
           }
 
@@ -14702,6 +14757,10 @@ export async function runOptimizationMVP(options = {}) {
           } catch (_) {}
           await nextFrame();
         }
+        if (noFeasibleStep) {
+          bumpOptimizerProfileCount('kktNoFeasibleStep');
+          break;
+        }
         } finally {
           if (__profile && __profile.counts) {
             __profile.counts.kktIterCount = (Number(__profile.counts.kktIterCount) || 0) + 1;
@@ -14933,6 +14992,11 @@ export async function runOptimizationMVP(options = {}) {
         hardViolations: bestFinalEval?.hardViolations ?? [],
         softViolations: bestFinalEval?.softViolations ?? [],
         strictValidation,
+        ...(noFeasibleStep && !finalFeasible && !shouldStopKKT() ? {
+          termination:'no-feasible-step',
+          unmetOperands:Array.from(new Set(residualItems.filter(({req},i)=>
+            isRequirementLimit(req) && verificationEval?.readings?.[2*i+1] > 0).map(({req})=>req.operand))),
+        } : {}),
         ...doneUiSnapshot
       };
     } catch (e: any) {
