@@ -1866,6 +1866,45 @@ class MeritFunctionEditor {
         return { total: totalMerit, terms };
     }
 
+    // The value and the SQP Jacobian use the same prescription, catalog
+    // wavelength, physical aperture, and choice of moving or fixed radii.
+    powerOperand(operand:any, opticalSystemData:any[], names:string[] = []) {
+        const operandType=String(operand.operand).trim().toUpperCase();
+        if (!isZoneMetric(operandType)) throw Error('Expected a power operand');
+        const {source}=this.getConfigTablesByConfigId(operand.configId,{preferConfigTables:true});
+        const metric=zoneMetrics[operandType];
+        const wavelength=this.getSystemWavelengthFromOperandOrPrimary(operand,source);
+        const interval=String(operand.param4??'').trim();
+        const selection='mode' in metric
+          ? {powerMode:metric.mode,...(metric.mode==='equivalent'?{surfaceIndex:Number(operand.param3)}:{})}
+          : {powerMode:String(operand.param2??''),surfaceIndex:Number(operand.param3),powerReference:metric.reference,
+             ...(interval.startsWith('zone:')?{zoneId:interval.slice(5)}:{innerMm:Number(interval||0),
+               ...(String(operand.param5??'').trim()?{outerMm:Number(operand.param5)}:{})})};
+        const imageSpace=['IMAGE_DPTR','DEFOCUS_DPTR'].includes(operandType)
+            ? wavefrontSystemData(operand.configId)?.imageSpace : undefined;
+        const request=resolveZone({config:{source,systemData:{imageSpace}},rows:opticalSystemData},{
+            op:'zonePower',version:1,wavelengthNm:wavelength*1000,...selection,
+        },getRefractiveIndex);
+        // Other elements have zero partials for an isolated lens. The
+        // incident index belongs to a fixed catalog glass for this trial.
+        const isolated=selection.powerMode==='lens'||selection.powerMode==='equivalent';
+        const i=Number(operand.param3)-1;
+        const pair=isolated?request.surfaces.slice(i,i+2):[];
+        const variables=isolated?names.filter(key=>pair.some(face=>key.startsWith(face.surfaceId+'.'))):names;
+        if(variables.length)request.gradient={mode:'adRequired',variables};
+        const {result,backend}=invokeZone(request,requirementWasm());
+        const row=result.rows.find((r:any)=>r.id===metric.measure);
+        if(!Number.isFinite(row?.value)) throw Error('Invalid zone power');
+        const gradient=names.map(key=>{
+            const col=variables.indexOf(key);
+            return col<0?0:row.derivatives?.[col];
+        });
+        if(!gradient.every(Number.isFinite)) throw Error('Missing power derivative');
+        usedRequirementKernel(operandType);
+        this.executionOwner?.response?.('Zone power',{backend});
+        return {value:row.value,gradient};
+    }
+
     calculateOperandValue(operand: any): number {
         if (!operand || !operand.operand) return 0;
         if (isConnectedOperand(operand.operand) || isDiagramMetric(operand.operand)) return NaN; // These analyses use the async Requirements evaluator.
@@ -1880,23 +1919,7 @@ class MeritFunctionEditor {
         // In afocal mode keep failed rays invalid. The async evaluator handles these three operands.
         if (['ZERN_COEFF','OPD_RMS_WAVES','OPD_RMS_UM'].includes(operandType)
             && wavefrontSystemData(operand.configId)?.imageSpace==='afocal') return NaN;
-        if (isZoneMetric(operandType)) {
-            const {source}=this.getConfigTablesByConfigId(operand.configId,{preferConfigTables:true});
-            const metric=zoneMetrics[operandType];
-            const wavelength=this.getSystemWavelengthFromOperandOrPrimary(operand,source);
-            const request=resolveZone({config:{source},rows:opticalSystemData},{
-                op:'zonePower',version:1,wavelengthNm:wavelength*1000,powerMode:String(operand.param2??''),
-                surfaceIndex:Number(operand.param3),innerMm:Number(operand.param4||0),
-                ...(String(operand.param5??'').trim()?{outerMm:Number(operand.param5)}:{}),
-                powerReference:metric.reference,
-            },getRefractiveIndex);
-            const {result,backend}=invokeZone(request,requirementWasm());
-            const value=result.rows.find((r:any)=>r.id===metric.measure)?.value;
-            if(!Number.isFinite(value)) throw Error('Invalid zone power');
-            usedRequirementKernel(operandType);
-            this.executionOwner?.response?.('Zone power',{backend});
-            return value;
-        }
+        if (isZoneMetric(operandType)) return this.powerOperand(operand,opticalSystemData).value;
         const usesWeightedAllWavelengths = [
             'FL', 'EFL', 'EFFL', 'PP1', 'PP2', 'BFL',
             'IMD', 'BEXP', 'EXPD', 'EXPP', 'ENPD', 'ENPP', 'ENPM',
@@ -4305,13 +4328,23 @@ class MeritFunctionEditor {
             normal:withNormal?Array.from(result.subarray(1+n)):null};
     }
 
-    async checkSpotReferences(operands:any[],pool:import('../../optimization/optimizer-spot-pool.ts').OptimizerSpotPool) {
+    async checkSpotReferences(operands:any[],pool:import('../../optimization/optimizer-spot-pool.ts').OptimizerSpotPool,
+        first=-1, remember?:(index:number)=>void) {
         if (!operands.length) return;
         const data = this.getOpticalSystemDataByConfigId(operands[0].configId);
         if (!this.usesSurfaceSpot(data,operands[0])) return;
-        // Drain every reply before moving to a different design.
-        const checked=await Promise.allSettled(operands.map(op=>this.poolSurfaceSpot(op,data,pool,undefined,false,true)));
-        for (const result of checked) if (result.status==='rejected') throw result.reason;
+        // The previous obstruction guides the order only. Re-trace that
+        // chief on this exact candidate. If it passes, verify all others.
+        const probe=(op:any)=>this.poolSurfaceSpot(op,data,pool,undefined,false,true);
+        if (operands[first]) {
+            try { await probe(operands[first]); }
+            catch (error) { remember?.(first); throw error; }
+        }
+        const checked=await Promise.allSettled(operands.map((op,i)=>i===first?null:probe(op)));
+        for (const [index,result] of checked.entries()) if (result.status==='rejected') {
+            remember?.(index);
+            throw result.reason;
+        }
     }
 
     surfaceSpotGradient(operand: any, data: any[], variables: string[],

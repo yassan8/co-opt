@@ -21,6 +21,7 @@
 <h2 id="zones">Design concentric aspheric zones</h2>
 <ol><li>Choose Multi-zone asphere in the lens data editor and open the extended editor. Two initial zones meet halfway to the clear radius.</li>
 <li>Split the selected zone or merge it with its inner neighbour. Keep 1–20 zones. Inner radii increase from zero. The final radius comes from the clear aperture.</li>
+<li>Mark the inner or outer radius V. Adjacent zones share a single variable for their common edge. The axis stays fixed. The last V controls the clear radius in the lens data editor, where you can edit the value and limits.</li>
 <li>Set c, k and A2 through A12 in even orders. Mark coefficients V for optimization. Each zone is shifted in sag to meet the previous one. Slopes may differ. A ray exactly on an edge uses the outer normal.</li>
 <li>For a power target select the zone, basis, reference, wavelength and target in diopters. Solve for c adjusts only its curvature to match the area mean. Confirm with Apply.</li></ol>
 <p>For example, take an air to N-BK7 surface with a 3 mm clear radius and a 1.5 mm join. At the d line, surface powers of 20 D inside and 22 D outside give a full-area mean of 21.5 D. See the <a href="spherical.html#power">power profile</a> and <a href="requirements.html#zones">zone metrics</a>.</p>

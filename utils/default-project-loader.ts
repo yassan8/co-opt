@@ -7,8 +7,11 @@ const EXAMPLE_PROJECT_MODULES = import.meta.env.DEV
       '../Examples/JPA1981042208_ex1.json',
       '../Examples/Cooke Triplet Start.json',
       '../Examples/Double Gauss Optimization Start.json',
+      '../Examples/Multi-zone Asphere Optimization Start.json',
       '../Examples/Afocal Telescope.json',
       '../Examples/Interferogram Two Paths.json',
+      '../Examples/Fizeau_Interferometer.json',
+      '../Examples/Mach-Zehnder Interferometer.json',
       '../Examples/US3834556_RETROFUCUS WIDE-ANGLE LENS SYSTEM_1／3.5.json',
       '../Examples/WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json',
     ], { eager: true, import: 'default' });

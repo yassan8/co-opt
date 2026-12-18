@@ -3,6 +3,7 @@
 <h2 id="power">Read power versus physical radius</h2>
 <p>Quantity switches between longitudinal aberration in mm, power in Dptr, and power relative to the paraxial value at each wavelength. The power plots use the physical radius on the selected surface in mm.</p>
 <ul><li>Surface only uses the refractive index step times circumferential curvature. With r and sag z in mm, F = 1000 (n′ − n) z′ / (r √(1 + z′²)). Use z″(0) on axis.</li>
+<li>Single lens traces axial parallel rays through the selected front and the next refracting surface in their original media. The power refers to the rear vertex.</li>
 <li>Entire system traces axial parallel rays and extends the emerging ray to the vertex plane of the final refracting interface. For outgoing angle u, height y in mm and exit index n′, F = −1000 n′ tan u / y. The on-axis limit comes from paraxial transfer.</li></ul>
 <p>Use rotational refracting surfaces and a centred train for system power. Dashes mark the selected surface’s zone edges. Profiles break at these edges and at invalid rays. Profile CSV saves all wavelengths and marks missing samples. This calculation differs from taking the reciprocal of a longitudinal focus shift.</p>
 <h2 id="command-example">Command example</h2>

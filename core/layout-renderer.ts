@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { rayLayer } from './layout-display';
 
+// Camera bounds follow the displayed canvas. Renderer.getSize() can contain
+// rounded CSS dimensions, especially for fractional MDI heights in WebKit.
+export function layoutViewportSize(renderer: Pick<THREE.WebGLRenderer, 'domElement' | 'getSize'>) {
+  const rect = renderer.domElement?.getBoundingClientRect?.();
+  if (rect && rect.width > 0 && rect.height > 0) return new THREE.Vector2(rect.width, rect.height);
+  return renderer.getSize(new THREE.Vector2());
+}
+
 /**
  * Use the same scene, camera and traced vertices when WebGL2 is unavailable.
  * In software mode large 3D surfaces use their exact profile and rim lines.

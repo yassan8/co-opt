@@ -1175,3 +1175,49 @@ test('zonePower uses the selected surface and wavelength, splits area at joins a
   await assert.rejects(run(model,{...q,fit:{targetDptr:22}}),/one zone/);
   await assert.rejects(run(model,{...q,profileSamples:30,fit:{targetDptr:22}}),/separately/);
 });
+
+test('multi-zone aperture and moving joins have unique variables, bounds and area derivatives',async()=>{
+  const {listDesignVariables,setDesignVariableValue,designVariableOptions}=await import('../optimization/design-variables.ts');
+  const model=read('Examples/Multi-zone Asphere Optimization Start.json');
+  const config=model.project.configurations.configurations[0],rows=config.opticalSubsystems[0].rows;
+  rows[1].lensCellControls={semidia:{mode:'V'}};
+  const params=listDesignVariables(config);
+  assert.equal(params.length,5);
+  const join=params.find(p=>p.id.endsWith('innerMm')).id;
+  const rim=params.find(p=>p.id.endsWith('semidia')).id;
+  const bounds=designVariableOptions(config,join).optimize;
+  assert.equal(bounds.min,.6);
+  assert.equal(bounds.max,2.4);
+  assert.ok(designVariableOptions(config,rim).optimize.min>1.2);
+  for(const bad of [0,3,4])assert.equal(setDesignVariableValue(config,join,bad),false);
+  assert.equal(setDesignVariableValue(config,rim,1.2),false);
+  assert.equal(setDesignVariableValue(config,join,1.5),true);
+  const q={op:'zonePower',powerMode:'surface',surfaceIndex:1,
+    gradient:{mode:'adRequired',variables:['demo-s1.base.zone.z2.innerMm','demo-s1.outerRadius']}};
+  const value=async opts=>row((await run(model,opts)).result,'meanDptr');
+  const c=rows[1].shape.base.zones[1].c;
+  // k=-1 gives F(r) = (nd-1)*1000*c / sqrt(1+c² r²).
+  const power=r=>(nd-1)*1000*c/Math.hypot(1,c*r);
+  const annulus=2*(nd-1)*1000*c/(Math.hypot(1,c*1.5)+Math.hypot(1,c*3));
+  const mean=19.5*.25+annulus*.75;
+  const whole=await value(q);
+  close(whole.value,mean,1e-9);
+  close(whole.derivatives[0],(19.5-power(1.5))/3,1e-9);
+  close(whole.derivatives[1],2*(power(3)-mean)/3,1e-9);
+  close((await value({...q,zoneId:'z2'})).value,annulus,1e-9);
+  await assert.rejects(run(model,{...q,zoneId:'z3'}),/Missing zone ID/);
+  await assert.rejects(run(model,{...q,zoneId:'z2',innerMm:1.5}),/zone ID/);
+  await assert.rejects(run(model,{...q,innerMm:1.5}),/NONSMOOTH_ZONE_LIMIT/);
+});
+
+test('multi-zone scalar lens, image and defocus powers follow saved distances and distinguish the back vertex',async()=>{
+  const model=zoneLens();
+  const scalar=async(powerMode,id,extra={})=>row((await run(model,{op:'zonePower',powerMode,...extra})).result,id).value;
+  close(await scalar('equivalent','equivalentDptr',{surfaceIndex:1}),20);
+  close(await scalar('image','imageDptr'),1000/46);
+  close(await scalar('defocus','defocusDptr'),1000/46-1000/(50-2/nd));
+  close(await scalar('lens','meanDptr',{surfaceIndex:1,zoneId:'z2'}),22.72833850476646,1e-8);
+  await assert.rejects(scalar('equivalent','equivalentDptr',{surfaceIndex:2}),/front surface/);
+  model.project.configurations.configurations[0].opticalSubsystems[0].rows[2].thickness=50-2/nd;
+  close(await scalar('defocus','defocusDptr'),0);
+});

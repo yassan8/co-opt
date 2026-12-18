@@ -1,6 +1,36 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
+// Recover the footprint of every tick from its screen position using the actual camera.
+function rulerCheck(){
+  const w=window as any,c=w.camera??w.getCamera();
+  const grid=document.querySelector<HTMLCanvasElement>('.layout-reference-grid')!;
+  const svg=document.querySelector<SVGSVGElement>('.layout-scale')!;
+  const plane=grid.dataset.plane!, axis=svg.dataset.scaleAxis;
+  const tick=Array.from(svg.querySelectorAll('line')).slice(1);
+  if(!axis||!plane.includes(axis)||tick.length!==11)return null;
+  const r=grid.getBoundingClientRect(),pitch=Number(grid.dataset.pitchMm);
+  const normal=plane==='XZ'?'y':plane==='YZ'?'x':'z';
+  const height=normal==='y'?Number(grid.dataset.floorMm):0;
+  const direction=c.getWorldDirection(c.position.clone()),a=axis.toLowerCase();
+  const pixels=tick.map(l=>new DOMPoint(l.x2.baseVal.value,l.y2.baseVal.value).matrixTransform(l.getScreenCTM()!));
+  const points=pixels.map(p=>{
+    const v=c.position.clone().set(2*(p.x-r.left)/r.width-1,1-2*(p.y-r.top)/r.height,0).unproject(c);
+    return v.addScaledVector(direction,(height-v[normal])/direction[normal]);
+  });
+  const mm=points[0].distanceTo(points[10]);
+  const deviation=Math.max(...points.flatMap(p=>plane.toLowerCase().split('').map(k=>
+    Math.abs(p[k]-Math.round(p[k]/pitch)*pitch))));
+  const stepError=Math.max(...points.slice(1).map((p,i)=>
+    Math.max(Math.abs(p.distanceTo(points[i])-pitch),Math.abs(Math.abs(p[a]-points[i][a])-pitch))));
+  const label=svg.querySelector('text')!.getBoundingClientRect();
+  const inside=label.top>=r.top && label.bottom<=r.bottom && label.left>=r.left && label.right<=r.right &&
+    tick.every(l=>{const p=l.getBoundingClientRect();return p.left>=r.left&&p.right<=r.right&&p.top>=r.top&&p.bottom<=r.bottom;});
+  const dx=pixels[10].x-pixels[0].x,dy=pixels[10].y-pixels[0].y;
+  return {plane,axis,mm,mark:Number(svg.dataset.lengthMm),pitch,deviation,stepError,inside,
+    angle:Math.atan2(dy,dx)*180/Math.PI,viewLengthPx:Math.hypot(dx,dy)};
+}
+
 async function checkAxisTargets(page: import('@playwright/test').Page, view: import('@playwright/test').Locator) {
   const colors = { X: 'rgb(198, 58, 50)', Y: 'rgb(25, 130, 71)', Z: 'rgb(48, 92, 206)' };
   for (const key of ['X', '-X', 'Y', '-Y', 'Z', '-Z']) {
@@ -24,7 +54,7 @@ async function checkAxisTargets(page: import('@playwright/test').Page, view: imp
   await page.mouse.move(10, 10);
 }
 
-test.use({locale:'ja-JP',viewport:{width:1450,height:910}});
+test.use({locale:'ja-JP',deviceScaleFactor:1.5,viewport:{width:1450,height:910}});
 for (const canvas of [false,true]) test('3D layout axes, fit and projected grid · '+(canvas?'software':'default'),async({page})=>{
   if (canvas) await page.addInitScript(()=>{
     const get=HTMLCanvasElement.prototype.getContext;
@@ -55,16 +85,35 @@ for (const canvas of [false,true]) test('3D layout axes, fit and projected grid 
   await expect(view).toBeVisible();
   await expect.poll(async()=>(await state()).rays.length).toBeGreaterThan(0);
   await expect(grid).toHaveCount(0);
+  await expect(f.locator('.layout-scale')).not.toHaveAttribute('data-scale-axis',/./);
   await button('オプション').click();
   await f.getByRole('checkbox',{name:'基準グリッド'}).check();
   await button('オプション').click();
   await expect(grid).toHaveAttribute('data-plane','XZ');
   await button('等角表示').click();
   await expect(view.locator('.layout-axis')).toHaveCount(6);
+  const accurate=async()=>{
+    await expect.poll(async()=>{
+      const q=await f.evaluate(rulerCheck);
+      return !!q && q.inside && Math.abs(q.mm-q.mark)<.002 && q.deviation<.002 &&
+        q.stepError<.002 && Math.abs(q.pitch*10-q.mark)<1e-8;
+    }).toBe(true);
+    return (await f.evaluate(rulerCheck))!;
+  };
+  expect(Math.abs((await accurate()).angle)).toBeCloseTo(30,2);
   await checkAxisTargets(page, view);
   await page.evaluate(() => (window as any).__cooptSetDarkMode(true));
   await expect(f.locator('html')).toHaveClass(/dark-mode/);
   await checkAxisTargets(page, view);
+  // Test the foreground too. A painted canvas can be entirely hidden by
+  // the renderer's opaque parent even when the grid pixels are present.
+  await expect(f.locator('#threejs-canvas-container')).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+  await expect.poll(()=>grid.evaluate((el:HTMLCanvasElement)=>{
+    const ctx=el.getContext('2d')!;
+    const pixels=ctx.getImageData(0,0,el.width,el.height).data;
+    for(let i=0;i<pixels.length;i+=4) if(pixels[i+3]>24 && pixels[i]>175 && pixels[i+2]>200) return true;
+    return false;
+  })).toBe(true);
   await page.evaluate(() => (window as any).__cooptSetDarkMode(false));
   await expect(f.locator('html')).not.toHaveClass(/dark-mode/);
   const before=await state();
@@ -74,10 +123,27 @@ for (const canvas of [false,true]) test('3D layout axes, fit and projected grid 
     await expect(grid).toHaveAttribute('data-plane',['YZ','XZ','XY'][i]);
     expect((await state()).direction[i]).toBeCloseTo(1,8);
     await expect(control).toHaveAttribute('aria-pressed','true');
+    await accurate();
     await control.click();
     await expect.poll(async()=>(await state()).direction[i]).toBeCloseTo(-1,8);
     await expect(button('3D')).toHaveAttribute('aria-pressed','true');
+    await accurate();
   }
+  const area=(await f.locator('#threejs-canvas-container').boundingBox())!;
+  const cx=area.x+.44*area.width,cy=area.y+.38*area.height;
+  await page.mouse.move(cx,cy);
+  await page.mouse.down();
+  await page.mouse.move(cx+85,cy+53,{steps:8});
+  await page.mouse.up();
+  await accurate();
+  const zoom=(await state()).zoom;
+  await page.mouse.wheel(0,-180);
+  await expect.poll(async()=>(await state()).zoom).not.toBe(zoom);
+  await accurate();
+  await page.mouse.down({button:'right'});
+  await page.mouse.move(cx+130,cy+79,{steps:6});
+  await page.mouse.up({button:'right'});
+  await accurate();
   await button('等角表示').click();
   await expect(grid).toHaveAttribute('data-plane','XZ');
   const iso=await state();
@@ -94,11 +160,46 @@ for (const canvas of [false,true]) test('3D layout axes, fit and projected grid 
   await button('オプション').click();
   await f.getByRole('checkbox',{name:'基準グリッド'}).uncheck();
   await expect(grid).toHaveCount(0);
+  await expect(f.locator('.layout-scale')).not.toHaveAttribute('data-scale-axis',/./);
   await button('オプション').click();
   await button('全体表示').click();
   const clean=await state();
   expect(clean.frame).toEqual(fitted.frame);
   expect(clean.rays).toEqual(iso.rays);
+  if (!canvas) {
+    await button('オプション').click();
+    const solids=f.getByRole('checkbox',{name:'立体',exact:true});
+    const cut=f.getByRole('checkbox',{name:'断面',exact:true});
+    const angles=()=>f.evaluate(()=>{
+      const w=window as any, result:(number|null)[]=[];
+      (w.scene??w.getScene()).traverseVisible((o:any)=>{
+        if(o.userData.type==='renderSolid')result.push(o.userData.sectionAngleDegrees??null);
+      });
+      return result;
+    });
+    await solids.check();
+    await expect.poll(angles).toEqual([null,null,null]);
+    await cut.check();
+    await expect.poll(angles).toEqual([180,180,180]);
+    // Commit two opposite settings before the next animation frame.
+    // Wait for the geometry to actually change before inspecting it.
+    await cut.evaluate((box:HTMLInputElement)=>{
+      const w=window as any;
+      w.sectionRefresh=new Promise<void>(done=>window.addEventListener('coopt:render-redraw-complete',()=>done(),{once:true}));
+      box.click();
+      queueMicrotask(()=>box.click());
+    });
+    await f.evaluate(()=>(window as any).sectionRefresh);
+    await expect(cut).toBeChecked();
+    expect(await angles()).toEqual([180,180,180]);
+    await cut.uncheck();
+    await expect.poll(angles).toEqual([null,null,null]);
+    await f.locator('#render-compare-scope').selectOption('all');
+    await expect(button('3D')).toHaveAttribute('aria-pressed','true');
+    await f.locator('#render-compare-scope').selectOption('active');
+    await expect(button('3D')).toHaveAttribute('aria-pressed','true');
+    await button('オプション').click();
+  }
   await button('X-Z').click();
   await expect(view).toHaveCount(0);
   await expect(grid).toHaveCount(0);

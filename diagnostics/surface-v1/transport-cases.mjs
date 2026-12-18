@@ -29,6 +29,9 @@ export function transportCases(e1,n1) {
   const annulus=(id,innerMm,c)=>({id,innerMm,c,k:0,a2:0,a4:0,a6:0,a8:0,a10:0,a12:0});
   const zones=custom({version:1,kind:'graph',deformations:[],base:{kind:'multiZone',
     zones:[annulus('i',0,.04),annulus('o',1,.044)]}},'S1.base.zone.o.c');
+  const lens={...zones,surfaces:[{...zones.surfaces[0],gapMm:2,aperture:{outerRadiusMm:3}},
+    {surfaceId:'S2',interaction:'refract',nOut:1,gapMm:46,shape:{version:1,kind:'graph',base:{kind:'plane'}}}]};
+  delete lens.detectorZMm;
   const member={...e1};
   delete member.gradient;
   const joint={version:1,op:'traceWithJacobian',configurationSet:[
@@ -49,8 +52,13 @@ export function transportCases(e1,n1) {
       gradient:gradient('S1.base.cx','S1.f.xy.2.1')}),
     job('zoom',joint),
     job('zone',zones,{op:'zonePower',surfaceIndex:1,powerMode:'surface',outerMm:2,
-      gradient:gradient('S1.base.zone.i.c','S1.base.zone.o.c')}),
+      gradient:gradient('S1.base.zone.i.c','S1.base.zone.o.c','S1.base.zone.o.innerMm')}),
     job('vertex',zones,{op:'zonePower',surfaceIndex:1,powerMode:'system',outerMm:2,profileSamples:11}),
+    job('lens-join',lens,{op:'zonePower',surfaceIndex:1,powerMode:'lens',zoneId:'o',
+      gradient:gradient('S1.base.zone.o.innerMm','S1.outerRadius')}),
+    job('equivalent',lens,{op:'zonePower',surfaceIndex:1,powerMode:'equivalent',gradient:gradient('S1.gap')}),
+    job('image-diopters',lens,{op:'zonePower',powerMode:'image',gradient:gradient('S2.gap')}),
+    job('defocus-diopters',lens,{op:'zonePower',powerMode:'defocus',gradient:gradient('S1.gap','S2.gap')}),
     job('SQP',e1,{op:'optimize',optimization:{iterations:5,minimumThroughput:.98,
       variables:[{id:'S1.base.c',lower:.039,upper:.055,scale:.01}],
       targets:[{id:'spotRmsUm',target:0,scale:100}]}}),

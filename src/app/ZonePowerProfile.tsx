@@ -62,7 +62,7 @@ export function useZonePower(enabled:boolean, chart:RefObject<HTMLDivElement|nul
   const faces=rows.slice(1,-1);
   const firstZone=faces.findIndex(row=>row.shape?.base?.kind==='multiZone');
   const surfaceIndex=faces[index-1]?index:Math.max(1,firstZone+1);
-  const whole=mode==='system';
+  const whole=mode!=='surface';
   const gaps=profiles.reduce((a,r)=>a+r.points.length-r.validSamples,0);
 
   useEffect(()=>{
@@ -100,7 +100,7 @@ export function useZonePower(enabled:boolean, chart:RefObject<HTMLDivElement|nul
       rememberBackend(reply.backend);
       progress(Math.round(95*profiles.length/waves.length));
     }
-    await drawProfile(element,profiles,mode==='system',quantity==='paraxial',t);
+    await drawProfile(element,profiles,mode!=='surface',quantity==='paraxial',t);
     job.signal.throwIfAborted();
     setProfiles(profiles);
     recordAnalysisResult('spherical-aberration',{powerMode:mode,powerReference:quantity,surfaceIndex,profileSamples,profiles});
@@ -127,17 +127,18 @@ export function useZonePower(enabled:boolean, chart:RefObject<HTMLDivElement|nul
       <label className="analysis-window-field"><span>{t('対象','Power')}</span>
         <select id="power-mode" disabled={busy} value={mode} onChange={event=>setMode(event.target.value)}>
           <option value="surface">{t('面単体','Surface only')}</option>
+          <option value="lens">{t('レンズ単体','Single lens')}</option>
           <option value="system">{t('光学系全体','Entire system')}</option>
         </select></label>
-      <label className="analysis-window-field"><span>{t('半径の基準面','Radius at')}</span>
+      <label className="analysis-window-field"><span>{mode==='lens'?t('レンズ前面','Lens front'):t('半径の基準面','Radius at')}</span>
         <select id="power-surface" disabled={busy} value={surfaceIndex} onChange={event=>select(+event.target.value)}>
-          {faces.map((row,i)=><option key={i} value={i+1}>S{i+1}{row.shape?.base?.kind==='multiZone'?t(' · ゾーン',' · zones'):''}</option>)}
+          {(mode==='lens'?faces.slice(0,-1):faces).map((row,i)=><option key={i} value={i+1}>S{i+1}{row.shape?.base?.kind==='multiZone'?t(' · ゾーン',' · zones'):''}</option>)}
         </select></label>
       <button type="button" disabled={busy||!profiles.length} onClick={save}>{t('半径別CSV','Profile CSV')}</button>
     </>}
   </>;
   const note=active&&<div className="analysis-window-status zone-power-note" role="status">
-    {whole?t('軸上平行光 · 最終屈折面の後頂点基準','Axial parallel rays · last refracting vertex'):
+    {mode==='lens'?t('前面への軸上平行光 · 単レンズの後頂点基準','Axial parallel rays · isolated lens back vertex'):whole?t('軸上平行光 · 最終屈折面の後頂点基準','Axial parallel rays · last refracting vertex'):
       t('屈折率差 × 周方向の曲率','Index step × circumferential curvature')}
     {profiles[0]?.joinsMm.length>0&&t('　破線はゾーン境界',' · Dashed lines mark zone edges')}
     {gaps>0&&t('　計算不能の '+gaps+' 点は欠測',' · '+gaps+' missing samples')}

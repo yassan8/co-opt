@@ -343,6 +343,10 @@ test('height and XYZ nets expose independent log weight gradients and shape meas
     await shape.commit();
     if(id.includes('nurbsHeight')){
       await shape.box.locator('summary').filter({hasText:'形状評価'}).click();
+      await page.evaluate(()=>(window as any).__cooptSetDarkMode(true));
+      await expect(shape.box.locator('details math')).toHaveCSS('color','rgb(255, 255, 255)');
+      await expect(shape.box.locator('.sv-eq math')).toHaveCSS('color','rgb(255, 255, 255)');
+      await page.evaluate(()=>(window as any).__cooptSetDarkMode(false));
       const m=await shape.evaluate('形状を評価');
       expect(m.result.rows.find((r:any)=>r.id==='areaMm2').value).toBeCloseTo(Math.PI*81,8);
     }
@@ -1554,6 +1558,11 @@ test('multi-zone saved design, physical radius selector, three merit functions a
   expect(after[0].value).toBeCloseTo(20,8);
   await selector.selectOption('1');
   expect((await zoneValues(page))[0].value).toBeCloseTo(22,8);
+  await selector.selectOption('zone:z1');
+  expect((await zoneValues(page))[0]).toMatchObject({inner:'zone:z1',outer:''});
+  expect((await zoneValues(page))[0].value).toBeCloseTo(20,8);
+  await selector.selectOption('zone:z2');
+  expect((await zoneValues(page))[0].value).toBeCloseTo(22,8);
 });
 
 test('multi-zone power profiles separate the two slopes and preserve longitudinal aberration',async({page},info)=>{
@@ -1598,6 +1607,72 @@ test('multi-zone power profiles separate the two slopes and preserve longitudina
   await expect(mode).toHaveCount(0);
   await render();
 });
+test('multi-zone keeps a single shared V at the join and uses the LDE aperture at the rim',async({page},info)=>{
+  await begin(page,zoneLens());
+  const edit=await extended(page);
+  const join=edit.label('可変 demo-s1.base.zone.z2.innerMm');
+  await join.check();
+  await edit.label('demo-s1.base.zone.z2.innerMm').fill('1.37');
+  await edit.button('ゾーン 2').click();
+  await expect(join).toBeChecked();
+  await expect(edit.label('ゾーン 2 内半径 (mm)')).toHaveValue('1.37');
+  await edit.label('可変 外半径（LDE開口半径）').check();
+  await edit.mdi.screenshot({path:info.outputPath('zone-radii.png')});
+  await edit.commit();
+  await edit.close();
+  const model=await run(page,{op:'save'});
+  const saved=group(model);
+  expect(saved.rows[1].lensCellControls.semidia.mode).toBe('V');
+  expect(saved.surfaceV1.optimization.variables.map(v=>v.id).filter(id=>id.endsWith('innerMm'))).toEqual(['demo-s1.base.zone.z2.innerMm']);
+  await load(page,model);
+  const again=await extended(page);
+  await again.button('ゾーン 2').click();
+  await expect(again.label('可変 demo-s1.base.zone.z2.innerMm')).toBeChecked();
+  await expect(again.label('可変 外半径（LDE開口半径）')).toBeChecked();
+  await again.label('可変 外半径（LDE開口半径）').uncheck();
+  await again.commit();
+  await again.close();
+  expect(group(await run(page,{op:'save'})).rows[1].lensCellControls?.semidia).toBeUndefined();
+});
+
+test('multi-zone optimization example finds the 1:3 area ratio and paraxial image location',async({page},info)=>{
+  await begin(page,fixture('Examples/Multi-zone Asphere Optimization Start.json'));
+  await openZoneEditor(page);
+  const before=await zoneValues(page);
+  const record=(data:object)=>writeFileSync(info.outputPath('power-optimization.json'),JSON.stringify({before,...data},null,2));
+  record({state:'initial'});
+  expect(before[0].inner).toBe('zone:z2');
+  expect(before[0].value).toBeCloseTo(20.91017996,6);
+  expect(before[2].value).toBeCloseTo(19.5,7);
+  expect(before[3].value).toBeCloseTo(1.7245141252,7);
+  await page.getByRole('menubar').getByRole('button',{name:'最適化',exact:true}).click();
+  const frame=page.locator('[data-mdi-window-id="optimize"] iframe').contentFrame();
+  await frame.locator('[data-coopt-optimize-method]').selectOption('kkt-sqp');
+  await frame.locator('[data-coopt-optimize-iterations]').fill('10');
+  await frame.locator('[data-coopt-optimize-grid]').selectOption('32');
+  const start=Date.now();
+  await frame.locator('button[data-coopt-action=calculate]').click();
+  const status=frame.locator('.optimize-progress-status');
+  await expect(status).toHaveAttribute('data-optimize-state',/^(done|error|stopped)$/,{timeout:60000});
+  const ms=Date.now()-start;
+  const display=await frame.locator('body').innerText();
+  const after=await zoneValues(page);
+  const model=await run(page,{op:'save'});
+  writeFileSync(info.outputPath('power-final.json'),JSON.stringify(model,null,2));
+  const rows=group(model).rows;
+  const boundary=rows[1].shape.base.zones[1].innerMm,distance=Number(rows[2].thickness);
+  record({after,display,boundary,distance,ms});
+  console.log('multi-zone sample',ms,boundary,distance,after.map(row=>row.value));
+  expect(await status.getAttribute('data-optimize-state'),display).toBe('done');
+  for(const [i,target] of [22,21.5,20,0].entries()) expect(after[i].value).toBeCloseTo(target,5);
+  expect(after.map(row=>row.status)).toEqual(['OK','OK','OK','OK']);
+  expect(boundary).toBeCloseTo(1.5,5);
+  expect(distance).toBeCloseTo(50-2/nd,5);
+  await load(page,model);
+  const restored=await zoneValues(page);
+  for(const [i,row] of after.entries())expect(restored[i].value).toBeCloseTo(row.value,8);
+});
+
 
 test('multi-zone KKT-SQP changes only the selected annulus, closing the power error',async({page})=>{
   await begin(page,zoneLens({outer:21,goals:true}));

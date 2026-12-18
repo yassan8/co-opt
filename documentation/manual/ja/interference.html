@@ -12,15 +12,28 @@
 </figure>
 <h2 id="two-path">2光路（構成）</h2>
 <ol>
-<li>サンプルの <code>Interferogram Two Paths.json</code> を開き、［2光路（構成）］を選びます。Aは片面に弱い曲率のある試験片、Bは同じ厚みの平行平板です。分岐した光学系では、同じ構成内で異なる光路を選べます。</li>
+<li>［サンプル］で <code>Interferogram Two Paths.json</code> を開き、［2光路（構成）］を選びます。マイケルソン型の例です。45°のビームスプリッター（BS）を透過したAは+Z方向の球面鏡へ、反射したBは+X方向の平面鏡へ進みます。戻り光は同じBSで合流し、−X側の観測面に届きます。</li>
 <li>両方を最終面、550 nm、129 × 129にして［表示］を押します。中心が明るい同心円が現れます。［初期位相］を180°にして再表示すると中心は暗くなります。</li>
 <li>［光路差］で元の位相分布を確認します。幅と高さは観測面の全幅と全高です。空欄なら両開口の小さい方を軸ごとに使います。開口外、片側しか届かない点、複数の光線が重なると判定した点は無効です。</li>
 </ol>
 <p>光路Aの角度視野と波長を共通の平面波として入射します。入射基準面と観測面は、光路間で原点と軸方向をそろえてください。観測面の各点に向けて両光路を逆照準し、絶対光路長の差を計算します。光路ごとにピストンを引くと、光路差による明暗の変化が失われます。</p>
 <p>平面、球面、対応するトーリック面、折り返し鏡と局所Y方向の反射格子を扱います。偏光、膜の位相、回折による振幅変化や焦線近傍の多重経路は計算しません。必要な一定の位相と強度比は入力してください。</p>
 <figure>
-<img src="../images/ja-interference-1-4e1bb976f5d7.png" loading="lazy" alt="Interferogram Two Pathsの2光路。550 nm、129 × 129点、初期位相0°。観測面の中央で光路差は0 λ、相対強度は1です。">
+<img src="../images/ja-interference-1-65b41e95985c.png" loading="lazy" alt="Interferogram Two Pathsの2光路。550 nm、129 × 129点、初期位相0°。観測面の中央で光路差は0 λ、相対強度は1です。">
 <figcaption>Interferogram Two Pathsの2光路。550 nm、129 × 129点、初期位相0°。観測面の中央で光路差は0 λ、相対強度は1です。</figcaption>
+</figure>
+<p>光路名の下に、選んだ観測面までの透過・反射の順番が表示されます。［光学配置］でX-Z方向から見るとBSの位置が分かります。ウインドウの移動やサイズ変更では縞を保持します。光路や位相を変更したら［表示］を押し直します。</p>
+<h3 id="fizeau">フィゾー干渉計</h3>
+<p><code>Fizeau_Interferometer.json</code> の最初の構成では、測定面を0.02°傾けています。Aは厚さ5 mmの基準板を透過し、20 mm先の測定面で反射します。Bは基準板の裏面で反射します。光路別の面番号はAが9、Bが7ですが、最終面は同じ位置にあるDetectorです。2番目の構成を両光路に選ぶと、平行な2面の往復光路差は40 mmとなり、明るさは一様になります。</p>
+<figure>
+<img src="../images/ja-interference-2-872be3ff5c19.png" loading="lazy" alt="フィゾー干渉計の傾斜平面。632.8 nmで、Y方向の縞周期は約0.906 mmです。">
+<figcaption>フィゾー干渉計の傾斜平面。632.8 nmで、Y方向の縞周期は約0.906 mmです。</figcaption>
+</figure>
+<h3 id="mzi">マッハツェンダー干渉計（MZI）</h3>
+<p><code>Mach-Zehnder Interferometer.json</code> はBS1で分岐し、各光路の鏡で1度ずつ折り返して、BS2で合流します。+Z方向の出力を表示します。1番目の構成は鏡Aを45°から0.01°傾け、2番目は等光路です。等光路、初期位相0°、強度比1なら、照明域の相対強度は1になります。</p>
+<figure>
+<img src="../images/ja-interference-3-2e6d79145d96.png" loading="lazy" alt="マッハツェンダー干渉計。632.8 nmで、X方向の縞周期は約1.813 mmです。">
+<figcaption>マッハツェンダー干渉計。632.8 nmで、X方向の縞周期は約1.813 mmです。</figcaption>
 </figure>
 <h2 id="s5-16">縞の明るさと光路差</h2>
 <p><span class="math display">\[ W = \frac{\mathrm{OPL}_A-\mathrm{OPL}_B}{\lambda} + g_A-g_B,\qquad \Phi = 2\pi\left(m W + F_x \frac{x}{L_x}+F_y\frac{y}{L_y}\right)+\phi_0 \]</span></p>

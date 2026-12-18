@@ -4,7 +4,7 @@
 
 ## 何を合格とするか
 
-- [試験入力と基準値](../../diagnostics/ci/requirement-cases.mjs)をエディタの制約一覧と突き合わせる。現在は82項目。追加漏れ、非有限値、想定したRust呼び出しの欠落、異なる実行経路は不合格。標準の回帰許容差は `1e-8 + 1e-8 × |基準値|`。これは同じ設定での再現性を検査する値。
+- [試験入力と基準値](../../diagnostics/ci/requirement-cases.mjs)をエディタの制約一覧と突き合わせる。現在は85項目。追加漏れ、非有限値、想定したRust呼び出しの欠落、異なる実行経路は不合格。標準の回帰許容差は `1e-8 + 1e-8 × |基準値|`。これは同じ設定での再現性を検査する値。
 - [独立したOptilandの計算](../../diagnostics/cross-tool/optiland_merit.py)と[比較判定](../../diagnostics/cross-tool/merit.mjs)を分離する。0.6.3の `Operand`、近軸量、Seidel係数、実光線から61項目を評価する。別に3波長の主光線角・球面収差・縦収差RMSと、目標・下限・上限の5条件を各2種類の重みで検査し、合計80比較。実行時にPythonや外部ライセンスは不要。
 - 目標値50 mmなどに対し、重み4の設定で表示する寄与と、最小二乗の残差の大きさを区別する。前者では重み4、後者では平方根の2をOptilandの `Operand.fun()` に与えて比較する。許容幅がゼロの固定例で、符号と無効値の扱いは別途Rustの単体試験で検証する。
 - [4つの公開処方での比較](../../diagnostics/cross-tool/README.md)は別試験。Optiland 0.6.3の再計算値にOpTaliX 12.70の保存済み出力を追加した。ハッシュを確認して再取り込みし、詳細版592判定のうち286件を3者で照合、失敗0件。参考値209件、公開表の表示精度に関する注意5件。これを評価・制約82項目の3者一致とは数えない。
@@ -60,6 +60,7 @@
 | 4 | TA_RMS_UM、FIELD_M_AT、FIELD_S_AT、AST_AT | Optilandの実光線の投影と比較。焦点位置の差の符号も検査 |
 | 2 | OPD_RMS_WAVES、ZERN_COEFF | 瞳16を指定。Optilandの波面とZernikeFit、N4の波長と長さの換算を照合 |
 | 3 | ZONE_POWER、ZONE_ADD、ZONE_SPREAD | [屈折力の定義と検算](zone-power.md)。面積比とSnellの法則、勾配を照合 |
+| 3 | LENS_DPTR、IMAGE_DPTR、DEFOCUS_DPTR | 厚レンズの屈折力、像面距離と軸上平行光の近軸後側焦点距離から独立に換算 |
 | 3 | PHASE_DIFF、PHASE_PV、PHASE_RMS | [2経路の計算](../../rust-shared/surface_v1/phase.rs)。1 mmのN-BK7平行平板と空気の差を500、550、600 nmで照合 |
 | 11 | ROUTE系 | Michelsonの実モデル、カメラと各経路で照合。強度、光路差、可視度などを検査 |
 | 1 | HFOV | 有効な視野の最大半画角（°）。X・Yの傾き、無限遠の像高、無効な視野の除外、ENPDとの積を検査 |

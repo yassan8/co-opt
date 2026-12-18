@@ -83,3 +83,23 @@
 @media (max-height:320px), (max-width:380px) {
   .layout-navigation {transform:scale(.82);transform-origin:right top}
 }
+
+.layout-scale {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  overflow: visible;
+  pointer-events: none;
+  color: var(--ray-rule, #111827);
+}
+.layout-scale[data-scale-axis] { inset:0; transform:none; }
+.layout-scale line { stroke: currentColor; stroke-width: 1.6; stroke-linecap: square; }
+.layout-scale text {
+  fill: currentColor;
+  font: 600 11px system-ui, sans-serif;
+  stroke: var(--ray-background, white);
+  stroke-width: 3px;
+  paint-order: stroke;
+}

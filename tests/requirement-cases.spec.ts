@@ -8,7 +8,7 @@ test('every available design requirement uses the reviewed Web values', async ({
   await page.waitForFunction(()=>!!(window as any).getWASMSystem?.()?.isWASMReady && !!(window as any).meritFunctionEditor);
   const michelson = JSON.parse(readFileSync('Examples/Michelson_Interferometer.json','utf8'));
   const values = await page.evaluate(measureRequirements,michelson);
-  expect(compareRequirements(values, false).operands).toBe(82);
+  expect(compareRequirements(values, false).operands).toBe(85);
   expect(compareMerit(values)).toMatchObject({operands:61,comparisons:80});
 });
 

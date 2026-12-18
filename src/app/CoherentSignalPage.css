@@ -38,6 +38,9 @@ body.dark-mode .coherent-signal-page {
 .ig-panel input {width:90px}
 .ig-fields,.ig-paths {display:flex;align-items:end;gap:8px 12px;flex-wrap:wrap;padding-top:8px}
 .ig-paths>div {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;flex:1 1 340px;min-width:0}
+.ig-steps {margin-top:4px; color:var(--signal-muted); line-height:1.5; overflow-wrap:anywhere}
+.ig-steps summary {cursor:pointer}
+.ig-steps b {display:inline-block; min-width:1.35em; color:var(--ui-link,#145fbc)}
 .ig-panel p,.ig-panel output {margin:6px 0;color:var(--signal-muted);font-variant-numeric:tabular-nums}
 .ig-panel .ig-warning {color:#a34c07}
 .ig-view {border-top:1px solid var(--signal-border);text-align:center}

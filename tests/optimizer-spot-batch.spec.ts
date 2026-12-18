@@ -1,6 +1,49 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
+test('resolved spot jobs refill the free worker, preserve order and cancel queued work', async ({page}) => {
+  await page.route('**/pool-test.html', r => r.fulfill({contentType:'text/html',body:'<html></html>'}));
+  await page.goto('./pool-test.html');
+  const actual = await page.evaluate(async () => {
+    const {OptimizerSpotPool} = await import(new URL('optimization/optimizer-spot-pool.ts', document.baseURI).href);
+    Object.defineProperty(navigator, 'hardwareConcurrency', {value:4});
+    Object.defineProperty(navigator, 'deviceMemory', {value:4});
+    const calls: {worker:number; field:number; finish:()=>void}[]=[];
+    let created=0, halted=0;
+    class WorkerStub {
+      slot = ++created;
+      onmessage!: (event:any)=>void;
+      postMessage({id,job}:any) {
+        const field = job.surfaceRequest.field.xyMm[1];
+        calls.push({worker:this.slot,field,finish:()=>this.onmessage({
+          data:{id, metrics: Float64Array.of(field+1)},
+        })});
+      }
+      terminate(){halted++;}
+    }
+    (window as any).Worker = WorkerStub;
+    const pool = new OptimizerSpotPool(new Map(), undefined, 2);
+    const submit = (y:number) => pool.submit({
+      surfaceRequest:{rayCount:1024, field:{xyMm:[0,y]}},metric:'rms',
+    }).then((v:Float64Array)=>v[0]);
+    const result = Promise.all([0,21,8,-12,2].map(submit));
+    await Promise.resolve();
+    const first = calls.length;
+    // Leave the edge field busy until all other jobs complete.
+    for (const index of [1,2,3,4,0]) calls[index].finish();
+    const numbers = await result;
+    const pending = Promise.allSettled([5,4,3,2,1].map(submit));
+    await Promise.resolve();
+    pool.dispose('stop');
+    const cancelled = (await pending).filter(r=>r.status==='rejected').length;
+    calls[5].finish();
+    return {first,order:calls.slice(0,5).map(r=>[r.worker,r.field]),
+      numbers,created,halted,cancelled,total:calls.length};
+  });
+  expect(actual).toEqual({first:2,order:[[1,21],[2,-12],[2,8],[2,2],[2,0]],
+    numbers:[1,22,9,-11,3],created:2,halted:2,cancelled:5,total:7});
+});
+
 test('SQP worker preserves all image-height spot hits and metrics for consecutive candidates', async ({ page }) => {
   await page.goto('./', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => (window as any).getWASMSystem?.()?.isWASMReady);

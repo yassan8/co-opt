@@ -1,6 +1,17 @@
 // A completed evaluation is output, not another change to the prescription.
 // Keep a single input fingerprint per open optimizer and never poll the ray tracer.
-import { isRmsMinimum, requirementRole } from './sqp-spot-objective';
+import { displayRms, isRmsMinimum, requirementRole } from './sqp-spot-objective';
+
+// Weighting by the reciprocal contribution downweights large misses and
+// cannot handle a satisfied inequality. Use the assessed status directly.
+export function priorityWeight(row: Record<string, any>): number | undefined {
+  if (!row || row.rowType === 'memo' || !(row.enabled ?? true) || !String(row.operand ?? '').trim()
+      || displayRms(row) || (row.status !== 'OK' && row.status !== 'NG')) return;
+  const weight = String(row.weight ?? '').trim() ? Number(row.weight) : 1;
+  if (!(weight > 0) || !Number.isFinite(weight) || !Number.isFinite(row._violation)
+      || !Number.isFinite(row._contribution)) return;
+  return row.status === 'NG' ? 1 : 0.1;
+}
 
 export function formatRequirementScore(value: number) {
   if (!Number.isFinite(value)) return '—';

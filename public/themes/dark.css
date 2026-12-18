@@ -90,7 +90,8 @@ html.dark-mode body .command-prescription tbody :is(tr,td) { background: var(--u
 html.dark-mode body .command-workspace { --cw-bg:var(--ui-panel); --cw-surface:var(--ui-raised); --cw-border:var(--ui-line); --cw-text:var(--ui-fg); --cw-muted:var(--ui-dim); --cw-accent:var(--ui-link); }
 html.dark-mode body .coherent-signal-page { --signal-border:var(--ui-line); --signal-muted:var(--ui-dim); --signal-surface:var(--ui-panel); --signal-soft:var(--ui-raised); }
 html.dark-mode body .tolerance-page { --tol-border:var(--ui-line); --tol-text-soft:var(--ui-dim); --tol-soft:var(--ui-raised); }
-html.dark-mode body .render-window-page #threejs-canvas-container { background: var(--ray-background); }
+/* The layout viewport owns the background. Keep the renderer transparent over the reference grid. */
+html.dark-mode body .render-window-page #threejs-canvas-container { background: transparent; }
 html.dark-mode body .render-window-page canvas { background-color: transparent; }
 html.dark-mode body .command-workspace button:hover:enabled { background: var(--ui-hover); color: var(--ui-fg); }
 html.dark-mode body .command-workspace__line.is-error { color: #ffa9a9; }
@@ -123,6 +124,24 @@ html.dark-mode body :is(.ai-panel,.ai-panel-header,.ai-input-area,.ai-chat-histo
 html.dark-mode body :is(.ai-message-user,.ai-message-content,.ai-panel textarea) {
   background: var(--ui-raised); color: var(--ui-fg);
 }
+
+/* Keep equation glyphs white, including the TeX fallback and the selected polynomial.
+   The legacy table and form rules also set the foreground directly on cells and inputs. */
+html.dark-mode :is(.extended-data-editor,.sv-editor,.sv-eq,.glass-catalog) {
+  --ui-text: var(--ui-fg);
+  --ui-muted: var(--ui-dim);
+  --ui-selection: var(--ui-selected);
+  --ui-subtle: var(--ui-raised);
+  --ui-nav: var(--ui-raised);
+  --ui-error: var(--ui-error-fg);
+}
+html.dark-mode .glass-catalog { color: var(--ui-fg); }
+html.dark-mode .glass-catalog aside { background: var(--ui-raised); }
+html.dark-mode .glass-catalog :is([role=status],[role=alert]) { background: var(--ui-warning-bg); }
+html.dark-mode .glass-catalog .gc-error { color: var(--ui-error-fg); }
+html.dark-mode .glass-catalog a { color: var(--ui-link); }
+html.dark-mode body :is(.sv-eq-body,.sv-eq-body code,.sv-eq-source,.zf-formula),
+html.dark-mode body .gc-coefficients tbody :is(th,td:nth-child(2)) { color: #fff; }
 
 /* The editors render their own tables and controls inside each MDI window. */
 html.dark-mode :is(#table-source,#table-object) thead,

@@ -4,6 +4,7 @@ import { expandedTriplet } from './expanded-triplet';
 import { exportProject } from './lens-sheet-helpers';
 
 import { displayRms, requirementRole } from '../optimization/sqp-spot-objective';
+import { priorityWeight } from '../optimization/requirement-score';
 
 test.use({locale:'ja-JP'});
 test('zero RMS targets default to minimization and preserve explicit hard limits', () => {
@@ -19,6 +20,17 @@ test('zero RMS targets default to minimization and preserve explicit hard limits
   }
   expect(requirementRole({operand:'EFL',op:'<=',target:0})).toBe('constraint');
 });
+test('a failed trace, a minimum and a pending or disabled limit keep their weights', () => {
+  const row = {operand:'EFL', op:'=', weight:2, status:'NG', _violation:1000, _contribution:2000};
+  expect(priorityWeight(row)).toBe(1);
+  expect(priorityWeight({...row,status:'OK', _violation:0, _contribution:0})).toBe(.1);
+  for (const patch of [{enabled:false}, {rowType:'memo'}, {weight:0}, {weight:-1}, {weight:NaN},
+      {status:'Pending'}, {status:'FAIL'}, {_violation:null}, {_contribution:null},
+      {operand:'SPOT_SIZE_ANNULAR',target:0,tol:0}]) {
+    expect(priorityWeight({...row,...patch})).toBeUndefined();
+  }
+});
+
 const model = expandedTriplet();
 const load = (page:Page, file:any) => page.evaluate(data =>
   (window as any).__loadAllDataObjectIntoApp(data, {filename:'triplet.json'}),file);
@@ -282,6 +294,44 @@ test('all conditions follow the loaded field and wavelength tables, with individ
     return ed.getData().map((r:any)=>[r.current,r.status,r._contribution]);
   });
   expect(results).toEqual([[42,'NG',1],[11,'NG',1],[42,'OK',0],[11,'OK',0]]);
+});
+
+test('prioritize unmet rows using the measured conditions once and undo the group', async ({page}) => {
+  await start(page);
+  await combine(page);
+  const setup = await page.evaluate(async () => {
+    const w=window as any, ed=w.systemRequirementsEditor;
+    const orig=ed.getData()[2];
+    w.meritFunctionEditor.parallelSurfaceConditions=undefined;
+    let count=0;
+    w.meritFunctionEditor.calculateOperandValueAsync=async (p:any)=>{
+      count++;
+      return 10*Number(p.param2)+Number(p.param1);
+    };
+    w.weightTestCalls=()=>count;
+    const rows=[['<=',0.002,0.001],['>=',12,3],['<=',90,1],['>=',11,2],['<=',20,0],['<=',20,5]]
+      .map(([op,target,weight],i)=>({...orig,id:i+1,op,target,weight,sqpRole:'constraint',enabled:i!==5}));
+    ed.setData(rows);
+    ed.saveToStorage();
+    await ed.evaluateAndUpdateNow({reason:'update-button'});
+    count=0;
+    return ed.getData().map((r:any)=>[r.status,r.weight]);
+  });
+  expect(setup).toEqual([['NG',.001],['NG',3],['OK',1],['OK',2],['OFF',0],['OFF',5]]);
+  const read=()=>page.evaluate(()=> (window as any).systemRequirementsEditor.getData().map((r:any)=>r.weight));
+  await page.locator('summary[aria-label="その他の制約操作"]').click();
+  await page.getByRole('button',{name:'不適合の重みを1、適合を0.1にする'}).click();
+  const after=[1,1,.1,.1,0,5];
+  await expect.poll(read).toEqual(after);
+  expect(await page.evaluate(()=>(window as any).weightTestCalls())).toBe(4*24);
+  const sum=Array.from({length:8},(_,i)=>30*(i+1)+6-.002*3).reduce((a,b)=>a+b,1);
+  await expect.poll(async()=>Number(await page.locator('.requirements-total').getAttribute('title'))).toBeCloseTo(sum,7);
+  expect((await exportProject(page)).systemRequirements.map((r:any)=>r.weight)).toEqual(after);
+  const history=page.locator('.app-shell__history');
+  await history.getByRole('button',{name:'元に戻す'}).click();
+  await expect.poll(read).toEqual(setup.map((row:number[])=>row[1]));
+  await history.getByRole('button',{name:'やり直す'}).click();
+  await expect.poll(read).toEqual(after);
 });
 
 test('the final score cannot wait forever for a suspended WebView paint', async ({page}) => {

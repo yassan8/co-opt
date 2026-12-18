@@ -7368,6 +7368,7 @@ body.dark-mode #design-intent-container .block-inspector {
 .settings-page > .di-task-tabs {
     flex: none;
     padding-inline: 6px;
+    --di-tab-pad-inline: 8px;
     background: var(--ui-panel, white);
 }
 
@@ -11675,7 +11676,7 @@ body.dark-mode .block-inspector-lens-section.is-drag-target .block-inspector-sec
     border-radius: 0;
     box-shadow: none;
     margin: 0;
-    padding: 8px 14px;
+    padding: 8px var(--di-tab-pad-inline, 14px);
     font: 600 13px/1.45 var(--di-ui-font);
 }
 :is(#design-intent-container,.extended-data-editor,.settings-page) .di-task-tabs button:hover { background: var(--ui-raised, #f3f6fa); }

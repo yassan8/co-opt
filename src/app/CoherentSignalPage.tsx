@@ -17,7 +17,8 @@ export function CoherentSignalPage() {
   useEffect(() => {
     const refresh = () => setSystem(loadSystemConfigurations());
     const onStorage = (event: StorageEvent) => {
-      if (!isOtherTabProjectEvent(event) && (event.key == null || event.key === 'systemConfigurations')) refresh();
+      if (!isOtherTabProjectEvent(event) && (event.key == null || event.key === 'systemConfigurations' ||
+          event.key.startsWith('coopt.analysisInput.'))) refresh();
     };
     const unsubscribe = subscribeActiveCoherentDesign(refresh);
     window.addEventListener('storage', onStorage);

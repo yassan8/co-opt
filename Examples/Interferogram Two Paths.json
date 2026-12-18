@@ -1,9 +1,9 @@
 {
   "source": [
     {
-      "id": 2,
+      "id": 1,
       "wavelength": 0.55,
-      "weight": 2,
+      "weight": 1,
       "primary": "Primary Wavelength",
       "angle": 0
     }
@@ -29,7 +29,7 @@
     "configurations": [
       {
         "id": 1,
-        "name": "A · Test surface",
+        "name": "Michelson",
         "schemaVersion": "0.1",
         "object": [
           {
@@ -49,95 +49,47 @@
         "opticalSurfaces": [],
         "opticalSubsystems": [
           {
-            "id": "sequential",
-            "name": "A · Test surface",
-            "source": "rows",
-            "pathId": "main",
+            "id": "input",
+            "name": "Common input",
             "visible": true,
-            "positionMm": [
-              0,
-              0,
-              0
-            ],
-            "rotationDeg": [
-              0,
-              0,
-              0
-            ],
-            "rows": [
-              {
-                "id": 0,
-                "object type": "Object",
-                "surfType": "Spherical",
-                "radius": "INF",
-                "thickness": "INF",
-                "material": "AIR",
-                "semidia": 4,
-                "apertureShape": "Circular",
-                "configurationSurfaceId": "arm0-s0",
-                "conic": 0,
-                "comment": "Input"
-              },
-              {
-                "id": 1,
-                "object type": "Stop",
-                "surfType": "Spherical",
-                "radius": "INF",
-                "thickness": 10,
-                "material": "AIR",
-                "semidia": 4,
-                "apertureShape": "Circular",
-                "configurationSurfaceId": "arm0-s1",
-                "conic": 0,
-                "comment": "Common pupil"
-              },
-              {
-                "id": 2,
-                "object type": "",
-                "surfType": "Spherical",
-                "radius": 1600,
-                "thickness": 3,
-                "material": "N-BK7",
-                "semidia": 5,
-                "apertureShape": "Circular",
-                "configurationSurfaceId": "arm0-s2",
-                "conic": 0,
-                "comment": "Plate front"
-              },
-              {
-                "id": 3,
-                "object type": "",
-                "surfType": "Spherical",
-                "radius": "INF",
-                "thickness": 25,
-                "material": "AIR",
-                "semidia": 5,
-                "apertureShape": "Circular",
-                "configurationSurfaceId": "arm0-s3",
-                "conic": 0,
-                "comment": "Plate back"
-              },
-              {
-                "id": 4,
-                "object type": "Image",
-                "surfType": "Spherical",
-                "radius": "INF",
-                "thickness": 0,
-                "material": "AIR",
-                "semidia": 4,
-                "apertureShape": "Circular",
-                "configurationSurfaceId": "arm0-s4",
-                "conic": 0,
-                "comment": "Detector"
-              }
-            ]
+            "source": "route",
+            "setting": 1,
+            "first": 1,
+            "last": 2
+          },
+          {
+            "id": "test",
+            "name": "A · Test +Z",
+            "visible": true,
+            "source": "route",
+            "setting": 1,
+            "first": 2,
+            "last": 4
+          },
+          {
+            "id": "reference",
+            "name": "B · Reference +X",
+            "visible": true,
+            "source": "route",
+            "setting": 2,
+            "first": 2,
+            "last": 4
+          },
+          {
+            "id": "output",
+            "name": "Common output",
+            "visible": true,
+            "source": "route",
+            "setting": 1,
+            "first": 4,
+            "last": 5
           }
         ],
         "designConnections": [],
         "metadata": {
           "locked": false,
-          "created": "2026-12-17T15:12:33.000Z",
-          "modified": "2026-12-17T15:12:33.000Z"
+          "created": "2026-12-18T02:57:26.593Z",
+          "modified": "2026-12-18T02:57:26.593Z"
         },
         "sourceSets": [
           {
@@ -145,9 +97,9 @@
             "label": "Default source",
             "rows": [
               {
-                "id": 2,
+                "id": 1,
                 "wavelength": 0.55,
-                "weight": 2,
+                "weight": 1,
                 "primary": "Primary Wavelength",
                 "angle": 0
               }
@@ -172,154 +124,215 @@
         ],
         "lensSectionInputs": [],
         "portRoutes": [],
-        "routeSets": []
-      },
-      {
-        "id": 2,
-        "name": "B · Reference flat",
-        "schemaVersion": "0.1",
-        "object": [
+        "routeSets": [],
+        "source": [
           {
             "id": 1,
-            "enabled": true,
-            "position": "Angle",
-            "xHeightAngle": 0,
-            "yHeightAngle": 0,
+            "wavelength": 0.55,
+            "weight": 1,
+            "primary": "Primary Wavelength",
             "angle": 0
           }
         ],
-        "systemData": {
-          "referenceFocalLength": "",
-          "entrancePupilDiameterMm": 8
-        },
-        "meritFunction": [],
-        "opticalSurfaces": [],
-        "opticalSubsystems": [
+        "subsystemRouting": "explicit",
+        "subsystemConnections": [
           {
-            "id": "sequential",
-            "name": "B · Reference flat",
-            "source": "rows",
-            "pathId": "main",
-            "visible": true,
-            "positionMm": [
-              0,
-              0,
-              0
-            ],
-            "rotationDeg": [
-              0,
-              0,
-              0
-            ],
-            "rows": [
+            "from": "input",
+            "to": "test",
+            "align": false,
+            "sharedSurface": true,
+            "interaction": "transmit"
+          },
+          {
+            "from": "input",
+            "to": "reference",
+            "align": false,
+            "sharedSurface": true,
+            "interaction": "reflect"
+          },
+          {
+            "from": "test",
+            "to": "output",
+            "align": false,
+            "sharedSurface": true,
+            "interaction": "reflect"
+          },
+          {
+            "from": "reference",
+            "to": "output",
+            "align": false,
+            "sharedSurface": true,
+            "interaction": "transmit"
+          }
+        ],
+        "interferometerPrescription": {
+          "name": "Michelson",
+          "design": {
+            "detectorSurface": 5,
+            "routes": [
               {
-                "id": 0,
-                "object type": "Object",
-                "surfType": "Spherical",
-                "radius": "INF",
-                "thickness": "INF",
-                "material": "AIR",
-                "semidia": 4,
-                "apertureShape": "Circular",
-                "configurationSurfaceId": "arm1-s0",
-                "conic": 0,
-                "comment": "Input"
+                "setting": 1,
+                "surfaces": [
+                  {
+                    "id": 1,
+                    "label": "Input",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 -45",
+                      "TILT 0 0 0 0 0 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 4",
+                      "REY 4",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 2,
+                    "label": "BS",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 0",
+                      "TILT 0 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 3,
+                    "label": "Test mirror",
+                    "prescription": [
+                      "SUT SDM",
+                      "SREF 1 50",
+                      "TILT 0 0 0 0 0 0",
+                      "CUY -0.00015625",
+                      "GLA AIR",
+                      "REX 7",
+                      "REY 7",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 4,
+                    "label": "BS",
+                    "prescription": [
+                      "SUT SDM",
+                      "SREF 1 0",
+                      "TILT 0 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 5,
+                    "label": "Detector",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 0",
+                      "TILT -45 0 0 0 90 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 4",
+                      "REY 4",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  }
+                ]
               },
               {
-                "id": 1,
-                "object type": "Stop",
-                "surfType": "Spherical",
-                "radius": "INF",
-                "thickness": 10,
-                "material": "AIR",
-                "semidia": 4,
-                "apertureShape": "Circular",
-                "configurationSurfaceId": "arm1-s1",
-                "conic": 0,
-                "comment": "Common pupil"
-              },
-              {
-                "id": 2,
-                "object type": "",
-                "surfType": "Spherical",
-                "radius": "INF",
-                "thickness": 3,
-                "material": "N-BK7",
-                "semidia": 5,
-                "apertureShape": "Circular",
-                "configurationSurfaceId": "arm1-s2",
-                "conic": 0,
-                "comment": "Plate front"
-              },
-              {
-                "id": 3,
-                "object type": "",
-                "surfType": "Spherical",
-                "radius": "INF",
-                "thickness": 25,
-                "material": "AIR",
-                "semidia": 5,
-                "apertureShape": "Circular",
-                "configurationSurfaceId": "arm1-s3",
-                "conic": 0,
-                "comment": "Plate back"
-              },
-              {
-                "id": 4,
-                "object type": "Image",
-                "surfType": "Spherical",
-                "radius": "INF",
-                "thickness": 0,
-                "material": "AIR",
-                "semidia": 4,
-                "apertureShape": "Circular",
-                "configurationSurfaceId": "arm1-s4",
-                "conic": 0,
-                "comment": "Detector"
+                "setting": 2,
+                "surfaces": [
+                  {
+                    "id": 1,
+                    "label": "Input",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 -45",
+                      "TILT 0 0 0 0 0 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 4",
+                      "REY 4",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 2,
+                    "label": "BS",
+                    "prescription": [
+                      "SUT SDM",
+                      "SREF 1 0",
+                      "TILT 0 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 3,
+                    "label": "Flat reference",
+                    "prescription": [
+                      "SUT SDM",
+                      "SREF 1 0",
+                      "TILT 50 0 0 0 -90 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 7",
+                      "REY 7",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 4,
+                    "label": "BS",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 0",
+                      "TILT 0 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 5,
+                    "label": "Detector",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 0",
+                      "TILT -45 0 0 0 90 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 4",
+                      "REY 4",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  }
+                ]
               }
             ]
           }
-        ],
-        "designConnections": [],
-        "metadata": {
-          "locked": false,
-          "created": "2026-12-17T15:12:33.000Z",
-          "modified": "2026-12-17T15:12:33.000Z"
-        },
-        "sourceSets": [
-          {
-            "id": "source-default",
-            "label": "Default source",
-            "rows": [
-              {
-                "id": 2,
-                "wavelength": 0.55,
-                "weight": 2,
-                "primary": "Primary Wavelength",
-                "angle": 0
-              }
-            ]
-          }
-        ],
-        "fieldSets": [
-          {
-            "id": "field-default",
-            "label": "Default field",
-            "rows": [
-              {
-                "id": 1,
-                "enabled": true,
-                "position": "Angle",
-                "xHeightAngle": 0,
-                "yHeightAngle": 0,
-                "angle": 0
-              }
-            ]
-          }
-        ],
-        "lensSectionInputs": [],
-        "portRoutes": [],
-        "routeSets": []
+        }
       }
     ],
     "optimizationRules": [],

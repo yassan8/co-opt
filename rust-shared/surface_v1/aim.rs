@@ -305,6 +305,8 @@ impl<'a> Solver<'a> {
             .as_ref()
             .ok_or_else(|| error("Missing aiming layout"))?;
         let n = g.dim();
+        // Discard intermediate traces unless an AD pass will replay them.
+        self.scratch.value_only = tape.value_only;
         let mut evaluate = |h: Four| -> Result<([D<4>; 4], f64)> {
             self.scratch.records.clear();
             let z = w.residual(

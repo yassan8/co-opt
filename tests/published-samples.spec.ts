@@ -38,7 +38,8 @@ test('published samples load sequentially, retain eight image heights and round-
     await bar.getByRole('button',{name:'ファイル',exact:true}).click();
     await menu.getByRole('button',{name:/^サンプル/}).click();
     if(!development) {
-      const published=[...samples.map(s=>s.name),'Afocal Telescope.json','Interferogram Two Paths.json'].sort();
+      const published=[...samples.map(s=>s.name),'Afocal Telescope.json','Interferogram Two Paths.json',
+        'Fizeau_Interferometer.json','Mach-Zehnder Interferometer.json','Multi-zone Asphere Optimization Start.json'].sort();
       const entries=menu.getByRole('button',{name:/\.json$/});
       await expect(entries).toHaveCount(published.length);
       expect((await entries.allTextContents()).map(s=>s.trim()).sort()).toEqual(published);
@@ -150,4 +151,31 @@ test('opening a file while the lens table mounts waits for its renderer', async 
   expect(saved.configurations.configurations[0].opticalSubsystems[0].rows).toHaveLength(17);
   expect(saved.object).toHaveLength(8);
   expect(errors).toEqual([]);
+});
+
+test('published multi-zone sample opens from File with its four targets and four independent variables',async({page})=>{
+  await page.goto('./',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp==='function');
+  const menu=page.getByRole('menu');
+  await page.getByRole('menubar').getByRole('button',{name:'ファイル',exact:true}).click();
+  await menu.getByRole('button',{name:/^サンプル/}).click();
+  await menu.getByRole('button',{name:'Multi-zone Asphere Optimization Start.json',exact:true}).click();
+  await page.locator('dialog.win-mdi-prompt[open] button[type=submit]').click();
+  await page.waitForFunction(()=>{
+    const w=window as any;
+    return !w.__cooptFileLoadInProgress &&
+      w.loadSystemConfigurations()?.configurations?.[0]?.name==='Multi-zone Asphere Optimization Start';
+  });
+  const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if(await nav.isVisible())await nav.click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^評価・制約$/}).click();
+  await expect(page.locator('#table-system-requirements')).toBeVisible();
+  await page.waitForFunction(()=>(window as any).systemRequirementsEditor?.getData()?.length===4);
+  const state=await page.evaluate(()=>{
+    const w=window as any,g=w.loadSystemConfigurations().configurations[0].opticalSubsystems[0];
+    return {join:g.rows[1].shape.base.zones[1].innerMm,thickness:g.rows[2].lensCellControls?.thickness?.mode,
+      variables:g.surfaceV1.optimization.variables.map(v=>v.id),targets:w.systemRequirementsEditor.getData().map(r=>r.operand)};
+  });
+  expect(state).toEqual({join:1.2,thickness:'V',variables:['demo-s1.base.zone.z1.c','demo-s1.base.zone.z2.c','demo-s1.base.zone.z2.innerMm'],
+    targets:['ZONE_POWER','ZONE_POWER','LENS_DPTR','DEFOCUS_DPTR']});
 });

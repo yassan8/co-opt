@@ -1,4 +1,5 @@
 import {createContext, useContext, lazy, Suspense, useEffect, useState, type ReactNode} from 'react';
+import {setCellControl} from '../../data/lens-cell-controls';
 import {getActiveConfiguration} from '../../data/table-configuration';
 import {opticalSubsystems} from '../../data/optical-subsystems';
 import {commitSubsystemChange} from './configuration-lens-session';
@@ -20,6 +21,14 @@ function commit(configId:unknown, initial:Data, draft:SurfaceDraft, restore:bool
     const group=active.opticalSubsystems.find(g=>g.id==='sequential'&&g.id===initial.id);
     if (group?.source!=='rows') throw Error('Expected a sequential prescription. / 逐次光学系を選択してください。');
     commitDraft(group.rows,group,initial,draft,restore);
+    // The outer radius of the final annulus is the LDE clear radius.
+    // Apply its V flag in the same undo transaction as the shape itself.
+    draft.group.rows.forEach((r,i)=>{
+      const next=r.lensCellControls?.semidia;
+      if (next?.mode!==initial.rows[i].lensCellControls?.semidia?.mode) {
+        setCellControl(group,group.rows[i],'semidia',next);
+      }
+    });
   },title);
 }
 function editSpace(id:unknown, enabled:boolean, plane:'exit-pupil'|'image-plane', title:string) {

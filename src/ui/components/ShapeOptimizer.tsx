@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {OptimizerPanel} from '../../app/OptimizerPanel';
+import {beginDiagnostics} from '../../app/optimization-debug';
 import {OptimizerCommandEndpoint} from '../../app/optimizer-command-endpoint';
 import {applySurfaceDraft} from '../../app/SurfaceSession';
 import {uiText} from '../../shared/ui-language';
@@ -40,11 +41,16 @@ export default function ShapeOptimizer({config,group,methodField}:Props) {
     clear();
     setStatus('running');
     const owner=beginExecution('optimize');
+    const diagnostics=beginDiagnostics(window.parent!==window?window.parent:window.opener||window,
+      crypto.randomUUID(), {method:'shape-sqp',limit,grid:rule.rings,spokes,autoDiff:true});
     try{
       const model=previewDocument(config,draft);
       const answer=await runSavedSurface(model,{op:'optimize',optimization:{...settings.optimization,iterations:limit}},
         {},ctrl.signal,(input:Data,signal:AbortSignal)=>runSurfaceWorker(input,signal,(s:Step)=>{
-          if(!signal.aborted&&job.current===ctrl)progress(s);
+          if(!signal.aborted&&job.current===ctrl){
+            progress(s);
+            diagnostics?.shapeStep(s);
+          }
         }));
       ctrl.signal.throwIfAborted();
       const r=answer.result;
@@ -52,9 +58,12 @@ export default function ShapeOptimizer({config,group,methodField}:Props) {
       progress({iterations:r.iterations,accepted:r.accepted,cost:r.cost,
         best:Math.min(r.initialCost,...r.history.map(h=>h.cost))});
       show(answer);
+      diagnostics?.completeShape(r,answer.conditions.backend);
       setStatus('done');
     }catch(e){
       computationFailed(e,owner);
+      diagnostics?.finish(ctrl.signal.aborted?'stopped':'error',undefined,
+        {reason:ctrl.signal.aborted?'user-stop':String(e.message??e)});
       if(job.current!==ctrl)return;
       setStatus(ctrl.signal.aborted?'stopped':'error');
       if(!ctrl.signal.aborted)fail(String(e.message??e));

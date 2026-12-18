@@ -1,4 +1,4 @@
-import { requirementTableScore } from '../../optimization/requirement-score';
+import { priorityWeight, requirementTableScore } from '../../optimization/requirement-score';
 /**
  * System Requirements Editor (DOM)
  * - Requirements are the source of truth (pass/fail constraints)
@@ -3585,91 +3585,49 @@ class SystemRequirementsEditor {
     return { updated };
   }
 
-  async normalizeWeightsForUnitScore(): Promise<{ updated: number; skipped: number; reason?: string }> {
+  async prioritizeUnmetWeights(): Promise<{ updated: number; skipped: number; reason?: string }> {
+    const revision = this._projectRevision;
     await this.flushPendingEdits();
-    await this.evaluateAndUpdateNow({ reason: 'normalize-weight-baseline' });
-
     const live = this._getLiveRequirementsData();
-    this.requirements = live;
-    if (!Array.isArray(live) || live.length === 0) {
-      return { updated: 0, skipped: 0, reason: 'no-requirements' };
+    if (!live.length) return {updated: 0, skipped: 0, reason: 'no-requirements'};
+    await this.evaluateAndUpdateNow({reason: 'weight-baseline'});
+    if (revision !== this._projectRevision || this.requirements !== live || w.__cooptOptimizerIsRunning) {
+      return {updated: 0, skipped: live.length, reason: 'design-changed'};
     }
 
-    const beforeRows = (() => {
-      try {
-        const rows = loadSystemRequirementsTableData();
-        return Array.isArray(rows) ? JSON.parse(JSON.stringify(rows)) : [];
-      } catch (_) {
-        return [];
-      }
-    })();
-
+    const before = this._serializeRequirements(live);
     let updated = 0;
-    let skipped = 0;
-
     for (const row of live) {
-      if (!row || typeof row !== 'object') {
-        skipped += 1;
-        continue;
-      }
-
-      const enabled = (row.enabled === undefined || row.enabled === null) ? true : !!row.enabled;
-      const operand = String(row.operand || '').trim();
-      const score = Number(row._contribution);
-      const prevWeight = Number(row.weight);
-
-      if (!enabled || !operand) {
-        skipped += 1;
-        continue;
-      }
-      if (!Number.isFinite(score) || score <= 0) {
-        skipped += 1;
-        continue;
-      }
-      if (!Number.isFinite(prevWeight) || prevWeight <= 0) {
-        skipped += 1;
-        continue;
-      }
-
-      const nextWeight = Number((prevWeight / score).toPrecision(12));
-      if (!Number.isFinite(nextWeight) || nextWeight <= 0) {
-        skipped += 1;
-        continue;
-      }
-      if (Math.abs(nextWeight - prevWeight) <= Math.max(1e-12, Math.abs(prevWeight) * 1e-12)) {
-        skipped += 1;
-        continue;
-      }
-
-      row.weight = nextWeight;
-      updated += 1;
+      const next = priorityWeight(row);
+      if (next === undefined || Number(row.weight) === next) continue;
+      // The weight only changes the score. Use the unrounded condition
+      // measurements from the same evaluation, including grouped rows.
+      const entry = this.conditionResults.get(row);
+      if (!entry || entry.revision !== row._lensEvaluationRevision || !entry.result.cells.length) continue;
+      const score = summarizeRequirement(row, entry.result.cells, next);
+      if (!score.ok || !Number.isFinite(score.contribution)) continue;
+      row.weight = next;
+      row._contribution = score.contribution;
+      updated++;
     }
 
-    if (updated <= 0) {
-      return { updated: 0, skipped, reason: 'no-positive-scores' };
-    }
-
-    this.saveToStorage();
-
-    const afterRows = (() => {
-      try {
-        const rows = loadSystemRequirementsTableData();
-        return Array.isArray(rows) ? JSON.parse(JSON.stringify(rows)) : [];
-      } catch (_) {
-        return [];
-      }
-    })();
-
-    try {
+    if (updated) {
+      this.saveToStorage();
       if (w.undoHistory && w.SetRequirementWeightsBulkCommand && !w.undoHistory.isExecuting) {
-        const cmd = new w.SetRequirementWeightsBulkCommand(beforeRows, afterRows, `normalized (${updated})`);
-        w.undoHistory.record(cmd);
+        w.undoHistory.record(new w.SetRequirementWeightsBulkCommand(
+          before, this._serializeRequirements(live), 'by status (' + updated + ')'));
       }
-    } catch (_) {}
+      this._publishRequirementScore('system-requirements-editor/weights');
+    }
+    return {updated, skipped: live.length - updated};
+  }
 
-    this.renderTable();
-    await this.evaluateAndUpdateNow({ reason: 'normalize-weight-apply' });
-    return { updated, skipped };
+  private _publishRequirementScore(source: string, activeConfigId?: string): void {
+    const {score} = requirementTableScore(this.requirements);
+    if (!Number.isFinite(score)) return this._notifyReactTable();
+    const detail = {ts: Date.now(), score, source, ...(activeConfigId !== undefined ? {activeConfigId} : {})};
+    try { localStorage.setItem('coopt.requirementScoreSync', JSON.stringify(detail)); } catch {}
+    window.dispatchEvent(new CustomEvent('coopt:requirements-updated', {detail}));
   }
 
   transferSelectedToEvaluation(): void {
@@ -3777,30 +3735,7 @@ class SystemRequirementsEditor {
     try {
       w.__cooptLastRequirementsEval = { at: Date.now(), stage: 'optimizer-snapshot', updated: updates.length };
     } catch (_) {}
-
-    try {
-      const syncedAt = Date.now();
-      const {score: syncedScore} = requirementTableScore(live);
-      if (!Number.isFinite(syncedScore)) this._notifyReactTable();
-      if (Number.isFinite(syncedScore)) {
-        try {
-          localStorage.setItem('coopt.requirementScoreSync', JSON.stringify({
-            ts: syncedAt,
-            score: syncedScore,
-            source: 'system-requirements-editor/optimizer-snapshot'
-          }));
-        } catch (_) {}
-        try {
-          window.dispatchEvent(new CustomEvent('coopt:requirements-updated', {
-            detail: {
-              ts: syncedAt,
-              score: syncedScore,
-              source: 'system-requirements-editor/optimizer-snapshot'
-            }
-          }));
-        } catch (_) {}
-      }
-    } catch (_) {}
+    this._publishRequirementScore('system-requirements-editor/optimizer-snapshot');
 
     return true;
   }
@@ -4130,34 +4065,8 @@ class SystemRequirementsEditor {
       // ignore
     }
 
-    try {
-      const syncedAt = Date.now();
-      w.__cooptLastRequirementsEval = { at: syncedAt, stage: 'done', updated: Array.isArray(updates) ? updates.length : 0 };
-
-      const {score: syncedScore} = requirementTableScore(this.requirements);
-      if (!Number.isFinite(syncedScore)) this._notifyReactTable();
-      if (Number.isFinite(syncedScore)) {
-        try {
-          localStorage.setItem('coopt.requirementScoreSync', JSON.stringify({
-            ts: syncedAt,
-            score: syncedScore,
-            activeConfigId,
-            source: 'system-requirements-editor'
-          }));
-        } catch (_) {}
-        try {
-          window.dispatchEvent(new CustomEvent('coopt:requirements-updated', {
-            detail: {
-              ts: syncedAt,
-              score: syncedScore,
-              activeConfigId,
-              source: 'system-requirements-editor'
-            }
-          }));
-        } catch (_) {}
-      }
-    } catch (_) {}
-
+    w.__cooptLastRequirementsEval = {at: Date.now(), stage: 'done', updated: updates.length};
+    this._publishRequirementScore('system-requirements-editor', activeConfigId);
     this._isEvaluating = false;
     if (this._pendingEvalRequested) {
       this._pendingEvalRequested = false;

@@ -77,6 +77,10 @@ impl Shape {
         if let Some((t, n, p)) = meridian::first(self, o, d, r, x) {
             return Ok((t, n, Some(p)));
         }
+        // Keep diagnostics for the direct axial formula in interval_root.
+        if (d[0] != 0. || d[1] != 0.) && meridian::excludes_conic(self, o, d, r, x) {
+            return Err(issue("NO_HIT", "No real root in the trace range"));
+        }
         self.interval_root(o, d, r, x).map(|(t, n)| (t, n, None))
     }
     fn interval_root<const N: usize>(

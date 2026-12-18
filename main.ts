@@ -100,6 +100,7 @@ import { normalizeOpdDisplayMode } from './src/shared/opd-display';
 import { isTauriRuntime } from './src/desktop/runtime.ts';
 import { APP_CONFIG, initializeReferences, setIsGeneratingSpotDiagram, setIsGeneratingTransverseAberration, getScene, getCamera, getRenderer, getControls } from './core/app-config.ts';
 import { initializeThreeJS, initializeLighting, renderScene, observeLayout } from './core/scene-setup.ts';
+import { layoutViewportSize } from './core/layout-renderer.ts';
 
 // Table data modules
 import { loadTableData as loadSourceTableData, saveTableData as saveSourceTableData, tableSource, mountTableSourceIfReady } from './data/table-source.ts';
@@ -2277,7 +2278,7 @@ function fitCameraToOpticalSystem() {
             camera.updateMatrixWorld(true);
             const projected = bounds.clone().applyMatrix4(camera.matrixWorldInverse);
             const size = projected.getSize(new THREE.Vector3());
-            const viewport = renderer.getSize(new THREE.Vector2());
+            const viewport = layoutViewportSize(renderer);
             const aspect = Math.max(1, viewport.x) / Math.max(1, viewport.y);
             const height = Math.max(size.y, size.x / aspect, 1e-6) * 1.12;
             const width = height * aspect;
@@ -2900,7 +2901,7 @@ function updateCameraViewBounds() {
         let aspect = 1.5;
         const renderer = getRenderer?.();
         if (renderer) {
-            const size = renderer.getSize(new THREE.Vector2());
+            const size = layoutViewportSize(renderer);
             aspect = size.x / size.y;
         }
         
@@ -3099,7 +3100,7 @@ function setCameraForYZCrossSection(options: CameraOptions = {}) {
 
         let aspect = 1.5;
         if (renderer) {
-            const size = renderer.getSize(new THREE.Vector2());
+            const size = layoutViewportSize(renderer);
             aspect = size.x / size.y;
         }
 
@@ -3252,7 +3253,7 @@ function setCameraForXZCrossSection(options: CameraOptions = {}) {
 
         let aspect = 1.5;
         if (renderer) {
-            const size = renderer.getSize(new THREE.Vector2());
+            const size = layoutViewportSize(renderer);
             aspect = size.x / size.y;
         }
 

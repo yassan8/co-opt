@@ -1,7 +1,10 @@
-import {test,expect} from '@playwright/test';
+import {test,expect,type Page} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import {interferogram,fringeCsv} from '../analysis/interferogram';
 import {detectorPhase,type Beam} from '../analysis/interferogram-detector';
+import {availablePaths,prepareBeam} from '../analysis/interferogram-routes';
+import type {Configuration} from '../data/table-configuration';
+import {editPrescriptionSurface} from '../data/optical-subsystems';
 
 const options={wavelengthNm:550,phaseDeg:0,fringesX:0,fringesY:0,intensityRatio:1,multiplier:1};
 
@@ -47,13 +50,128 @@ test('oblique incidence matches the analytic eikonal on every common detector sa
   expect(reverse.minWaves).toBeCloseTo(-expected,8);
 });
 
-test('two configurations and single wavefront use different references and invalidate changed data',async({page})=>{
-  const file='Interferogram Two Paths.json';
-  const model=JSON.parse(readFileSync('Examples/'+file,'utf8'));
+// Unfold the Michelson on the return path. Invert the projection of a ray
+// at mirror radius h onto the detector, independently of the ray tracer.
+function sphericalReturn(r:number) {
+  const radius=6400, distance=50+45;
+  let left=0,right=4;
+  for(let i=0;i<44;i++){
+    const h=(left+right)/2;
+    const sag=-h*h/(radius+Math.sqrt(radius*radius-h*h));
+    const angle=2*Math.asin(h/radius);
+    if (h-(distance+sag)*Math.tan(angle)>r)right=h;
+    else left=h;
+  }
+  const sag=-left*left/(radius+Math.sqrt(radius*radius-left*left));
+  return sag+(distance+sag)/Math.cos(2*Math.asin(left/radius))-distance;
+}
+
+for(const file of ['Interferogram Two Paths','Fizeau_Interferometer','Mach-Zehnder Interferometer']){
+  test(file+' traces both physical arms and agrees with the analytic OPD over the common pupil',()=>{
+    const sample=JSON.parse(readFileSync('Examples/'+file+'.json','utf8'));
+    const configs:Configuration[]=sample.configurations.configurations;
+    const michelson=file.startsWith('Interferogram'), fizeau=file.startsWith('Fizeau');
+    expect(configs).toHaveLength(michelson?1:2);
+    for(const [i,config] of configs.entries()){
+      const wavelengthNm=michelson?550:632.8;
+      expect(config.source[0].wavelength*1000).toBeCloseTo(wavelengthNm,9);
+      const {paths,errors}=availablePaths([config]);
+      expect(errors).toEqual([]);
+      expect(paths).toHaveLength(2);
+      const [a,b]=paths.map(p=>prepareBeam(p,wavelengthNm,p.route.surfaces.length-1));
+      const size=129, req={size,wavelengthNm,angleX:0,angleY:0,a,b};
+      const grid=detectorPhase(req);
+      const result=interferogram(grid,{...options,wavelengthNm});
+      const lambda=wavelengthNm*1e-6;
+      const beta=i===1?0:2*(fizeau ? .02 : .01)*Math.PI/180;
+      const sin=Math.sin(beta),cos=Math.cos(beta);
+      const n=a.indices['N-BK7'];
+      // At the tilted Fizeau mirror the axial gap is 20 mm. On return
+      // the tilted plane wave traverses 140 mm of air and 5 mm of glass.
+      const reference=(x:number,y:number)=>michelson?sphericalReturn(Math.hypot(x,y)):
+        fizeau?40+140*(cos-1)+5*(Math.sqrt(n*n-sin*sin)-n)-sin*y:
+        100*(cos-1)+sin*x;
+      let error=0;
+      grid.waves.forEach((row,j)=>row.forEach((value,k)=>{
+        if(value==null)return;
+        const opd=reference((k-64)/16,(j-64)/16);
+        error=Math.max(error,Math.abs(opd/lambda-value));
+      }));
+      console.log(config.name,{valid:result.valid,aimMm:grid.maxErrorMm,maxErrorWaves:error,pv:result.maxWaves-result.minWaves});
+      expect(result.valid).toBeGreaterThan(12000);
+      expect(grid.ambiguous).toBe(0);
+      expect(grid.maxErrorMm).toBeLessThanOrEqual(1e-8);
+      expect(result.stepWaves).toBeLessThan(.5);
+      expect(error).toBeLessThan(1e-7);
+      if(fizeau && i===1){
+        // Edit the prescription as the LDE does, then recompile both world frames.
+        const edited=structuredClone(config);
+        const group=edited.opticalSubsystems!.find(s=>s.id==='test')!;
+        if(group.source!=='route')throw Error('Missing Fizeau test arm');
+        editPrescriptionSurface(edited,group,5,'THR',String(100+lambda/4));
+        const [test,ref]=availablePaths([edited]).paths.map(p=>prepareBeam(p,wavelengthNm,p.route.surfaces.length-1));
+        const step=interferogram(detectorPhase({...req,a:test,b:ref}),{...options,wavelengthNm});
+        expect(step.waves[64][64]!-grid.waves[64][64]!).toBeCloseTo(.5,7);
+        expect(step.intensity[64][64]!+result.intensity[64][64]!).toBeCloseTo(1,7);
+      }
+    }
+  });
+}
+
+async function loadConfigurations(page:Page) {
+  const file='interferogram-two-configurations.json';
+  const model=JSON.parse(readFileSync('tests/fixtures/'+file,'utf8'));
   page.on('dialog',dialog=>dialog.accept());
   await page.goto('./',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp==='function');
   await page.evaluate(({model,file})=>window.__loadAllDataObjectIntoApp(model,{filename:file}),{model,file});
+}
+
+test('moving the MDI window retains the interferogram until either arm changes',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  await loadConfigurations(page);
+  const nav=page.getByRole('button',{name:/Open navigator|ナビゲーターを開く/i});
+  if(await nav.isVisible())await nav.click();
+  const group=page.locator('.win-tree-subgroup-label').filter({hasText:/Simulation|シミュレーション/}).first();
+  if(!await group.evaluate(el=>el.classList.contains('is-open')))await group.click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^(Interferogram|干渉縞解析)/}).first().click();
+  const win=page.locator('[data-mdi-window-id=analysis-coherent-interferometer]');
+  const frame=win.frameLocator('iframe');
+  const pixels=frame.locator('.ig-view canvas');
+  await frame.locator('.scan-view select').selectOption('two');
+  await frame.locator('select[name=size]').selectOption('65');
+  const run=frame.locator('[data-coopt-action=calculate]');
+  await run.click();
+  await expect(pixels).toBeVisible();
+  const image=()=>pixels.evaluate((el:HTMLCanvasElement)=>el.toDataURL());
+  const original=await image();
+  const title=win.locator('.win-mdi-titlebar');
+  const b=(await title.boundingBox())!;
+  await page.mouse.move(b.x+60,b.y+13);await page.mouse.down();
+  await page.mouse.move(b.x+105,b.y+54,{steps:7});await page.mouse.up();
+  expect((await title.boundingBox())!.x).toBeGreaterThan(b.x+25);
+
+  // Force the same save echo even when layout persistence is debounced.
+  const save=(edit:boolean)=>page.evaluate(edit=>{
+    const data=JSON.parse(sessionStorage.getItem('systemConfigurations')!);
+    const [a,b]=data.configurations;
+    a.metadata.modified=new Date().toISOString();
+    if(edit)b.systemData.entrancePupilDiameterMm=6;
+    sessionStorage.setItem('systemConfigurations',JSON.stringify(data));
+  },edit);
+  await save(false);
+  await frame.locator('.ig-panel').evaluate(async()=>{
+    window.dispatchEvent(new Event('coopt:system-configurations-updated'));
+    await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+  });
+  await expect(pixels).toBeVisible();
+  expect(await image()).toBe(original);
+  await save(true);
+  await expect(pixels).toHaveCount(0);
+});
+
+test('two configurations and single wavefront use different references and invalidate changed data',async({page})=>{
+  await loadConfigurations(page);
   const [child]=await Promise.all([page.waitForEvent('popup'),page.evaluate(()=>{
     window.open('./?coopt_analysis_window=1&coopt_analysis=coherent-interferometer','_blank');
   })]);

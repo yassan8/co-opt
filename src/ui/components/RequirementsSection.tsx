@@ -1,4 +1,4 @@
-import {isZoneMetric} from '../../../data/zone-operands';
+import {isZoneMetric,isAnnulus} from '../../../data/zone-operands';
 import { zernikeOptions } from '../../analysis/zernike-terms';
 import { ParaxialEstimate, usesVertexPower } from './ParaxialEstimate';
 import {SurfaceSession} from '../../app/SurfaceSession';
@@ -166,10 +166,22 @@ const getHeightOptions = (row: RequirementRow): SelectOption[] | null => {
   }));
 };
 
+const powerFaces = (row: RequirementRow) => {
+  const lens = row.operand === 'LENS_DPTR' || row.param2 === 'lens';
+  return getOpticalRows(row.configId).slice(1, -1).flatMap((s, i, faces)=>{
+    if (lens && (i+1>=faces.length || /^(AIR|MIRROR|STOP|NULL|)$/i.test(String(s.material??'').trim()))) return [];
+    return [{value:String(i+1),label:'S'+(i+1)+(lens?' – S'+(i+2):'')+(s?.comment?' · '+s.comment:'')}];
+  });
+};
+
 const getOperandDefaults = (operand: string, row: RequirementRow): RequirementRow => {
   if (['MTFT', 'MTFS', 'MTFA'].includes(operand)) return { param1: '', param2: '1', param3: '', param4: '10', param5: '32' };
   if (operand==='PHASE_DIFF')return {param1:'',param2:'550',param3:'',param4:'0',param5:'0'};
   if (operand==='PHASE_PV'||operand==='PHASE_RMS')return {param1:'',param2:'500',param3:'600',param4:'101',param5:'0'};
+  if (isZoneMetric(operand) && !isAnnulus(operand)) return {
+    param1:'',param2:'',param3:operand==='LENS_DPTR'?powerFaces({...row,operand})[0]?.value??'1':'',
+    param4:'',param5:'',wavelengthScope:'PRIMARY',fieldScope:'DEFAULT'
+  };
   if (isZoneMetric(operand)) return {param1:'',param2:'surface',param3:'1',param4:'0',param5:'',wavelengthScope:'PRIMARY'};
   if (isDiagramMetric(operand)) return {param1:'',param2:'',param3:'0.5',param4:'',param5:''};
   if (operand === 'TA_RMS_UM') return { param1: '', param2: '1', param3: '', param4: '' };
@@ -498,7 +510,8 @@ export default function RequirementsSection() {
             <button type="button" onClick={() => updateAllEnabled(true)}>{uiText("Enable all")}</button>
             <button type="button" onClick={() => updateAllEnabled(false)}>{uiText("Disable all")}</button>
             <button type="button" onClick={updateAllWeights}>{uiText("Reset weights to 1")}</button>
-            <button type="button" onClick={async () => { await getEditor()?.normalizeWeightsForUnitScore?.(); refresh(); }}>{uiText("Normalize score to 1")}</button>
+            <button type="button" disabled={!!preview} title={uiText("Set unmet weights to 1 and met weights to 0.1. Keep disabled, unmeasured and minimized rows.")}
+              onClick={async () => { await getEditor()?.prioritizeUnmetWeights?.(); refresh(); }}>{uiText("Prioritize unmet rows")}</button>
             <div className="window-action-menu__divider" />
             <button className="is-danger" type="button" onClick={deleteSelected} disabled={!selectedId}>{uiText("Delete selected")}</button>
           </div>
@@ -597,9 +610,9 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     const connected=connectedRequirementOptions(row,key);
     if(connected) return connected;
     if (isZoneMetric(operand)) {
-      if(key==='param2')return [{value:'surface',label:uiText('Surface only')},{value:'system',label:uiText('Entire system')}];
-      if(key==='param3')return getOpticalRows(row.configId).slice(1,-1).map((r,i)=>({value:String(i+1),
-        label:'S'+(i+1)+(r?.comment?' · '+r.comment:'')}));
+      if(key==='param2')return [{value:'surface',label:uiText('Surface only')},{value:'lens',label:uiText('Single lens')},
+        {value:'system',label:uiText('Entire system')}];
+      if(key==='param3')return powerFaces(row);
     }
     if ((label === 'Field idx' || label === 'Object idx') && fieldOptions.length > 0) return fieldOptions;
     if (label === 'Axis') return [{ value: '', label: '(Default)' }, { value: 'X', label: 'X' }, { value: 'Y', label: 'Y' }];
@@ -645,6 +658,7 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     const key = String(parameter?.key || `param${index + 1}`);
     const label = isConnectedOperand(row.operand) && parameter?.label==='Component' ? 'Connected system'
       : parameter?.label==='Component' ? 'Aberration component' : String(parameter?.label || `P${index + 1}`).replace(/Object/g, 'Field');
+    if (isAnnulus(row.operand) && String(row.param4).startsWith('zone:') && ['param4','param5'].includes(key)) return null;
     if ((row.operand === 'PP1' || row.operand === 'PP2') && row.param4 === 'ZG' && key === 'param3') return null;
     if (row.operand === 'EFL' && key === 'param2') {
       const blocks = getSubsystems(row.configId);
@@ -671,14 +685,26 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     ...parameters.filter((parameter:any)=>![wavelengthParamKey,fieldParamKey].includes(String(parameter?.key??'')))
       .map(parameterControl).filter((item:ReturnType<typeof parameterControl>)=>item!==null)
   ];
-  const powerRow=isZoneMetric(row.operand)?getOpticalRows(row.configId)[Number(row.param3)]:null;
+  const powerRow=isAnnulus(row.operand)?getOpticalRows(row.configId)[Number(row.param3)]:null;
   const zones=powerRow?.shape?.base?.zones;
-  const zonePick=Array.isArray(zones)&&<label className="requirement-rationale">{uiText('Use zone radii')}
-    <select value="" onChange={e=>{if(e.target.value==='')return;
-      const i=Number(e.target.value);patch({param4:String(zones[i].innerMm),param5:String(zones[i+1]?.innerMm??powerRow.semidia)});
+  const tracking=isAnnulus(row.operand)&&String(row.param4).startsWith('zone:');
+  const paired=Array.isArray(zones)&&zones.some((z:any)=>'zone:'+z.id===row.param4);
+  const zonePick=(tracking||Array.isArray(zones))&&<label className="requirement-rationale">{uiText('Use zone radii')}
+    <select value={tracking?String(row.param4):''} onChange={e=>{
+      const value=e.target.value;
+      if(value.startsWith('zone:'))return patch({param4:value,param5:''});
+      if(!value)return patch({param4:'0',param5:''});
+      const i=Number(value);
+      patch({param4:String(zones[i].innerMm),param5:String(zones[i+1]?.innerMm??powerRow.semidia)});
     }}>
-      <option value="">—</option>
-      {zones.map((z:any,i:number)=><option key={z.id} value={String(i)}>{i+1} · {z.innerMm} – {zones[i+1]?.innerMm??powerRow.semidia} mm</option>)}
+      <option value="">{uiText('Manual interval')}</option>
+      {tracking && !paired && <option disabled value={String(row.param4)}>{uiText('Missing zone')}</option>}
+      {Array.isArray(zones)&&[true,false].map(follow=><optgroup key={String(follow)}
+        label={uiText(follow?'Track both boundaries':'Copy current radii')}>
+        {zones.map((z:any,i:number)=><option key={z.id} value={follow?'zone:'+z.id:String(i)}>
+          {follow?uiText('Follow zone')+' ':''}{i+1} · {z.innerMm} – {zones[i+1]?.innerMm??powerRow.semidia} mm
+        </option>)}
+      </optgroup>)}
     </select>
   </label>;
   const estimate=usesVertexPower(row.operand) && <ParaxialEstimate rows={getOpticalRows(row.configId)} />;

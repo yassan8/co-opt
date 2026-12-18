@@ -39,7 +39,8 @@ function* coefficients(shape,id) {
     if (key==='k' && deformations.some(d=>['qbfs','q2d'].includes(d.kind))) continue;
     yield {id:id+'.base.'+key,object:base,key};
   }
-  if (base.kind==='multiZone') for (const z of base.zones) {
+  if (base.kind==='multiZone') for (const [i,z] of base.zones.entries()) {
+    if (i>0) yield {id:id+'.base.zone.'+z.id+'.innerMm',object:z,key:'innerMm',zone:true,boundary:i};
     for(const key of zoneParameterKeys)yield {id:id+'.base.zone.'+z.id+'.'+key,object:z,key,zone:true};
   }
   if (base.kind==='toroidalY') yield* terms(base,id+'.base.profile');
@@ -83,9 +84,14 @@ export function* surfaceVariables(row,index,settings,{includeFixed=false}={}) {
     const spec=selected.get(binding.id) ?? (includeFixed ? {} : null);
     if (!spec) continue;
     const {object,key,logWeight}=binding;
+    const join=binding.boundary;
+    const zones=join?row.shape.base.zones:undefined;
+    const before=()=>zones[join-1].innerMm;
+    const after=()=>zones[join+1]?.innerMm??Number(row.semidia);
     const value=logWeight?Math.log(object[key]):Number(object[key]);
     if (!Number.isFinite(value)) continue;
     const set=n=>{
+      if (join && !(before()<n && n<after())) return false;
       if (!Number.isFinite(n)) return false;
       if (value===n) return true; // preserve the exact weight on a no-op
       const val=logWeight?Math.exp(n):n;
@@ -95,7 +101,7 @@ export function* surfaceVariables(row,index,settings,{includeFixed=false}={}) {
     };
     const name=binding.id.slice(surface.length+1);
     const power=binding.zone && String(key).startsWith('a')?Number(key.slice(1)):0;
-    const unit=binding.zone?(key==='k'?'':key==='c'?'mm⁻¹':'mm^'+(1-power)):
+    const unit=join?'mm':binding.zone?(key==='k'?'':key==='c'?'mm⁻¹':'mm^'+(1-power)):
       logWeight || /^base\.k/.test(name) ? ''
       : /^base\.(c[xy]?|a|b)$/.test(name) ? 'mm⁻¹'
       : /\.(radial|profile)\.\d+$/.test(name) ? 'mm^'+(1-Number(name.split('.').at(-1))) : 'mm';
@@ -111,7 +117,15 @@ export function* surfaceVariables(row,index,settings,{includeFixed=false}={}) {
       const radius=Number(row.semidia)>0&&Number.isFinite(+row.semidia)?Number(row.semidia):1;
       distance=key==='k'?1:key==='c'?0.5/radius:0.01*radius**(1-power);
     }
-    yield {name:binding.id,value,set,unit,limits:{min:spec.lower,max:spec.upper,
+    if (join) {
+      // Keep trial steps inside the current two adjacent intervals. A
+      // further ordering check in set() covers moves by other variables.
+      const room=Math.min(value-before(),after()-value);
+      const margin=Math.min(1e-8*Math.max(1,value),room/2);
+      const min=Math.max(spec.lower??-Infinity,before()+margin);
+      const max=Math.min(spec.upper??Infinity,after()-margin);
+      yield {name:binding.id,value,set,unit,limits:{min,max,scale:spec.scale??room/2,scope:'perConfig'}};
+    } else yield {name:binding.id,value,set,unit,limits:{min:spec.lower,max:spec.upper,
       scale:spec.scale??Math.max(Math.abs(value),distance),scope:'perConfig'}};
   }
 }

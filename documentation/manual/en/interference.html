@@ -12,15 +12,28 @@
 </figure>
 <h2 id="two-path">Two paths (configurations)</h2>
 <ol>
-<li>Open <code>Interferogram Two Paths.json</code> from the samples. Select Two paths (configurations). A has a weakly curved test surface and B is a plane plate of equal center thickness. You can also select separate arms of a single connected configuration.</li>
+<li>Open <code>Interferogram Two Paths.json</code> and select Two paths (configurations). In this Michelson example a 45° beam splitter (BS) transmits A along +Z to a spherical test mirror and reflects B along +X to a flat reference. The waves return through the same splitter to a detector on the −X side.</li>
 <li>Use the last surface on each path, 550 nm and 129 × 129 samples. The concentric fringes have a bright center. Change Phase to 180° and run again to see a dark center.</li>
 <li>Choose OPD to inspect the underlying optical path difference. Width and height specify the full field on the target. Blank entries use the smaller aperture along each axis. Missing, clipped and detected multiple arrivals are masked.</li>
 </ol>
 <p>Both paths use the same incident plane wave with the angular field and wavelength selected from A. Match the origin and axes of both entrance planes and both observation planes. Rays are aimed at identical physical detector points. The optical path difference retains the piston between the arms.</p>
 <p>Supported optics include plane and spherical surfaces, supported toric sections, folding mirrors and reflection gratings with local Y phase variation. Polarization, coating phase, diffractive amplitudes and multiple arrivals near caustics are outside this model. Use the phase and intensity ratio fields for constant offsets.</p>
 <figure>
-<img src="../images/en-interference-1-589e964a679f.png" loading="lazy" alt="Two paths at 550 nm on a 129 × 129 grid with phase 0°. The centre has zero path difference and unit relative intensity.">
+<img src="../images/en-interference-1-1076168da2a5.png" loading="lazy" alt="Two paths at 550 nm on a 129 × 129 grid with phase 0°. The centre has zero path difference and unit relative intensity.">
 <figcaption>Two paths at 550 nm on a 129 × 129 grid with phase 0°. The centre has zero path difference and unit relative intensity.</figcaption>
+</figure>
+<p>The two lines below the selectors list transmissions (T) and reflections (R) up to the selected planes. Inspect the X-Z view in Optical Layout to see the split. Moving or resizing the window keeps the result. Recalculate after editing the optics or phase.</p>
+<h3 id="fizeau">Fizeau interferometer</h3>
+<p>In <code>Fizeau_Interferometer.json</code>, path A passes through a 5 mm transmission flat and reflects from a test flat 20 mm away. Path B reflects at the rear of the transmission flat. The same detector is surface 9 on A and surface 7 on B. The first configuration tilts the test flat by 0.02°. Select the second configuration for both paths to see uniform intensity with a 40 mm round-trip path difference.</p>
+<figure>
+<img src="../images/en-interference-2-6857ac20abb0.png" loading="lazy" alt="Tilted Fizeau test flat at 632.8 nm. Fringe pitch along Y is about 0.906 mm.">
+<figcaption>Tilted Fizeau test flat at 632.8 nm. Fringe pitch along Y is about 0.906 mm.</figcaption>
+</figure>
+<h3 id="mzi">Mach–Zehnder interferometer (MZI)</h3>
+<p>In <code>Mach-Zehnder Interferometer.json</code>, BS1 splits the light. Each arm has one folding mirror. BS2 recombines the waves, and the detector samples the +Z output. The first configuration tilts mirror A by 0.01° from 45°. The second has equal path lengths. With zero phase bias and equal input intensities, its illuminated area has unit relative intensity.</p>
+<figure>
+<img src="../images/en-interference-3-16fc9dbdee2d.png" loading="lazy" alt="Mach–Zehnder interferometer at 632.8 nm. Fringe pitch along X is about 1.813 mm.">
+<figcaption>Mach–Zehnder interferometer at 632.8 nm. Fringe pitch along X is about 1.813 mm.</figcaption>
 </figure>
 <h2 id="s5-16">Fringe intensity and optical path difference</h2>
 <p><span class="math display">\[ W = \frac{\mathrm{OPL}_A-\mathrm{OPL}_B}{\lambda} + g_A-g_B,\qquad \Phi = 2\pi\left(m W + F_x \frac{x}{L_x}+F_y\frac{y}{L_y}\right)+\phi_0 \]</span></p>

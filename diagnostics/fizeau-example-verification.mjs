@@ -8,7 +8,7 @@ const { preloadRustRayTracingWasm } = await import('../rust-wasm/ts/raytracing/r
 const api = await preloadRustRayTracingWasm();
 assert.ok(api);
 (await import('../core/wasm-service.ts')).setWASMSystem({ backend: 'rust-wasm', isWASMReady: true, api });
-const document = JSON.parse(fs.readFileSync(new URL('../Examples/Fizeau_Interferometer.json', import.meta.url), 'utf8'));
+const document = JSON.parse(fs.readFileSync(new URL('../tests/fixtures/fizeau-detector.json', import.meta.url), 'utf8'));
 const traceOptions = { samplePurpose: 'detector', spectralFieldsOnly: true, renderRayLimit: 0 };
 const print = console.log;
 console.log = () => {};

@@ -30,6 +30,13 @@ test('layout traces both branches and stops clipped rays at the aperture',async(
       ends:rays.getObjectByName('Narrow')?.geometry.attributes.position.array.filter((_:number,i:number)=>i%6===5).sort().join(',')};
   });
   await expect.poll(async()=>(await read())?.count).toBe(18);
+  const legend=f.locator('.subsystem-legend i');
+  await expect(legend.nth(1)).toHaveCSS('background-color','rgb(221, 59, 59)');
+  await frame!.evaluate(()=>{
+    localStorage.setItem('coopt.palette.layout','contrast');
+    window.dispatchEvent(new Event('coopt.palette.layout'));
+  });
+  await expect(legend.nth(1)).toHaveCSS('background-color','rgb(213, 94, 0)');
   await f.getByRole('button',{name:'オプション',exact:true}).click();
   await f.locator('#render-ray-count').fill('3');
   await expect.poll(read).toMatchObject({lambda:550,count:6,reached:4,segments:{Input:3,Wide:6,Narrow:4,Camera:3}});

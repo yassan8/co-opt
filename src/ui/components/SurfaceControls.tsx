@@ -6,6 +6,7 @@ export type SurfaceDraft=ReturnType<typeof defaultEditorState>;
 export type Data=Record<string,any>;
 export type Controls={
   index:number;id:string;radius:number;shape:Data;settings:Data;
+  apertureV?:{active:boolean;locked:boolean;toggle:(on:boolean)=>void};
   update:(fn:(d:SurfaceDraft)=>void)=>void;
   edit:(fn:(s:Data)=>void)=>void;
   sources?:Data[];

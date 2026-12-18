@@ -143,6 +143,9 @@ export async function measureRequirements(michelson) {
       ZONE_POWER: [2,'surface',1,1,2],
       ZONE_ADD: [2,'surface',1,1,2],
       ZONE_SPREAD: [2,'surface',1,1,2],
+      LENS_DPTR: [2,'',1],
+      IMAGE_DPTR: [2],
+      DEFOCUS_DPTR: [2],
       SA_AT: [2,3,0.5],
       FIELD_M_AT: [2,3,0.5],
       FIELD_S_AT: [2,3,0.5],
@@ -281,6 +284,10 @@ export const reference = {
   ZONE_POWER: 22.718482262202762,
   ZONE_ADD: 0,
   ZONE_SPREAD: 0,
+  // Thick lens in air, image vergence, and its difference from the BFL above.
+  LENS_DPTR: 28.334516711719104,
+  IMAGE_DPTR: 1000/38.77,
+  DEFOCUS_DPTR: 1000/38.77-1000/38.91135070448898,
   SA_AT: -41.367401646508924,
   // All three use the same Rust pupil fan and on-axis focus reference.
   FIELD_M_AT: -61.47479597024183,
@@ -327,7 +334,7 @@ export function compareRequirements(measured,native) {
   for (const k of ['paraxial','cardinal','HFOV','REQMATH','route','ROUTE_OPD','ROUTE_VIS','CONNECTED_LENGTH',
     'CONNECTED_EFL','PHASE_DIFF','PHASE_PV','PHASE_RMS','ZERN_COEFF','LA_RMS_UM','SA','TA_RMS_UM','LCA_RMS_UM','DIST','MTFT','MTFS','MTFA',
     'EDGE','ALL_EDGE_ELEMENT','EDGE_AIR','ALL_EDGE_AIR','CTCT','RADI','RADI_ALL','SDIST','GAP','THIC',
-    'ZONE_POWER','ZONE_ADD','ZONE_SPREAD','SA_AT','FIELD_M_AT','FIELD_S_AT','AST_AT','DIST_AT','TA_M_AT','COMA_AT']) {
+    'ZONE_POWER','ZONE_ADD','ZONE_SPREAD','LENS_DPTR','IMAGE_DPTR','DEFOCUS_DPTR','SA_AT','FIELD_M_AT','FIELD_S_AT','AST_AT','DIST_AT','TA_M_AT','COMA_AT']) {
     if (!(measured.counts[k]>0)) mismatches.push({key:k,reason:'missing Rust call'});
   }
   for (const k of ['seidel','spot','cra','distortion']) {

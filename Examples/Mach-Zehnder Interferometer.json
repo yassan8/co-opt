@@ -1,0 +1,648 @@
+{
+  "source": [
+    {
+      "id": 1,
+      "wavelength": 0.6328,
+      "weight": 1,
+      "primary": "Primary Wavelength",
+      "angle": 0
+    }
+  ],
+  "object": [
+    {
+      "id": 1,
+      "enabled": true,
+      "position": "Angle",
+      "xHeightAngle": 0,
+      "yHeightAngle": 0,
+      "angle": 0
+    }
+  ],
+  "meritFunction": [],
+  "systemRequirements": [],
+  "systemData": {
+    "referenceFocalLength": "",
+    "entrancePupilDiameterMm": 8
+  },
+  "configurations": {
+    "activeConfigId": 1,
+    "configurations": [
+      {
+        "id": 1,
+        "name": "MZI · tilt",
+        "schemaVersion": "0.1",
+        "object": [
+          {
+            "id": 1,
+            "enabled": true,
+            "position": "Angle",
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "angle": 0
+          }
+        ],
+        "systemData": {
+          "referenceFocalLength": "",
+          "entrancePupilDiameterMm": 8
+        },
+        "meritFunction": [],
+        "opticalSurfaces": [],
+        "opticalSubsystems": [
+          {
+            "id": "input",
+            "name": "Common input",
+            "visible": true,
+            "source": "route",
+            "setting": 1,
+            "first": 1,
+            "last": 2
+          },
+          {
+            "id": "test",
+            "name": "A · +Z → +X",
+            "visible": true,
+            "source": "route",
+            "setting": 1,
+            "first": 2,
+            "last": 4
+          },
+          {
+            "id": "reference",
+            "name": "B · +X → +Z",
+            "visible": true,
+            "source": "route",
+            "setting": 2,
+            "first": 2,
+            "last": 4
+          },
+          {
+            "id": "output",
+            "name": "Common output",
+            "visible": true,
+            "source": "route",
+            "setting": 1,
+            "first": 4,
+            "last": 5
+          }
+        ],
+        "designConnections": [],
+        "metadata": {
+          "locked": false,
+          "created": "2026-12-18T02:57:26.595Z",
+          "modified": "2026-12-18T02:57:26.595Z"
+        },
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {
+                "id": 1,
+                "wavelength": 0.6328,
+                "weight": 1,
+                "primary": "Primary Wavelength",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "enabled": true,
+                "position": "Angle",
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "lensSectionInputs": [],
+        "portRoutes": [],
+        "routeSets": [],
+        "source": [
+          {
+            "id": 1,
+            "wavelength": 0.6328,
+            "weight": 1,
+            "primary": "Primary Wavelength",
+            "angle": 0
+          }
+        ],
+        "subsystemRouting": "explicit",
+        "subsystemConnections": [
+          {
+            "from": "input",
+            "to": "test",
+            "align": false,
+            "sharedSurface": true,
+            "interaction": "transmit"
+          },
+          {
+            "from": "input",
+            "to": "reference",
+            "align": false,
+            "sharedSurface": true,
+            "interaction": "reflect"
+          },
+          {
+            "from": "test",
+            "to": "output",
+            "align": false,
+            "sharedSurface": true,
+            "interaction": "reflect"
+          },
+          {
+            "from": "reference",
+            "to": "output",
+            "align": false,
+            "sharedSurface": true,
+            "interaction": "transmit"
+          }
+        ],
+        "interferometerPrescription": {
+          "name": "MZI · tilt",
+          "design": {
+            "detectorSurface": 5,
+            "routes": [
+              {
+                "setting": 1,
+                "surfaces": [
+                  {
+                    "id": 1,
+                    "label": "Input",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 -45",
+                      "TILT 0 0 0 0 0 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 4",
+                      "REY 4",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 2,
+                    "label": "BS1",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 0",
+                      "TILT 0 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 3,
+                    "label": "Mirror A",
+                    "prescription": [
+                      "SUT SDM",
+                      "SREF 1 55",
+                      "TILT 0 0 0 0 45.01 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 4,
+                    "label": "BS2",
+                    "prescription": [
+                      "SUT SDM",
+                      "SREF 1 55",
+                      "TILT 55 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 5,
+                    "label": "Detector",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 100",
+                      "TILT 55 0 0 0 0 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 4",
+                      "REY 4",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  }
+                ]
+              },
+              {
+                "setting": 2,
+                "surfaces": [
+                  {
+                    "id": 1,
+                    "label": "Input",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 -45",
+                      "TILT 0 0 0 0 0 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 4",
+                      "REY 4",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 2,
+                    "label": "BS1",
+                    "prescription": [
+                      "SUT SDM",
+                      "SREF 1 0",
+                      "TILT 0 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 3,
+                    "label": "Mirror B",
+                    "prescription": [
+                      "SUT SDM",
+                      "SREF 1 0",
+                      "TILT 55 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 4,
+                    "label": "BS2",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 55",
+                      "TILT 55 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 5,
+                    "label": "Detector",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 100",
+                      "TILT 55 0 0 0 0 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 4",
+                      "REY 4",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": 2,
+        "name": "MZI · balanced",
+        "schemaVersion": "0.1",
+        "object": [
+          {
+            "id": 1,
+            "enabled": true,
+            "position": "Angle",
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "angle": 0
+          }
+        ],
+        "systemData": {
+          "referenceFocalLength": "",
+          "entrancePupilDiameterMm": 8
+        },
+        "meritFunction": [],
+        "opticalSurfaces": [],
+        "opticalSubsystems": [
+          {
+            "id": "input",
+            "name": "Common input",
+            "visible": true,
+            "source": "route",
+            "setting": 1,
+            "first": 1,
+            "last": 2
+          },
+          {
+            "id": "test",
+            "name": "A · +Z → +X",
+            "visible": true,
+            "source": "route",
+            "setting": 1,
+            "first": 2,
+            "last": 4
+          },
+          {
+            "id": "reference",
+            "name": "B · +X → +Z",
+            "visible": true,
+            "source": "route",
+            "setting": 2,
+            "first": 2,
+            "last": 4
+          },
+          {
+            "id": "output",
+            "name": "Common output",
+            "visible": true,
+            "source": "route",
+            "setting": 1,
+            "first": 4,
+            "last": 5
+          }
+        ],
+        "designConnections": [],
+        "metadata": {
+          "locked": false,
+          "created": "2026-12-18T02:57:26.595Z",
+          "modified": "2026-12-18T02:57:26.595Z"
+        },
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {
+                "id": 1,
+                "wavelength": 0.6328,
+                "weight": 1,
+                "primary": "Primary Wavelength",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "enabled": true,
+                "position": "Angle",
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "lensSectionInputs": [],
+        "portRoutes": [],
+        "routeSets": [],
+        "source": [
+          {
+            "id": 1,
+            "wavelength": 0.6328,
+            "weight": 1,
+            "primary": "Primary Wavelength",
+            "angle": 0
+          }
+        ],
+        "subsystemRouting": "explicit",
+        "subsystemConnections": [
+          {
+            "from": "input",
+            "to": "test",
+            "align": false,
+            "sharedSurface": true,
+            "interaction": "transmit"
+          },
+          {
+            "from": "input",
+            "to": "reference",
+            "align": false,
+            "sharedSurface": true,
+            "interaction": "reflect"
+          },
+          {
+            "from": "test",
+            "to": "output",
+            "align": false,
+            "sharedSurface": true,
+            "interaction": "reflect"
+          },
+          {
+            "from": "reference",
+            "to": "output",
+            "align": false,
+            "sharedSurface": true,
+            "interaction": "transmit"
+          }
+        ],
+        "interferometerPrescription": {
+          "name": "MZI · balanced",
+          "design": {
+            "detectorSurface": 5,
+            "routes": [
+              {
+                "setting": 1,
+                "surfaces": [
+                  {
+                    "id": 1,
+                    "label": "Input",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 -45",
+                      "TILT 0 0 0 0 0 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 4",
+                      "REY 4",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 2,
+                    "label": "BS1",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 0",
+                      "TILT 0 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 3,
+                    "label": "Mirror A",
+                    "prescription": [
+                      "SUT SDM",
+                      "SREF 1 55",
+                      "TILT 0 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 4,
+                    "label": "BS2",
+                    "prescription": [
+                      "SUT SDM",
+                      "SREF 1 55",
+                      "TILT 55 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 5,
+                    "label": "Detector",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 100",
+                      "TILT 55 0 0 0 0 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 4",
+                      "REY 4",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  }
+                ]
+              },
+              {
+                "setting": 2,
+                "surfaces": [
+                  {
+                    "id": 1,
+                    "label": "Input",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 -45",
+                      "TILT 0 0 0 0 0 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 4",
+                      "REY 4",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 2,
+                    "label": "BS1",
+                    "prescription": [
+                      "SUT SDM",
+                      "SREF 1 0",
+                      "TILT 0 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 3,
+                    "label": "Mirror B",
+                    "prescription": [
+                      "SUT SDM",
+                      "SREF 1 0",
+                      "TILT 55 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 4,
+                    "label": "BS2",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 55",
+                      "TILT 55 0 0 0 45 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 8",
+                      "REY 8",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  },
+                  {
+                    "id": 5,
+                    "label": "Detector",
+                    "prescription": [
+                      "SUT SD",
+                      "SREF 1 100",
+                      "TILT 55 0 0 0 0 0",
+                      "CUY 0",
+                      "GLA AIR",
+                      "REX 4",
+                      "REY 4",
+                      "APT CIR"
+                    ],
+                    "overrides": []
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "optimizationRules": [],
+    "toleranceStudies": []
+  }
+}

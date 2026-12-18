@@ -1,5 +1,5 @@
 // @ts-nocheck
-import {zoneKeys} from '../data/zone-operands';
+import {isZoneMetric,zoneKeys} from '../data/zone-operands';
 import { storageGetItem } from '../utils/local-storage-gateway.ts';
 import { diagramMetrics } from '../data/curve-operand-definitions';
 import { optimizerCompute, reportOptimizerCompute } from './compute-report.ts';
@@ -734,7 +734,7 @@ function optimizerSpotGroups(items, operandValueCache) {
   return groups;
 }
 
-async function prefetchOptimizerSpotRequirementGroups(editor, items, operandValueCache, checkpoint) {
+async function prefetchOptimizerSpotRequirementGroups(editor, items, operandValueCache, checkpoint, spotPool?: OptimizerSpotPool) {
   if (!editor || typeof editor.calculateSpotSizeBatchViaNativeAsync !== 'function') return;
   if (typeof window !== 'undefined' && (window as any).__cooptDisableRequirementRustFirst === true) return;
   const groups = optimizerSpotGroups(items, operandValueCache);
@@ -756,6 +756,7 @@ async function prefetchOptimizerSpotRequirementGroups(editor, items, operandValu
           ...entry.item.req,
           configId,
         })), {
+          spotPool,
           uiYieldIntervalMs: 16,
           onBatchBackend(backend, result) {
             currentExecution()?.response('Spot tracing', result);
@@ -777,8 +778,12 @@ async function prefetchOptimizerSpotRequirementGroups(editor, items, operandValu
         const elapsedMs = Math.max(0, nowMs() - spotBatchStartedAt);
         addOptimizerProfileSectionMs('spotRequirementBatch', elapsedMs);
         bumpOptimizerProfileCount('spotRequirementBatchMs', elapsedMs);
+        bumpOptimizerProfileCount('spotBatchTimings');
       }
       if (!Array.isArray(values) || values.length !== group.length) continue;
+      if (spotPool && !spotPool.closed && Array.isArray(values) && values.every(Number.isFinite)) {
+        if (!spotPool.native) bumpOptimizerProfileCount('workerSpotBatches');
+      }
       for (let index = 0; index < group.length; index++) {
         // Leave missing spots uncached for individual evaluation. Number(null)
         // would otherwise reward a failed batch with a zero RMS radius.
@@ -5839,6 +5844,10 @@ export async function runOptimizationMVP(options = {}) {
     }
   } : null;
 
+  if (__profile) {
+    try { effectiveOpts.observeCounters?.(__profile.counts); }
+    catch { /* A diagnostic observer has no authority over the calculation. */ }
+  }
   let __profileEmitted = false;
 
   const __profAdd = (name, dt) => {
@@ -7084,6 +7093,20 @@ export async function runOptimizationMVP(options = {}) {
   // and cached evaluations share an immutable pair of scalars per condition.
   const progressMeasurements = (evaluation: any) =>
     requirementProgress(residualItems, evaluation?.readings);
+  // Optional, benchmark-only observer. Trials include rejected probes and
+  // finite differences. They must never update the active design or the
+  // optimizer's best score. Missing/partial evaluations have no table sum.
+  const observeEvaluation = __profile && typeof effectiveOpts.observeEvaluation === 'function'
+    ? (kind: string, value?: any, error?: any) => {
+      try {
+        const score = value && kind !== 'limits' ? progressMeasurements(value).requirementScore : undefined;
+        const code = String(error?.diagnostic?.code ?? error?.code ?? '');
+        const status = error ? (/^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : 'failed')
+          : kind === 'limits' ? 'limits' : Number.isFinite(score) ? 'measured' : 'unavailable';
+        effectiveOpts.observeEvaluation({kind, status, feasible:value?.feasible,
+          score:Number.isFinite(score) ? score : null});
+      } catch { /* Diagnostics must not influence the numerical result. */ }
+    } : null;
   // Resolve the same ordered joint variables for the probes and the stored
   // minima, including per-configuration parameters and assembly placements.
   const escapeMinima = opts.__escapeGlobalMinima ?? [];
@@ -7131,7 +7154,12 @@ export async function runOptimizationMVP(options = {}) {
         const t = nowMs();
         try {
           __profile.counts.evalCompositeCalls++;
-          return evalCompositeFromRequirements();
+          const value = evalCompositeFromRequirements();
+          observeEvaluation?.('composite', value);
+          return value;
+        } catch (error) {
+          observeEvaluation?.('composite', undefined, error);
+          throw error;
         } finally {
           const dt = nowMs() - t;
           __profile.counts.evalCompositeMs += dt;
@@ -7662,10 +7690,38 @@ export async function runOptimizationMVP(options = {}) {
     return completeMatrixFreeSuccess(x, predictedReduction, cgIters, finalResidualNorm);
   };
 
+  // The pool belongs to this solve. Jobs carry the full prescription and
+  // field, so no optical result survives a variable change or a restart.
+  const openSpotPool = (seeds: Map<string, {x:number;y:number}>) => {
+    const nativeSpotHost = hasOpticalHost();
+    const observed = (workers:number) => {
+      bumpOptimizerProfileCount('nativeSpotBatches');
+      bumpOptimizerProfileCount('nativeSpotRayonCalls');
+      if (__profile?.counts) __profile.counts.maxSpotRayonWorkers = Math.max(
+        workers, Number(__profile.counts.maxSpotRayonWorkers) || 0);
+    };
+    const surfaces = nativeSpotHost ? nativeSurfaceSpots(() => !!sqpSpotPool?.closed, observed) : undefined;
+    sqpSpotPool = new OptimizerSpotPool(seeds, nativeSpotHost
+      ? async job => {
+        if ('surfaceRequest' in job) return surfaces!(job);
+        const result = await runOptimizerSpotKernel(job);
+        observed(result.workers);
+        return result.metrics;
+      } : undefined);
+  };
+
   // CD and LM must trace the same fields as the requirements editor.
   // Keep the asynchronous per-design cache and restore the configuration
   // override when a probe fails as well as when it succeeds.
   const createResidualEvaluator = () => {
+    const fast = (globalThis as any).__cooptMeritFastMode;
+    if (commonSpots && fast?.enabled && !multiScenario && targetConfigIds.length === 1
+        && groupsByConfigId[targetConfigIds[0]]?.length === 1
+        && !(window as any).__cooptDisableRequirementRustFirst
+        && (hasOpticalHost() || (opticalWorkersEnabled() && navigator.hardwareConcurrency > 1))
+        && Array.from(optimizerSpotGroups(residualItems,new Map()).values()).some(g=>g.length>1)) {
+      openSpotPool(fast.imageHeightAngleSeeds);
+    }
     const nonFiniteResidualPenalty = Number.isFinite(Number(opts.nonFiniteResidualPenalty))
       ? Math.max(1, Number(opts.nonFiniteResidualPenalty))
       : 1e4;
@@ -7775,9 +7831,10 @@ export async function runOptimizationMVP(options = {}) {
 
         // Evaluate this whole candidate with the same wavelength batches as
         // the table. Coupled rows and mixed configurations stay sequential.
-        if (method === 'cd' && itemIndex === 0 && !refs && !multiScenario &&
+        if ((method === 'cd' || (method === 'lm' && commonSpots)) && itemIndex === 0 && !refs && !multiScenario &&
             itemsArr.every(item => String(item.configId) === cfgId && !item.scenarioId && Number(item.req?.weight ?? 1) > 0)) {
-          await prefetchOptimizerSpotRequirementGroups(editor, itemsArr, operandValueCache, async () => {});
+          await prefetchOptimizerSpotRequirementGroups(editor, itemsArr, operandValueCache, async () => {},
+            sqpSpotPool?.closed ? undefined : sqpSpotPool);
         }
 
         const opObj = {
@@ -7989,7 +8046,12 @@ export async function runOptimizationMVP(options = {}) {
         const t = nowMs();
         try {
           __profile.counts.evalResidualsNowCalls++;
-          return await evalResidualsNow();
+          const value = await evalResidualsNow();
+          observeEvaluation?.('residuals', value.composite);
+          return value;
+        } catch (error) {
+          observeEvaluation?.('residuals', undefined, error);
+          throw error;
         } finally {
           const dt = nowMs() - t;
           __profile.counts.evalResidualsNowMs += dt;
@@ -8421,6 +8483,7 @@ export async function runOptimizationMVP(options = {}) {
         await nextFrame();
       }
 
+      const lmJacobianStart = __profile ? nowMs() : 0;
       /** @type {number[][]} */
       const J = Array.from({ length: m }, () => Array(n).fill(0));
 
@@ -8440,6 +8503,7 @@ export async function runOptimizationMVP(options = {}) {
         }, rejectOpticalProbe);
         updateColumns(Core, J, r0, br.residuals, { [j]: steps[0] }, [j]);
         if (Core) bumpOptimizerProfileCount('rustFdColumns');
+        if (__profile) bumpOptimizerProfileCount('lmColumns');
         
         if (onProgress) {
           try { onProgress({ phase: 'jacobian-col', iter, col: j + 1, cols: n, current: baseEval.score, best, lambda, method: 'lm', multiScenario, requirementCount, residualCount: m }); } catch (_) {}
@@ -8447,6 +8511,10 @@ export async function runOptimizationMVP(options = {}) {
         }
       }
 
+      if (__profile) {
+        bumpOptimizerProfileCount('lmJacobianCalls');
+        bumpOptimizerProfileCount('lmJacobianMs', nowMs() - lmJacobianStart);
+      }
 
       if (shouldStop && shouldStop()) break;
 
@@ -9666,6 +9734,12 @@ export async function runOptimizationMVP(options = {}) {
       };
 
       let evaluations = 0;
+      // The UI globals (including the ambient profiler) are restored before
+      // strict verification. Keep measurement ownership with this run until
+      // that last evaluation returns, including a rejected or stopped trial.
+      const countKkt = (key: string, delta = 1) => {
+        if (__profile) __profile.counts[key] = (__profile.counts[key] || 0) + delta;
+      };
       const checkpoint = async () => {
         await nextFrame();
         if (shouldStopKKT()) throw Object.assign(new Error("stop"), { __cooptStop: true });
@@ -9694,22 +9768,10 @@ export async function runOptimizationMVP(options = {}) {
           && !(window as any).__cooptDisableRequirementRustFirst
           && spotGroups.length > 0 && spotGroups.every(g => g.length > 1)
           && residualItems.every(it => !it.scenarioId && parallelOperands.has(it.req.operand))) {
-        const observed = (workers:number) => {
-          bumpOptimizerProfileCount('nativeSpotBatches');
-          bumpOptimizerProfileCount('nativeSpotRayonCalls');
-          if (__profile?.counts) __profile.counts.maxSpotRayonWorkers = Math.max(
-            workers, Number(__profile.counts.maxSpotRayonWorkers) || 0);
-        };
-        const surfaces = nativeSpotHost ? nativeSurfaceSpots(() => !!sqpSpotPool?.closed, observed) : undefined;
-        sqpSpotPool = new OptimizerSpotPool(fastSampling.imageHeightAngleSeeds, nativeSpotHost
-          ? async job => {
-            if ('surfaceRequest' in job) return surfaces!(job);
-            const result = await runOptimizerSpotKernel(job);
-            observed(result.workers);
-            return result.metrics;
-          } : undefined);
+        openSpotPool(fastSampling.imageHeightAngleSeeds);
       }
       let checkReferences = false;
+      let lastBlockedReference = -1;
       const parallelSpots = async (candidates: Array<Record<string, any[]> | undefined>) => {
         const pool = sqpSpotPool;
         if (!pool || pool.closed || !candidates.length) return null;
@@ -9721,9 +9783,17 @@ export async function runOptimizationMVP(options = {}) {
           // Once a trial loses its chief ray, test those references before
           // tracing entire pupils on the following line search candidates.
           if (checkReferences && candidates.length===1 && !candidates[0]) {
-            bumpOptimizerProfileCount('kktChiefChecks');
-            await editor.checkSpotReferences(spotGroups.flatMap(group=>group.map(({item})=>
-              ({...item.req,configId:String(item.configId)}))),pool);
+            const chiefStarted = nowMs();
+            countKkt('kktChiefChecks');
+            try {
+              await editor.checkSpotReferences(spotGroups.flatMap(group=>group.map(({item})=>
+                ({...item.req,configId:String(item.configId)}))),pool,lastBlockedReference, index => {
+                  if (index === lastBlockedReference) countKkt('kktRepeatedChiefBlocks');
+                  lastBlockedReference = index;
+                });
+            } finally {
+              countKkt('kktChiefCheckMs', nowMs()-chiefStarted);
+            }
           }
           const columns = await Promise.all(candidates.map(async candidate => {
             const cache = new Map<string, number>();
@@ -9738,8 +9808,8 @@ export async function runOptimizationMVP(options = {}) {
             }));
             return cache;
           }));
-          if (!pool.native) bumpOptimizerProfileCount('kktParallelSpotColumns', columns.length);
-          bumpOptimizerProfileCount('spotRequirementBatchCalls', columns.length * spotGroups.length);
+          if (!pool.native) countKkt('kktParallelSpotColumns', columns.length);
+          countKkt('spotRequirementBatchCalls', columns.length * spotGroups.length);
           return columns;
         } catch (error) {
           // A different step can be traced by the same workers. No failed
@@ -9750,13 +9820,14 @@ export async function runOptimizationMVP(options = {}) {
           fastSampling.imageHeightAngleSeeds.clear();
           savedSeeds.forEach((v, k) => fastSampling.imageHeightAngleSeeds.set(k, v));
           if (shouldStopKKT()) throw Object.assign(new Error('stop'), { __cooptStop: true });
-          bumpOptimizerProfileCount('kktParallelSpotFallbacks', 1);
+          countKkt('kktParallelSpotFallbacks', 1);
           return null;
         } finally {
           clearInterval(stopTimer);
           const ms = nowMs() - started;
-          bumpOptimizerProfileCount('spotRequirementBatchMs', ms);
-          addOptimizerProfileSectionMs('spotRequirementBatch', ms);
+          countKkt('spotRequirementBatchMs', ms);
+          countKkt('spotBatchTimings');
+          __profAdd('spotRequirementBatch', ms);
         }
       };
       const evalSQPAtXUncached = async (
@@ -9775,7 +9846,10 @@ export async function runOptimizationMVP(options = {}) {
         }
 
         await checkpoint();
-        onProgress?.({phase: "evaluating", evaluations: ++evaluations, iter: completedIterations, method: constrainedMethod});
+        const evalStarted = __profile ? nowMs() : 0;
+        evaluations++;
+        if (__profile) __profile.counts.evaluations = evaluations;
+        onProgress?.({phase: "evaluating", evaluations, iter: completedIterations, method: constrainedMethod});
         const xClamped = clampToBounds(x);
         const saved = vars.map(v => jointState
           ? Number(getJointCurrentValue(jointState, v.id))
@@ -9793,6 +9867,7 @@ export async function runOptimizationMVP(options = {}) {
         let requirementScore = 0;
         const constraints: number[] = [];
         const residuals: number[] = [];
+        const trialKind = evalPolicy?.constraintsOnly ? 'limits' : evalPolicy?.forceFullOperandEval ? 'full' : 'objective';
         const readings = onProgress && !evalPolicy?.constraintsOnly
           ? new Float64Array(2 * residualItems.length).fill(NaN) : undefined;
 
@@ -9887,8 +9962,8 @@ export async function runOptimizationMVP(options = {}) {
               }
             } finally {
               const elapsedMs = Math.max(0, nowMs() - mtfPrefetchStartedAt);
-              addOptimizerProfileSectionMs('kktMtfPrefetch', elapsedMs);
-              bumpOptimizerProfileCount('kktMtfPrefetchMs', elapsedMs);
+              __profAdd('kktMtfPrefetch', elapsedMs);
+              countKkt('kktMtfPrefetchMs', elapsedMs);
             }
           };
           // MTF uses a snapshot of this candidate. While its workers trace,
@@ -10023,7 +10098,11 @@ export async function runOptimizationMVP(options = {}) {
             if (!first || first.done) break;
             kktNeighborOperandCache.delete(first.value);
           }
+        } catch (error) {
+          observeEvaluation?.(trialKind, undefined, error);
+          throw error;
         } finally {
+          if (__profile) countKkt('evaluationMs', nowMs() - evalStarted);
           try {
             if (typeof globalThis !== 'undefined') {
               if (__prevTaEvalXKey !== undefined) (globalThis as any).__cooptEvalXKey = __prevTaEvalXKey;
@@ -10048,6 +10127,7 @@ export async function runOptimizationMVP(options = {}) {
         const feasible = constraints.every(c => c <= 0);
         const escapePenalty = evalPolicy?.constraintsOnly ? 0 : escapeCost(xClamped);
         if (escapeMinima.length && !evalPolicy?.constraintsOnly) residuals.push(Math.sqrt(escapePenalty));
+        observeEvaluation?.(trialKind, {readings, feasible});
         return { objective: objective + escapePenalty, requirementScore: scoreForSelection(objective, requirementScore) + escapePenalty,
           constraints, feasible, residuals, readings, escapePenalty };
       };
@@ -12501,7 +12581,9 @@ export async function runOptimizationMVP(options = {}) {
         ? Math.max(0.01, Math.min(2.0, Number(opts.kktInitialTrustRegion)))
         : 0.5;
       let trustRegionDeltaEff = kktInitialTrustRegion;
-      let lastSpotAd = false;
+      const powerObjectives = targetConfigIds.length===1 && !multiScenario &&
+        residualItems.some(({req})=>isZoneMetric(req?.operand));
+      let lastAnalytic = false;
       // One exact local model for a retry at the same point. No ray buffers
       // or surface traces survive a step or leave this optimization call.
       let retryModel: {x:number[]; r:number[]; J:number[][]; H:number[][]} | null = null;
@@ -12872,6 +12954,8 @@ export async function runOptimizationMVP(options = {}) {
           : 0.5 * r0.reduce((acc, v) => acc + v * v, 0);
         const score0 = Number.isFinite(Number(preEval.requirementScore)) ? Number(preEval.requirementScore) : objectiveForKKT(currentX);
         if (!Number.isFinite(cost0)) break;
+        if (useKktSqp && powerObjectives && !escapeMinima.length && score0===0 &&
+            !currentConstraints.length && r0.length && r0.every(value=>value===0)) break;
 
         const n = currentX.length;
         const m = r0.length;
@@ -12894,7 +12978,7 @@ export async function runOptimizationMVP(options = {}) {
         // The feasibility projection needs fresh normals after a nonlinear correction.
         // The full AD pass is cheaper than even a partial set of finite differences.
         // Refresh the pupil and constraint derivatives after every accepted step.
-        const mode = lastSpotAd || (projectedAl && currentConstraints.length) ? 0 : run?.jacobian_mode(hasReusableJacobian, canUseBroyden, forceJacobianRefreshNextIter,
+        const mode = lastAnalytic || (projectedAl && currentConstraints.length) ? 0 : run?.jacobian_mode(hasReusableJacobian, canUseBroyden, forceJacobianRefreshNextIter,
           kktJacobianRefreshInterval, kktJacobianFullRefreshInterval, reuseDue,
           kktRejectStreak, kktJacobianRejectRefreshInterval) ?? (() => {
           if (!hasReusableJacobian) return 0;
@@ -12906,6 +12990,8 @@ export async function runOptimizationMVP(options = {}) {
         })();
         let J: number[][] | null = null;
         let rayNormal: number[][] | null = null;
+        let powerAd = false;
+        let center: {residuals:number[]; jacobian:number[][]}|undefined;
         const retry = retryModel;
         if (retry && kktRejectStreak > 0 && !samplingTransitionEval &&
             retry.x.length === n && retry.r.length === m &&
@@ -12939,9 +13025,9 @@ export async function runOptimizationMVP(options = {}) {
             jacobianReuseSinceRefresh++;
             bumpOptimizerProfileCount('kktJacobianReuseCalls');
           } else {
-            lastSpotAd = false;
+            lastAnalytic = false;
             const surfaceAd = commonSpots && targetConfigIds.length===1 && !multiScenario && spotGroups.length>0;
-            if (useKktSqp && opts?.kktUseAutoDiff !== false && (surfaceAd || (sqpSpotPool && !sqpSpotPool.closed))
+            if ((useKktSqp || projectedAl) && opts?.kktUseAutoDiff !== false && (powerObjectives || surfaceAd || (sqpSpotPool && !sqpSpotPool.closed))
                 && !escapeMinima.length && !kktHasMtfResidualItems) {
               const t = nowMs();
               let reason = 'error';
@@ -12956,7 +13042,10 @@ export async function runOptimizationMVP(options = {}) {
                 if (result.jacobian) {
                   J = result.jacobian;
                   rayNormal = result.normal ?? null;
-                  lastSpotAd = true;
+                  lastAnalytic = true;
+                  powerAd = !!result.adPowerRows;
+                  if (!kktRejectStreak) center = result.center;
+                  if (powerAd) bumpOptimizerProfileCount('kktAdPowerRows',result.adPowerRows);
                   jacobianColumnSupports = buildSupportsFromJacobian(J, m, n, kktFdSupportThreshold);
                   bumpOptimizerProfileCount('kktAdJacobianCalls');
                   bumpOptimizerProfileCount('kktAdColumns', n);
@@ -13008,13 +13097,16 @@ export async function runOptimizationMVP(options = {}) {
         let sqpCandidateMultipliers: number[] | null = null;
         let sqpModelHessian: number[][] | null = null;
         let sqpModelGradient: number[] | null = null;
-        // A full per-ray Gauss-Newton model is rebuilt at each new point.
-        const useBfgs = kktSqpUseBfgs && (!rayNormal || opts?.kktSqpUseBfgs === true);
+        // An exact Jacobian of the power operands also supplies a fresh
+        // Gauss-Newton model, including the physical area of moving zones.
+        const freshModel = !!rayNormal || powerAd;
+        const useBfgs = kktSqpUseBfgs && (!freshModel || opts?.kktSqpUseBfgs === true);
 
         if (useKktSqp) {
           const objectiveRowCount = Math.max(0, Math.min(m, Number(aug0.baseResidualCount) || 0));
-          const objectiveJacobian = J.slice(0, objectiveRowCount);
-          const objectiveResiduals = r0.slice(0, objectiveRowCount);
+          const interior = center?.residuals.length===objectiveRowCount ? center : undefined;
+          const objectiveJacobian = interior?.jacobian ?? J.slice(0, objectiveRowCount);
+          const objectiveResiduals = interior?.residuals ?? r0.slice(0, objectiveRowCount);
           const { A: scalarHessian, g: gradient } = buildNormalEquationsWithOptionalWasm(
             objectiveJacobian, objectiveResiduals, objectiveRowCount, n);
           const hessian=rayNormal ?? scalarHessian;
@@ -13113,7 +13205,7 @@ export async function runOptimizationMVP(options = {}) {
           // A single damping based on curvature's diagonal can freeze all the
           // lengths. Regularize in units of the column norms instead. Retain
           // the undamped matrix for the predicted reduction.
-          const scaleDamping = rayNormal && opts?.kktSqpInitialDamping == null;
+          const scaleDamping = freshModel && opts?.kktSqpInitialDamping == null;
           const qpHessian = scaleDamping
             ? withColumnDamping(model, lmDamp, lmDampHessianScale)
             : model;
@@ -13240,7 +13332,18 @@ export async function runOptimizationMVP(options = {}) {
         if (projectedAl && hardConstraintRows.length) {
           const count = aug0.base.residuals.length;
           const { A, g } = buildNormalEquationsWithOptionalWasm(J.slice(0, count), r0.slice(0, count), count, n);
-          dx = boundedAlStep(currentX, varBounds, A, g, lmDamp, hardConstraintRows,
+          // Scale damping in the units of each variable. In a ray-coordinate
+          // model the RMS gradient is the same but the curvature is better
+          // resolved near the minimum. Keep user-specified damping literal.
+          const hessian = rayNormal ?? A;
+          const scale = opts?.kktSqpInitialDamping == null;
+          const system = scale ? withColumnDamping(hessian, lmDamp, lmDampHessianScale) : hessian;
+          if (rayNormal) {
+            bumpOptimizerProfileCount('kktAdRayNormalCalls');
+            sqpModelHessian = rayNormal;
+            sqpModelGradient = g;
+          }
+          dx = boundedAlStep(currentX, varBounds, system, g, scale ? 1e-12 : lmDamp, hardConstraintRows,
             currentConstraints, exactEqualityStarts, solveLinearSystemWithOptionalWasm);
           if (!dx) {
             lmDamp = Math.min(1e12, lmDamp * 10);
@@ -13511,7 +13614,7 @@ export async function runOptimizationMVP(options = {}) {
           : Math.min(rayNormal && kktRejectStreak > 0 ? 2 : 5, lineSearchMaxBacktrack);
         // With signed ray coordinates, accept a successful Newton step.
         // Rejected proposals still use the normal backtracking checks.
-        const kktSqpStepLookahead = useKktSqp && (opts?.kktSqpStepLookahead ?? !rayNormal);
+        const kktSqpStepLookahead = useKktSqp && (opts?.kktSqpStepLookahead ?? !freshModel);
         const backtrackLimit = useKktSqp ? kktSqpLineSearchMaxBacktrack
           : projectedAl ? Math.min(5, lineSearchMaxBacktrack) : lineSearchMaxBacktrack;
         const recoveryAlphas = [1, 0.5];
@@ -13530,7 +13633,7 @@ export async function runOptimizationMVP(options = {}) {
         // 【追加】LM法と同じく、二次モデルによる予測減少量(pred)を計算する関数
         const predictedReductionForStep = (dxStep: number[]) => {
           try {
-            if (useKktSqp && kktSqpExactScaledModelPrediction && sqpModelHessian && sqpModelGradient) {
+            if ((useKktSqp || projectedAl) && kktSqpExactScaledModelPrediction && sqpModelHessian && sqpModelGradient) {
               let linearTerm = 0;
               let quadraticTerm = 0;
               for (let row = 0; row < n; row++) {
@@ -15214,7 +15317,9 @@ export async function runOptimizationMVP(options = {}) {
     const curVars = (Array.isArray(curJointVars.numeric) ? curJointVars.numeric : [])
       .map(coerceBlankAsphereToZero)
       .filter(v => v && typeof v.value === 'number' && Number.isFinite(v.value));
-
+    // The retained candidate is the next coordinate's exact baseline.
+    // Discard this one-entry cache at every new sweep (including glass edits).
+    let retained: typeof beforeEval | undefined;
     for (const v of curVars) {
       if (shouldStop && shouldStop()) {
         if (onProgress) {
@@ -15229,7 +15334,8 @@ export async function runOptimizationMVP(options = {}) {
 
       const baseValue = v.value;
       let bestLocalValue = baseValue;
-      const baseEvalVar = await evalStateCD();
+      const baseEvalVar = retained ?? await evalStateCD();
+      if (retained) bumpOptimizerProfileCount('cdBaselineReuses');
       let bestLocalEval = baseEvalVar;
 
       const candidates = Core ? Core.cd_candidates(baseValue, step, stepFraction, minStep)
@@ -15293,7 +15399,9 @@ export async function runOptimizationMVP(options = {}) {
 
       if (compareEval(bestLocalEval, baseEvalVar)) {
         // Accept improvement
-        setJointDesignVariableValue(jointState, v.id, bestLocalValue);
+        const applied = setJointDesignVariableValue(jointState, v.id, bestLocalValue);
+        retained = applied && Number(getJointCurrentValue(jointState,v.id)) === bestLocalValue
+          ? bestLocalEval : undefined;
 
         recordEval(bestLocalEval);
         best = (getBestEvalSoFar() || bestLocalEval).score;
@@ -15321,7 +15429,9 @@ export async function runOptimizationMVP(options = {}) {
         // Keep step (or slightly grow later if desired)
       } else {
         // Restore and shrink step
-        setJointDesignVariableValue(jointState, v.id, baseValue);
+        const restored = setJointDesignVariableValue(jointState, v.id, baseValue);
+        retained = restored && Number(getJointCurrentValue(jointState,v.id)) === baseValue
+          ? baseEvalVar : undefined;
 
         step = Core ? Core.cd_shrink(step0, stepDecay, minStep) : Math.max(minStep, step0 * stepDecay);
         stepById.set(v.id, step);

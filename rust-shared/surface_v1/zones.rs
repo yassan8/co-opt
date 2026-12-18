@@ -1,4 +1,4 @@
-//! Concentric even aspheres. Independent zone coefficients, fixed radial
+//! Concentric even aspheres. Independent zone coefficients, shared radial
 //! joins, automatic C0 matching. All lengths are in mm. The next zone owns
 //! the join, including its one-sided normal. Do not smooth a slope jump.
 //! See documentation/architecture/zone-power.md for conventions and tests.
@@ -12,6 +12,8 @@ use serde_json::Value;
 #[derive(Clone)]
 pub struct Zone {
     pub inner: f64,
+    // One parameter per internal join. The optical axis is not a variable.
+    pub boundary: Option<Key>,
     pub c: Key,
     k: Key,
     a: [Key; 6],
@@ -69,13 +71,24 @@ impl Profile {
                     unit,
                 )
             };
+            let boundary = if zones.is_empty() {
+                None
+            } else {
+                Some(key("innerMm", "mm")?)
+            };
             let c = key("c", "1/mm")?;
             let k = key("k", "1")?;
             let mut a = [0; 6];
             for (i, e) in a.iter_mut().enumerate() {
                 *e = key(&format!("a{}", 2 * i + 2), &format!("mm^-{}", 2 * i + 1))?;
             }
-            let zone = Zone { inner, c, k, a };
+            let zone = Zone {
+                inner,
+                boundary,
+                c,
+                k,
+                a,
+            };
             for side in zones.last().into_iter().chain(std::iter::once(&zone)) {
                 let q = book.vars[side.c].value * inner;
                 let d = 1. - (1. + book.vars[side.k].value) * q * q;
@@ -96,20 +109,25 @@ impl Profile {
         let mut offset = T::zero();
         let mut range: Option<T> = None;
         for (i, zone) in self.0.iter().enumerate() {
-            let r0 = zone.inner * zone.inner;
+            let inner = zone.boundary.map_or_else(T::zero, get);
+            let r0 = inner.bounds().0.powi(2);
             if hi < r0 {
                 break;
             }
-            // The shift must participate in AD. Evaluating both sides at the
-            // fixed join cancels their spatial derivatives, not their parameter tangents.
+            // At a moving join the height offset also depends on the difference
+            // of the two slopes. Only the local branch owns the spatial normal.
             if i > 0 {
-                let join = T::c(r0);
+                let join = inner.sq();
                 offset = offset + (self.0[i - 1].raw(join, get)? - zone.raw(join, get)?);
             }
             let r1 = self
                 .0
                 .get(i + 1)
-                .map_or(f64::INFINITY, |z| z.inner * z.inner);
+                .and_then(|z| z.boundary)
+                .map_or(f64::INFINITY, |k| get(k).bounds().0.powi(2));
+            if r1 <= r0 || inner.bounds().0 < 0. {
+                return Err(invalid("Aspheric zones overlap"));
+            }
             if lo >= r1 {
                 continue;
             }
@@ -181,6 +199,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn moving_join_has_a_single_key_and_carries_the_slope_difference() {
+        let mut b = Book::default();
+        let s = Shape::compile(&row(), &mut b).unwrap();
+        assert!(b.key("L.base.zone.z1.innerMm").is_err());
+        let k = b.key("L.base.zone.z2.innerMm").unwrap();
+        let mut x = b.values::<1>();
+        x[k] = D::seed(1., 0);
+        for (r, slope) in [(0.9, 0.), (1.2, -0.006), (2.25, -0.006)] {
+            let z = s.spatial(D::default(), D::constant(r), &x).unwrap();
+            assert!((z.v.d[0] - slope).abs() < 1e-14);
+            assert_eq!(z.y.d[0], 0.);
+        }
+        x[k] = D::constant(1.3);
+        let z = s.spatial(D::default(), D::constant(1.2), &x).unwrap();
+        assert!((z.y.x - (0.04 * 1.2 + 0.004 * 1.2_f64.powi(3))).abs() < 1e-14);
+    }
     #[test]
     fn rejects_bad_zone_lists() {
         for (index, key, val) in [

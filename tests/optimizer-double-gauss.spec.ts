@@ -34,13 +34,17 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
     const grid = wide ? await w.__cooptEvaluateCommittedRequirements(conditions.slice(-3).map((r:any) =>
       ({...r,operand:'SPOT_SIZE_RECT',param4:'32'}))) : [];
     const accepted: any[] = [];
+    const evaluations: number[] = [];
+    const trials: {score:number|null; status:string}[] = [];
     const t = performance.now();
     const r = await w.OptimizationMVP.run({
       method: 'kkt-sqp', maxIterations: iterations, profile: true, kktRequirementsAsConstraints: true,
       kktUseAutoDiff: true, kktStrictRayGridSize: 32, spotRayCountFast: 1024,
       kktStrictMtfSamplingSize: 32, mtfSamplingSizeFast: 32, kktUseWasmPilotOptimizer: true,
       systemRequirementsRows: model.systemRequirements,
+      observeEvaluation: (trial:any) => trials.push(trial),
       onProgress(event: any) {
+        if (event.phase === 'evaluating') evaluations.push(event.evaluations);
         if (event.phase !== 'iter' || !event.accepted) return;
         const measurements = event.requirementSnapshots;
         const matrix = measurements?.find((row:any) => row.operand === 'SPOT_SIZE_ANNULAR')?.result?.cells;
@@ -54,7 +58,7 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
     const final = await read();
     const after = wide ? await w.__cooptEvaluateCommittedRequirements(conditions) : [];
     const rows = w.loadSystemConfigurations().configurations[0].opticalSubsystems[0].rows;
-    return {ok: r.ok, reason: r.reason, strict: r.strictValidation, ms, start, before, grid, after, final, rows, profile, accepted};
+    return {ok: r.ok, reason: r.reason, strict: r.strictValidation, ms, start, before, grid, after, final, rows, profile, evaluations, trials, accepted};
   }, {model, name, wide, iterations});
   writeFileSync(info.outputPath('gauss.json'), JSON.stringify(out, null, 2));
   model.configurations.configurations[0].opticalSubsystems[0].rows = out.rows;
@@ -64,6 +68,12 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
   expect(errors).toEqual([]);
   expect(ok).toBe(true);
   expect(strict).toMatchObject({executed: true, feasible: true, spotRayCount: 1024, rayGridSize: 32});
+  expect(out.evaluations.length).toBeGreaterThan(0);
+  expect(out.evaluations).toEqual(Array.from({length:out.evaluations.length}, (_,i)=>i+1));
+  expect(profile.counts.evaluations).toBe(out.evaluations.length);
+  expect(out.trials).toHaveLength(out.evaluations.length);
+  expect(out.trials.every(t => t.status==='measured' ? Number.isFinite(t.score) : t.score===null)).toBe(true);
+  expect(profile.counts.evaluationMs).toBeGreaterThan(0);
   expect(profile.compute.adJacobianCalls).toBeGreaterThan(0);
   expect(profile.compute.adFallbacks).toBe(0);
   expect(profile.compute.adSpotRows).toBe(24 * profile.compute.adJacobianCalls);
@@ -100,6 +110,7 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
     const edge=(rows:any[])=>published?Math.max(0,metric(rows,'DIST')-1.5):0;
     expect(total(out.start)).toBeCloseTo(excess(initial)+edge(out.start),5);
     expect(total(out.final)).toBeCloseTo(excess(final)+edge(out.final),5);
+    expect(out.trials.at(-1)?.score).toBeCloseTo(total(out.final),5);
     expect(out.accepted.length).toBeGreaterThan(0);
     for (const {score,sum,matrix,edge} of out.accepted) {
       expect(matrix).toHaveLength(24);

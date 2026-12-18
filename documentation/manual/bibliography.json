@@ -418,5 +418,47 @@
     "url": "https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-DXF/files/GUID-2553CF98-44F6-4828-82DD-FE3BC7448113.htm",
     "section": "optics",
     "basis": "related"
+  },
+  {
+    "id": "R61",
+    "title": "Optiland, Optimization Guide, Making it fast",
+    "url": "https://docs.optiland.org/optimization_guide.html",
+    "section": "compare",
+    "basis": "comparison"
+  },
+  {
+    "id": "R62",
+    "title": "Optenso, Optimization of an Optical System with OpTaliX",
+    "url": "https://www.optenso.com/optix/ex_opt.html",
+    "section": "compare",
+    "basis": "comparison"
+  },
+  {
+    "id": "R63",
+    "title": "Ceres Solver, Solving Non-linear Least Squares, Levenberg–Marquardt",
+    "url": "https://ceres-solver.readthedocs.io/latest/nnls_solving.html",
+    "section": "numeric",
+    "basis": "theory"
+  },
+  {
+    "id": "R64",
+    "title": "D. P. Mitchell (1990), Robust Ray Intersection with Interval Arithmetic, Graphics Interface",
+    "url": "https://graphicsinterface.org/wp-content/uploads/gi1990-8.pdf#page=1",
+    "section": "optics",
+    "basis": "theory"
+  },
+  {
+    "id": "R65",
+    "title": "E. Haines, J. Günther & T. Akenine-Möller (2019), Precision Improvements for Ray/Sphere Intersection, Ray Tracing Gems, Ch. 7",
+    "url": "https://link.springer.com/chapter/10.1007/978-1-4842-4427-2_7",
+    "section": "optics",
+    "basis": "theory"
+  },
+  {
+    "id": "R66",
+    "title": "F. Vivien (2013), Scheduling on Parallel Machines, Lecture 1, p. 2",
+    "url": "https://perso.ens-lyon.fr/frederic.vivien/Enseignement/Master2-2013-2014/01-parallel-scheduling.pdf#page=2",
+    "section": "numeric",
+    "basis": "theory"
   }
 ]

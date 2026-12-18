@@ -14,6 +14,10 @@ test('dispersion equations follow the selected glass and the unsaved input',asyn
   const source=eq.locator('textarea');
   const math=eq.locator('math');
   await expect(win.locator('aside math')).toBeVisible();
+  await page.evaluate(()=>(window as any).__cooptSetDarkMode(true));
+  await expect(math).toHaveCSS('color','rgb(255, 255, 255)');
+  await expect(win.locator('aside .gc-coefficients tbody th').first()).toHaveCSS('color','rgb(255, 255, 255)');
+  await page.evaluate(()=>(window as any).__cooptSetDarkMode(false));
   const rows=win.getByRole('table',{name:'分散式の係数'}).locator('tbody tr');
   await expect(rows.nth(2)).toContainText('λ² − c₂²');
   await numeric.check();
@@ -33,6 +37,9 @@ test('dispersion equations follow the selected glass and the unsaved input',asyn
   await win.getByRole('button',{name:'追加',exact:true}).click();
   await expect(win.locator('form math')).toBeVisible();
   await numeric.check();
+  await page.evaluate(()=>(window as any).__cooptSetDarkMode(true));
+  await expect(win.locator('form math')).toHaveCSS('color','rgb(255, 255, 255)');
+  await page.evaluate(()=>(window as any).__cooptSetDarkMode(false));
   await expect(eq).toContainText('nd と Vd');
   await win.getByLabel('nd',{exact:true}).fill('1.5168');
   await win.getByLabel('Vd',{exact:true}).fill('64.17');

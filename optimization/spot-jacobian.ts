@@ -1,3 +1,4 @@
+import { isZoneMetric } from '../data/zone-operands.ts';
 import {newShape,surfaceKey,isStopRow} from '../src/analysis/surface-contract.mjs';
 import {surfaceVariables} from '../src/analysis/surface-variables.mjs';
 import { isRmsMinimum } from './sqp-spot-objective.ts';
@@ -25,7 +26,7 @@ export function paraxialLimitKeys(variables: Variable[], x: number[], rows: any[
   return projectedKeys(variables,x,rows,config,project,cells,focusGapIndex(rows));
 }
 function projectedKeys(variables: Variable[], x: number[], rows: any[], config: string,
-  project: (point:number[])=>Design|null, columns:string[], focus=-1): number[] | null {
+  project: (point:number[])=>Design|null, columns:string[], focus=-1, clearRadius=false): number[] | null {
   if (!x.length || x.length!==variables.length || x.length>128 || rows.length<3) return null;
   const keys:number[] = [];
   for (const [col,v] of variables.entries()) {
@@ -45,7 +46,7 @@ function projectedKeys(variables: Variable[], x: number[], rows: any[], config: 
           const value=rows[i]?.[cell], next=changed[i]?.[cell];
           if (value===next || (i===focus && cell==='thickness')) continue;
           if (cell!==v.key || i===0 || i===rows.length-1 || ++matches>1
-            || (code===2 && String(rows[i]?.['object type']).toLowerCase()!=='stop')) return null;
+            || (code===2 && !clearRadius && String(rows[i]?.['object type']).toLowerCase()!=='stop')) return null;
           if (Math.abs(Number(value)-x[col])<=step*1e-7 && Math.abs(Number(next)-q[col])<=step*1e-7) {
             key=columns.length*i+code;
           }
@@ -98,7 +99,7 @@ function focusSlope(x:number, sample:(a:number)=>any[]|undefined, i:number, base
 // Check each projection before connecting the derivative columns. Radius
 // cells are in mm, but the graph kernel differentiates c = 1/R in mm^-1.
 export function surfaceColumns(variables: Variable[], x: number[], rows: any[], config: string,
-  project:(point:number[])=>Design|null) {
+  project:(point:number[])=>Design|null, clearRadius=false) {
   const focus=focusGapIndex(rows);
   if (!x.length || x.length!==variables.length || x.length+(focus>=0?1:0)>128 ||
       rows.some((r,i)=>r.__commandStop || r.__cooptActualThickness!=null ||
@@ -130,7 +131,7 @@ export function surfaceColumns(variables: Variable[], x: number[], rows: any[], 
       });
       if (!direct) return null;
     } else {
-      const key=projectedKeys([v],[x[col]],rows,config,([a])=>candidate(a),surfaceCells,focus)?.[0];
+      const key=projectedKeys([v],[x[col]],rows,config,([a])=>candidate(a),surfaceCells,focus,clearRadius)?.[0];
       if (key==null) return null;
       const index=Math.floor(key/surfaceCells.length), row=rows[index], id=surfaceKey(row,index);
       if (index===focus && v.key==='thickness') return null;
@@ -149,6 +150,7 @@ export function surfaceColumns(variables: Variable[], x: number[], rows: any[], 
         }
         factor=-1/(x[col]*x[col]);
       } else if (v.key==='thickness') name=id+'.gap';
+      else if (v.key==='semidia' && clearRadius && row.__cooptActualSemidia==null) name=id+'.outerRadius';
       else if (v.key==='semidia' && isStopRow(row) && row.__cooptActualSemidia==null) name='pupil.radius';
       else return null;
     }
@@ -196,8 +198,10 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
   items:Item[]; groups:Group[]; pool:OptimizerSpotPool|null; editor:any; checkpoint?:()=>Promise<void>; r0:number[]; limit:(row:any)=>boolean; steps:()=>number[];
 }) {
   const used=items.filter(active);
-  if (!used.length || !groups.length || !used.every(it=>!it.scenarioId && (isRmsSpot(it.req)
-    || ((firstOrder.includes(it.req.operand) || it.req.operand==='DIST') && ['=','<=','>='].includes(it.req.op))))) {
+  const powers=used.filter(it=>isZoneMetric(it.req.operand));
+  const onlyPower=!!powers.length && powers.length===used.length;
+  if (!used.length || (!groups.length&&!onlyPower) || !used.every(it=>!it.scenarioId && (isRmsSpot(it.req)
+    || ((isZoneMetric(it.req.operand) || firstOrder.includes(it.req.operand) || it.req.operand==='DIST') && ['=','<=','>='].includes(it.req.op))))) {
     return {reason:'unsupported-operands'};
   }
   const rows=project(x)?.[config];
@@ -206,12 +210,12 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
   const para=new Map<string,Operand>();
   const offTarget=new Set<Item>();
   const n=x.length;
-  const common = rows.some(newShape) || editor.usesSurfaceSpot?.(rows,{...groups[0][0]?.item.req,configId:config});
+  const common = onlyPower || rows.some(newShape) || editor.usesSurfaceSpot?.(rows,{...groups[0][0]?.item.req,configId:config});
   // Keep the RMS rows on their AD path when the merit also includes
   // distortion. Only the scalar result at the field edge needs differences.
   // Reuse a projected prescription (including the focus solve) per column,
   // never a ray result from the nominal surface or a previous column.
-  const scalarItems=used.filter(({req})=>req.operand==='DIST' || (common && !isRmsSpot(req)));
+  const scalarItems=used.filter(({req})=>req.operand==='DIST' || (common && !isRmsSpot(req) && !isZoneMetric(req.operand)));
   const fdDistortionRows=scalarItems.filter(({req})=>req.operand==='DIST').length;
   if (scalarItems.length) {
     const delta=steps();
@@ -247,8 +251,19 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
       para.set(key,{value,gradient});
     }
   }
-  if (common) {
-    const plan=surfaceColumns(vars,x,rows,config,project);
+  // A stop-radius change affects pupil coordinates for spots but physical
+  // integration limits for power. Map those columns independently.
+  const plan=common&&!onlyPower ? surfaceColumns(vars,x,rows,config,project) : null;
+  if (powers.length) {
+    const powerPlan=plan&&!vars.some(v=>v.key==='semidia') ? plan : surfaceColumns(vars,x,rows,config,project,true);
+    if (!powerPlan) return {reason:'power-variables'};
+    for (const item of powers) {
+      await checkpoint?.();
+      const p=editor.powerOperand({...item.req,configId:config},rows,powerPlan.names);
+      values.set(item,projectSpot(p,powerPlan));
+    }
+  }
+  if (common && !onlyPower) {
     if (!plan) return {reason:'surface-variables'};
     const measure=async(item:Item)=>{
       const r=await editor.surfaceSpotGradient({...item.req,configId:config},rows,plan.names,pool);
@@ -263,7 +278,7 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
       await measure(item);
     }
     if (!spots.every(item=>values.has(item))) return {reason:'surface-gradient'};
-  } else {
+  } else if (!onlyPower) {
     if (!pool || rows.some(r=>String(r.surfType).toLowerCase()!=='spherical')) return {reason:'surface'};
     const keys=derivativeKeys(vars,x,rows,config,project);
     if (!keys) return {reason:'variables'};
@@ -318,6 +333,13 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
     }
   }
   const J:number[][]=[], C:number[][]=[], residual:number[]=[], constraints:number[]=[];
+  // A determined set of power equalities has a natural root inside each
+  // tolerance band. Keep its signed model separate from the hinge merit
+  // so trial acceptance still uses the actual weighted violations.
+  const center = onlyPower && used.length<=n &&
+    used.every(({req})=>req.op==='=' && !limit(req)) &&
+    used.some(({req})=>Number(req.tol)>0)
+      ? {residuals:[] as number[], jacobian:[] as number[][]} : undefined;
   for (const it of used) {
     const r=it.req;
     const z=values.get(it) ?? para.get(r.operand+'|'+String(r.param1??''));
@@ -328,6 +350,10 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
     const sign=(i:number)=>r.op==='>='||i===1?-1:1;
     const scale=weight/Math.max(1,tolerance);
     const violation=Math.max(0,...limits);
+    if (center) {
+      center.residuals.push((z.value-Number(r.target??0))*scale);
+      center.jacobian.push(z.gradient.map(v=>v*scale));
+    }
     const factor=violation>0 ? sign(limits.indexOf(violation))*scale : 0;
     residual.push(violation*scale);
     J.push(z.gradient.map(v=>v*factor));
@@ -342,7 +368,8 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
   const jacobian=J.concat(C);
   if (!jacobian.every(row=>row.length===n && row.every(Number.isFinite))) return {reason:'invalid'};
   const normal=common ? spotNormalMatrix(used,values,J,limit) : null;
-  return {jacobian,adSpotRows:values.size-offTarget.size,fdSpotRows:offTarget.size,fdDistortionRows,normal};
+  return {jacobian,center,adSpotRows:values.size-offTarget.size-powers.length,adPowerRows:powers.length,
+    fdSpotRows:offTarget.size,fdDistortionRows,normal};
 }
 
 // For a pure RMS objective, differentiating one positive length loses changes

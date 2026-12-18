@@ -159,7 +159,7 @@ model {
     }
     component fringes '02・05・06 干渉縞解析' {
       source mode '光源と光路' {
-        description '同じタブの構成と波長を読み、3つの方式を選ぶ。'
+        description '光源と視野を共有。マイケルソン・フィゾー・マッハツェンダーのサンプルは光学配置と同じ実面を使う。'
       }
       task single '単一波面' {
         technology 'Native Rust / Rust-WASM'
@@ -167,7 +167,7 @@ model {
       }
       task pair '2構成・2光路' {
         technology 'TypeScript / Web Worker'
-        description '同じ入射平面から観測面の同じ物理座標へ逆照準。開口を再判定し、ピストンと格子位相を保持。'
+        description '反射・透過の順を表示し共通観測点へ逆照準。開口、絶対光路差、格子位相を保持。保存日時やウインドウ移動では無効化しない。'
       }
       task combine '干渉縞と光路差' {
         description '相対強度・位相・傾きを合成。共通の有効点とサンプリングを検査してCSV・PNG出力。'
@@ -263,7 +263,7 @@ model {
     }
     verified zones '同心ゾーン・屈折力' {
       technology 'Rust / zonePower'
-      description '面単体と後頂点を区別し、面積平均・加入度・標準偏差を共通計算。選択ゾーンの曲率を逆算。'
+      description '面・単レンズ・全系の屈折力と像面位置を区別。内外で共有する境界の移動をサグ、面積、光線高さの勾配へ反映。'
     }
     source settings '設定 → 瞳のガウス求積' {
       description '視野・波長・瞳・波面基準を指定。軸外の通過瞳は新規選択時に半径で積分。保存した条件を維持。'
@@ -272,7 +272,7 @@ model {
       description '適用後は同じ構成を各ウインドウで共有。元に戻す、やり直す、再読込に対応。'
     }
     verified layout '光学配置' {
-      description '逐次系と折り返し光路のコバ、立体、局所断面を描画。光線は実面で追跡し、透過・遮蔽・照準失敗を区別。立体・注記だけの変更では同じ光線を再利用。3DのXYZと等角表示は視点を変更し、基準グリッドは部品の背景に投影。'
+      description '逐次系と折り返し光路のコバ、立体、局所断面を描画。光線は実面で追跡し、透過・遮蔽・照準失敗を区別。立体・注記だけの変更では同じ光線を再利用。3DのXYZと等角表示は視点を変更し、基準グリッドは部品の背景に投影。3Dのスケールも同じ方眼の10マスに合わせて回転。'
     }
     verified results 'スポット・OPD・球面収差' {
       description '初期表示は通常の計算。瞳の計算法を切り替えると、求積の通過面積率や制限面も確認できる。'
@@ -284,9 +284,9 @@ model {
     lens -> project
     settings -> project
     coefficients -> project
-    coefficients -> zones '目標 Dptr'
+    coefficients -> zones '内外半径のV・目標 Dptr'
     zones -> results '半径分布'
-    zones -> solver '評価・制約'
+    zones -> solver '屈折力・像面の値と勾配'
     project -> layout
     project -> results
     project -> solver
@@ -332,22 +332,28 @@ model {
       description '面種を変更。半径のVと上下限を基底曲率へ対応づけ、トーリックはX・Yに分ける。面の追加係数と円錐定数は個別指定。'
     }
     source objectives '評価・制約' {
-      description '視野・波長と目標。輪帯と格子は指定の本数を維持。面係数だけの試算は別の評価条件。'
+      description '視野・波長と目標。輪帯と格子は指定の本数を維持。状態別の重み変更は不適合1、適合0.1。無効・未計算・FAIL・目標を持たない最小化は維持。面係数の試算は別の条件。'
     }
     task panel '最適化ウインドウ' {
-      description '設定と監視表示で進捗を確認。初期表示と設計変更で評価。完了通知では表示だけ更新。'
+      description '採択した設計と評価・制約の値を同時に更新。保存時の条件に戻して最終評価。設定の表示タブでデバッグを有効にすると次回から計測を表示。'
+    }
+    review monitor '05・08 デバッグ' {
+      description 'ナビゲーターと設定を連動。時間内訳と評価回数、採否、確定値、微分、追跡不能と縮小の回数を可視化。設計を履歴に保持せず、直近500行をCSV、時間を含めてJSONで保存。'
     }
     task standard '光学系全体を調整' {
-      description 'KKT-SQP・AL-GN・大域探索ALは必須制約の設定を共有。LM系は残差を最小化。座標降下法は単一シナリオのスポット候補を表と同じ行単位で比較。'
+      description 'KKT-SQP・AL-GN・大域探索ALは必須制約を共有。LM系・座標降下法も対応するスポットを一括計算。座標降下法では同じ設計の基準評価を再利用。'
     }
     task spot '輪帯・格子の実光線' {
-      description '無限遠の像高指定・同軸の円形絞りでは従来面と特殊面でRustの照準を共有。開口外を確認した点だけ接線で再試行し、実面で通過・遮蔽・照準失敗を区別。Webは評価表の1行に最大2個、最適化中に最大6個のWorkerを使用。DesktopはRayonで視野・波長別に計算。'
+      description '同軸系と特殊面の照準・遮光をRustで判定。球面・円錐面は交点なしを区間演算で証明できる場合だけ探索を省略。独立したWebの計算は光線数・像高の順に空いたWorkerへ配分。評価表の1行に最大2個、最適化中は最大6個。DesktopはRayonで視野・波長別に計算。'
     }
-    task rayStep 'KKT-SQPの更新量' {
-      description '16変数までは光線ごとのX・Y偏差の感度を集計。変数別に減衰を調整。その他は従来のRMS微分。単一の球面系は制約の初回照合後に近軸計算を波長ごとに集約。'
+    task rayStep 'KKT-SQP・AL + GNの更新量' {
+      description '対応する残差では自動微分。16変数までは光線ごとのX・Y偏差の感度を集計。単位や感度に応じて列ごとに減衰を調整。未対応項目や脱出項には差分を使う。'
     }
     task coefficients 'KKT-SQP（面係数の試算）' {
       description '拡張データのVと専用の試算条件を使用。視野と波長を表示。反復の停止理由、瞳積分の安定性、制約を個別に確認。適用までは元の設計を維持。'
+    }
+    review timed '08 評価時間の検証' {
+      description '検証用の1試行を300秒で停止。初期値・最終採択・最良値・最後の試算を区別して記録。Optilandは独立環境で照合。実像高、開口、瞳、焦点、必須条件の差を記録し、通常利用の反復時間は制限しない。'
     }
     verified proof '保存と再評価' {
       description '読込時に前の評価を止めて照準キャッシュを破棄。クックトリプレットS1の18面種×6方式で反復上限を10回と40回に設定し、各24条件のRMSと制約を照合。共通の絞り照準で再計算。平面の解析解で8視野の通過本数とRMSを検査。公開サンプル Double Gauss Optimization Start（F2.8、像高0〜21.633 mmの等間隔8視野、21変数、S11の像距離は主波長で近軸合焦）で開口による主光線の遮光と復帰、上下限上からの最適化を検査。F2.8と焦点距離を必須にし、合焦を含む24条件のスポットは自動微分、歪曲は範囲内差分。歪曲1.5%を重み1の目標として採択ごとに合計を両画面と照合。主光線で遮光を先に確認し、必須制約未達時は原因を表示。8視野×3波長の通過本数とRMS半径を独立環境のOptilandと照合。'
@@ -355,6 +361,9 @@ model {
     variables -> panel
     objectives -> panel
     panel -> standard
+    panel -> monitor '有効時に進捗を送信'
+    monitor -> timed '履歴・時間内訳'
+    proof -> timed '同一条件で照合'
     panel -> coefficients
     task bounds '初期候補と差分の再試行' {
       description '範囲内に移した候補の照準失敗時は内点を試す。差分点では方向と幅を変更。評価条件は固定し、再試行でも失敗すれば診断を返す。'
@@ -606,13 +615,13 @@ model {
     }
     task browser 'Web' {
       technology 'Rust-WASM'
-      description 'ブラウザーで評価・制約を再計算。ゾーンの選択、保存、再表示、目標への収束も試験。'
+      description '同じ計算をWebで実行。2ゾーン非球面の境界1.5 mm、像面距離48.681435 mmと保存後の4評価を照合。'
     }
     task host 'Desktop' {
       technology 'Native Rust / Rayon'
       description 'WindowsとMac arm64のWebViewから計算。光学WASMの読み込みを禁止。'
     }
-    verified regression '82項目の回帰試験' {
+    verified regression '85項目の回帰試験' {
       description 'ENPD × HFOVの行参照、構成や検出面を含む固定ケース。失敗や無効値をゼロ扱いしない。'
     }
     source optiland 'Optiland 0.6.3' {
@@ -771,7 +780,7 @@ model {
     pr -> dev 'development.yml'
     task regression '08 数値の回帰試験' {
       technology 'verify:optics / verify:cross-tool'
-      description '波面、MTF、公開4モデル、評価項目82件。Optilandの固定値とも照合。'
+      description '波面、MTF、公開4モデル、評価項目85件。Optilandの固定値とも照合。'
     }
     task optics '再生成したWASM' {
       description 'Rust試験後に1回だけ生成。各製品でSHA-256を照合。'
@@ -1221,7 +1230,7 @@ views {
     rank same { variables, objectives }
     rank same { standard, coefficients }
     include *
-    style variables, objectives, panel, standard, spot, rayStep, coefficients, proof {
+    style variables, objectives, panel, standard, spot, rayStep, coefficients, monitor, proof, timed {
       textSize lg
       padding sm
     }
@@ -1229,6 +1238,7 @@ views {
     include panel with { navigateTo surfaceEditing }
     include coefficients with { navigateTo surfaceCalculation }
     include proof with { navigateTo checks }
+    include timed with { navigateTo checks }
   }
   view surfaceShapeReview of surfaceReview {
     title '02・05｜拡張データの式・形状評価・SAGとレンズ図面'
@@ -1308,7 +1318,7 @@ views {
   }
   view requirementPath of merit {
     title '02・08｜評価・制約と外部ソフトの照合'
-    description '82項目を両環境で確認。波面はOptilandの実光線から再構成し、半画角・ゾーン・分岐光路・位相・カメラ・式の21項目は個別に検査します。'
+    description '85項目を両環境で確認。波面はOptilandの実光線から再構成し、半画角・屈折力・像面・分岐光路・位相・カメラ・式の24項目は個別に検査します。'
     autoLayout TopBottom 34 27
     rank same { browser, host }
     rank same { regression, optiland, external }

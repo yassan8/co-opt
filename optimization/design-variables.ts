@@ -115,6 +115,11 @@ export function listDesignVariables(config, opticalOnly=false) {
   return parameters;
 }
 
+function lastZoneBoundary(row) {
+  const base=row?.shape?.base;
+  return base?.kind==='multiZone' ? Number(base.zones.at(-1)?.innerMm??0) : 0;
+}
+
 export function designVariableOptions(config, id: string) {
   const shape = shapeParameter(config,id);
   if (shape) return {optimize:shape.limits};
@@ -123,8 +128,10 @@ export function designVariableOptions(config, id: string) {
   if (!parameter?.row) return null;
   const state = lensValueState(parameter.row,parameter.field);
   const control = cellControl(parameter.row, parameter.field);
+  const edge=parameter.field==='semidia'?lastZoneBoundary(parameter.row):0;
+  const margin=edge>0?Math.min((Number(lensValue(parameter.row,parameter.field))-edge)/2,1e-8*Math.max(1,edge)):0;
   const limits = control?.mode === 'V' ? {
-    min: isApertureField(parameter.field) ? Math.max(Number.MIN_VALUE, control.min ?? 0) : Number.isFinite(control.min) ? control.min : undefined,
+    min: isApertureField(parameter.field) ? Math.max(Number.MIN_VALUE,edge+margin, control.min ?? 0) : Number.isFinite(control.min) ? control.min : undefined,
     max: Number.isFinite(control.max) ? control.max : undefined,
     ...(parameter.field==='material' && control.glassRange ? {glassRange:control.glassRange} : {}),
     scale: Number.isFinite(control.scale) && Number(control.scale) > 0 ? control.scale : undefined,
@@ -152,6 +159,7 @@ export function setDesignVariableValue(config, id: string, value) {
     setEffectiveGlass(p.row,String(value));
   } else {
     const n = Number(value);
+    if (p.field === 'semidia' && n<=lastZoneBoundary(p.row)) return false;
     if (!Number.isFinite(n) || (isApertureField(p.field) && n <= 0)) return false;
     setEffectiveNumber(p.row,p.field,n);
   }

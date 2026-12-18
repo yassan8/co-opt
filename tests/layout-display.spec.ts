@@ -29,7 +29,10 @@ for (const software of [false,true]) {
     const state=()=>f.evaluate(()=>{
       const win=window as any;
       const scene=win.scene??win.getScene?.(), camera=win.camera??win.getCamera?.(), renderer=win.renderer??win.getRenderer?.();
-      if(!scene || !camera || !renderer)return null;
+      // The frame may have initialised Three.js before the React host is mounted.
+      const container=document.querySelector('#threejs-canvas-container');
+      const viewport=container?.parentElement;
+      if(!scene || !camera || !renderer || !viewport || renderer.domElement.parentElement!==container)return null;
       const order:string[]=[], restore:Array<()=>void>=[];
       const rays:any[]=[];
       scene.traverseVisible((o:any)=>{
@@ -42,7 +45,6 @@ for (const software of [false,true]) {
         restore.push(()=>{o.onAfterRender=prev;});
       });
       try { renderer.render(scene,camera); } finally { restore.forEach(fn=>fn()); }
-      const viewport=document.querySelector('#threejs-canvas-container')!.parentElement!;
       return {
         backend:renderer.domElement.dataset.layoutBackend,mode:scene.userData.renderSectionAxis||'3D',
         bg:getComputedStyle(viewport).backgroundColor,rule:getComputedStyle(viewport).getPropertyValue('--ray-rule'),

@@ -215,6 +215,55 @@ impl Meridian<'_> {
     }
 }
 
+// An inconclusive Newton step on a *bare* conic often means that only
+// the far sheet of its implicit quadric intersects this ray. Bound both
+// roots of A t^2 + 2 B t + C with outward rounding. A missed shortcut
+// only costs a subdivision. It must never change a valid intercept.
+pub(super) fn excludes_conic<const N: usize>(
+    shape: &Shape,
+    o: [f64; 3],
+    d: [f64; 3],
+    r: Range,
+    x: &[D<N>],
+) -> bool {
+    let Base::Conic { c, k } = shape.base else {
+        return false;
+    };
+    if !shape.comps.is_empty() || x[c].x == 0. {
+        return false;
+    }
+    let c = I::point(x[c].x);
+    let m = I::point(1.) + I::point(x[k].x);
+    let p = o.map(I::point);
+    let v = d.map(I::point);
+    let form = |u: [I; 3], w: [I; 3]| c * (u[0] * w[0] + u[1] * w[1] + m * u[2] * w[2]);
+    let a = form(v, v);
+    let b = form(p, v) - v[2];
+    let e = form(p, p) - I::point(2.) * p[2];
+    let disc = b * b - a * e;
+    if !disc.0.is_finite() || !disc.1.is_finite() {
+        return false;
+    }
+    if disc.1 < -1e-12 {
+        return true;
+    }
+    // Leave tangencies, linear equations and uncertain signs to the
+    // general solver. The vertex sheet satisfies 1 - (1+k)c z >= 0.
+    if disc.0 <= 1e-12 || a.zero() {
+        return false;
+    }
+    let root = I(disc.0.sqrt().next_down(), disc.1.sqrt().next_up());
+    let reciprocal = a.inv();
+    let outside = |numerator: I| {
+        let t = numerator * reciprocal;
+        let margin = 4. * r.tol(t.0.abs().max(t.1.abs()));
+        t.1 < r.lo - margin
+            || t.0 > r.hi + margin
+            || (I::point(1.) - m * c * (p[2] + t * v[2])).1 < -1e-10
+    };
+    outside(-b - root) && outside(-b + root)
+}
+
 pub(super) fn first<const N: usize>(
     shape: &Shape,
     o: [f64; 3],
@@ -353,6 +402,55 @@ mod tests {
             scale: 10.,
         }
     }
+    #[test]
+    fn conic_exclusion_agrees_with_interval_subdivision() {
+        let surface = model(vec![]);
+        let mut misses = 0;
+        let mut hits = 0;
+        for c in [-0.11, 0.11] {
+            for k in [-1.8, -1., 0., 0.8] {
+                let x = [c, k].map(D::<0>::constant);
+                for i in -5..=5 {
+                    for j in -3..=3 {
+                        let o = [2.4 * i as f64, 0.7 * j as f64, 0.93 * j as f64];
+                        let mut d = direction(-0.14 * j as f64, 0.08 * i as f64);
+                        if j % 2 != 0 {
+                            d[2] = -d[2];
+                        }
+                        let r = Range {
+                            lo: 0.,
+                            hi: 16.,
+                            scale: 10.,
+                        };
+                        let excluded = excludes_conic(&surface, o, d, r, &x);
+                        match surface.interval_root(o, d, r, &x) {
+                            Ok(_) => {
+                                hits += 1;
+                                assert!(!excluded, "incorrectly excluded {o:?} {d:?} {c} {k}");
+                            }
+                            Err(problem) if problem.code == "NO_HIT" && excluded => misses += 1,
+                            _ => (),
+                        }
+                    }
+                }
+            }
+        }
+        assert!(hits > 100 && misses > 100);
+        let x = [D::<0>::constant(1.), D::default(), D::constant(-2.)];
+        let d = [0., 0., 1.];
+        for o in [[0., 0., 0.], [1., 0., -1.], [0., 0., -1e5]] {
+            assert!(!excludes_conic(&surface, o, d, interval(), &x));
+        }
+        assert!(excludes_conic(&surface, [0., 0., 0.5], d, interval(), &x));
+        assert!(!excludes_conic(
+            &model(vec![(2, 2)]),
+            [0., 0., 0.5],
+            d,
+            interval(),
+            &x
+        ));
+    }
+
     #[test]
     fn checked_roots_match_independent_subdivision_with_tilted_rays() {
         // A deterministic prescription sweep, both curvature signs and

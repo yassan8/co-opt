@@ -19,6 +19,7 @@
 <figcaption>Figure 13. The primary-wavelength focal length of 49.212996 mm lies within tolerance.</figcaption>
 </figure>
 <p>A nonpositive weight disables the row. Choose the units and tolerance for each constraint before adjusting its weight.</p>
+<p>Choose More → Prioritize unmet rows to evaluate the current design and assign weight 1 to unmet limits and 0.1 to satisfied ones. A satisfied limit contributes zero until it is crossed. Targets, tolerances and hard limits stay in place. Disabled, zero-weight, pending, failed and RMS minimization rows keep their weights. Undo restores all changed weights at once.</p>
 <h2 id="s5-12">Define Requirements</h2>
 <h3>Evaluate every field and wavelength in one row</h3>
 <p>Select a spot or transverse aberration requirement and choose “All fields × all wavelengths”. If the row already covers all combinations, “Condition breakdown” shows the field and wavelength counts. Use “Details” to fix either dimension. For MTF, “All wavelengths” evaluates each wavelength separately. “Weighted spectrum” combines them using the source weights.</p>
@@ -50,6 +51,12 @@
 <p>If EFL is set to 100 mm and tol to 1 mm, the violation amount will be 0 for 100.6 mm, and 1.5 mm for 102.5 mm. If weight is set to 2, the usual representation of contribution would be 3. When mixing units with different priorities, the weight determines the design priority.</p>
 <p>Rows with weight less than 0 are excluded from optimization. Do not confuse calculation failures or unrated results with a status where the numerical value has reached 0. The actual status display includes OK, NG, OFF, etc.</p>
 <h2 id="zones">Control annular power</h2>
-<p>Open Details. Choose the wavelength, surface or system power, surface number, and inner and outer radii in mm. Use zone radii copies the current boundaries. Repeat the selection if you move a boundary.</p>
+<p>In Details select a wavelength, power basis, surface and radii in mm. Choose one interface, one lens (front and adjacent rear surface) or the entire system. Under Use zone radii, Follow zone tracks both edges on each iteration. Copy current radii takes a fixed interval. If the selected zone is removed, select another one.</p>
 <ul><li><code>ZONE_POWER</code> gives the area mean in diopters.</li><li><code>ZONE_ADD</code> gives the mean minus the paraxial power in diopters.</li><li><code>ZONE_SPREAD</code> gives the area-weighted standard deviation in diopters.</li></ul>
 <p>For example, target 2 D of added power in the outer zone and bound its standard deviation separately. If integration samples are blocked, check the apertures and interval. The editor, operands and <a href="spherical.html#power">profiles</a> use the same power definitions.</p>
+<h3>Lens and image power</h3>
+<ul><li><code>LENS_DPTR</code> gives the paraxial equivalent power of the thick lens beginning at the selected front surface. In air it equals 1000 divided by effective focal length in mm. The back vertex power on the profile has a different reference.</li>
+<li><code>IMAGE_DPTR</code> gives 1000 n′ / s′, using the exit index and the signed distance in mm from the final refracting vertex to the image.</li>
+<li><code>DEFOCUS_DPTR</code> subtracts paraxial back vertex power for parallel input. Zero means focus. Positive values place a real image plane nearer than the real focus. Use a centred refracting train with a finite image focus.</li></ul>
+<h3>Adjust a zone and the image plane together</h3>
+<p>From File → Examples, open Multi-zone Asphere Optimization Start.json. Run KKT-SQP with automatic differentiation for up to ten iterations. At the d line the targets are 20 D for the lens, 22 D for the mean outer power, 21.5 D across the surface and 0 D defocus. The join moves from 1.2 to 1.5 mm and the rear gap from 46 to about 48.681435 mm. Each tolerance is 10⁻⁷ D. See <a href="extended-editor.html#zones">setting variables on the radii</a>.</p>

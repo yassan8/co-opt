@@ -48,6 +48,7 @@
     "diag:optalix-regression": "node diagnostics/optalix-cell-regression.mjs",
     "diag:optalix-weight-scan": "node diagnostics/optalix-total-weight-scan.mjs",
     "diag:opd-parity:strict": "node --experimental-strip-types diagnostics/opd-js-rust-parity.mjs --fail-max-diff-waves 0.001 --fail-rms-diff-waves 0.0005 --fail-mean-diff-waves 0.0005",
+    "diag:optimizer-run": "node --import tsx diagnostics/optimization-run.mjs",
     "diag:kkt-e2e": "node --experimental-strip-types diagnostics/kkt-e2e-benchmark.mjs",
     "diag:kkt-e2e-analyze": "node --experimental-strip-types diagnostics/kkt-e2e-analyze.mjs",
     "diag:kkt-e2e-auto": "node --experimental-strip-types diagnostics/kkt-e2e-auto.mjs",

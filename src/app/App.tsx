@@ -4,12 +4,15 @@ import { allSurfaces, LayoutSurfaceRange, shownSurfaces, type LayoutRange } from
 import { LayoutPreference, PhoneNavigation, usePhoneLayout } from './PhoneLayout';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { AnalysisOptions } from './AnalysisOptions';
-import { LayoutNavigation } from './LayoutNavigation';
+import { LayoutNavigation, notifyLayoutView } from './LayoutNavigation';
 import { analysisProgress } from '../shared/analysis-language';
 import { MapPaletteField } from './MapPaletteField';
+import {beginDiagnostics, installDiagnostics, readDebugMode, receiveDiagnostics,
+  setDebugMode, useDebugMode} from './optimization-debug';
+import {OptimizerDiagnosticsPane} from './OptimizerDiagnostics';
 import { OpticalPaletteField } from './OpticalPaletteField';
 import { LayoutDisplayControls } from './LayoutDisplayControls';
-import { onPaletteChange } from '../shared/optical-palette';
+import { displayColour, onPaletteChange, readPalette } from '../shared/optical-palette';
 import { updateRayPalette } from '../../optical/layout-ray-batch';
 import { astigmatismDefaults } from '../shared/field-sampling';
 import { AnalysisSamplingDefaults, useRayCount, useSamplingDefault } from './AnalysisSamplingDefaults';
@@ -56,6 +59,7 @@ const PsfAnalysisPage = lazy(() => import('./PsfAnalysisPage').then(m => ({ defa
 const MultiFieldPsfPage = lazy(() => import('./MultiFieldPsfPage').then(m => ({ default: m.MultiFieldPsfPage })));
 const ImageSimulationPage = lazy(() => import('./ImageSimulationPage').then(m => ({ default: m.ImageSimulationPage })));
 const ToleranceAnalysisPage = lazy(() => import('./ToleranceAnalysisPage'));
+import { layoutViewportSize } from '../../core/layout-renderer';
 import {
   DESIGN_CONNECTION_SELECTED_EVENT,
   installNonSequentialRenderOverlay,
@@ -167,9 +171,6 @@ const NAVIGATOR_COLLAPSED_KEY = 'coopt.workspace.navigatorCollapsed';
 const NAVIGATOR_TREE_GROUPS_KEY = 'coopt.workspace.navigatorTreeGroups';
 const SYSTEM_TEXT_WINDOW_ID = 'system-text-window';
 const SYSTEM_TEXT_WINDOW_TITLE = 'System Console';
-const RENDER_SCALE_BAR_MIN_WIDTH_PX = 72;
-const RENDER_SCALE_BAR_TARGET_WIDTH_PX = 160;
-const RENDER_SCALE_BAR_MAX_WIDTH_PX = 240;
 const RENDER_SURFACE_COLOR_PALETTE: Array<{ name: string; hex: string }> = [
   { name: 'Light Pink', hex: '#FFB6C1' },
   { name: 'Light Red', hex: '#FF6B6B' },
@@ -245,6 +246,7 @@ const buildMdiModeUrl = (mode: 'render' | 'analysis' | 'settings' | 'optimize', 
 };
 
 function restoreAuxWindow(id: string, layout: MdiWindowLayout): MdiAuxWindowState | undefined {
+  if (id === 'optimizer-debug' && readDebugMode()) return { ...layout, id, title: 'Debug', url: '' };
   if (id === 'analysis-sag') return { ...layout, id, title: 'Surface sag', url: '' };
   if (id === 'glass-editor') return { ...layout, id, title: 'Glass editor', url: '' };
   if (id === SYSTEM_TEXT_WINDOW_ID) return { ...layout, id, title: SYSTEM_TEXT_WINDOW_TITLE, url: '' };
@@ -3550,64 +3552,6 @@ function saveSurfaceColorOverridesSafe(overrides: Record<string, any>): void {
   } catch (_) {}
 }
 
-function formatRenderScaleLabelMm(distanceMm: number): string {
-  const mm = Number(distanceMm);
-  if (!Number.isFinite(mm) || mm <= 0) return 'Scale unavailable';
-  if (mm >= 1000) {
-    const m = mm / 1000;
-    return m >= 10 ? `${Math.round(m)} m` : `${m.toFixed(1)} m`;
-  }
-  if (mm >= 1) {
-    if (mm >= 100) return `${Math.round(mm)} mm`;
-    if (mm >= 10) return `${mm.toFixed(1)} mm`;
-    return `${mm.toFixed(2)} mm`;
-  }
-  const um = mm * 1000;
-  if (um >= 100) return `${Math.round(um)} μm`;
-  if (um >= 10) return `${um.toFixed(1)} μm`;
-  return `${um.toFixed(2)} μm`;
-}
-
-function chooseRenderScaleBar(mmPerPixel: number): { label: string; widthPx: number } {
-  const mmpp = Number(mmPerPixel);
-  if (!Number.isFinite(mmpp) || mmpp <= 0) {
-    return { label: 'Scale unavailable', widthPx: RENDER_SCALE_BAR_TARGET_WIDTH_PX };
-  }
-
-  const minDistanceMm = 0.001; // 1 μm
-  const niceSteps = [1, 2, 5];
-  const targetDistanceMm = Math.max(minDistanceMm, mmpp * RENDER_SCALE_BAR_TARGET_WIDTH_PX);
-  const exponent = Math.floor(Math.log10(targetDistanceMm));
-
-  let bestDistanceMm = targetDistanceMm;
-  let bestWidthPx = targetDistanceMm / mmpp;
-  let bestScore = Number.POSITIVE_INFINITY;
-
-  for (let exp = exponent - 1; exp <= exponent + 1; exp += 1) {
-    for (const step of niceSteps) {
-      const distanceMm = Math.max(minDistanceMm, step * (10 ** exp));
-      const widthPx = distanceMm / mmpp;
-      if (!Number.isFinite(widthPx) || widthPx <= 0) continue;
-
-      const clampedWidthPx = Math.max(
-        RENDER_SCALE_BAR_MIN_WIDTH_PX,
-        Math.min(RENDER_SCALE_BAR_MAX_WIDTH_PX, widthPx),
-      );
-      const penalty = widthPx < RENDER_SCALE_BAR_MIN_WIDTH_PX || widthPx > RENDER_SCALE_BAR_MAX_WIDTH_PX ? 1000 : 0;
-      const score = penalty + Math.abs(clampedWidthPx - RENDER_SCALE_BAR_TARGET_WIDTH_PX);
-      if (score < bestScore) {
-        bestScore = score;
-        bestDistanceMm = distanceMm;
-        bestWidthPx = clampedWidthPx;
-      }
-    }
-  }
-
-  return {
-    label: formatRenderScaleLabelMm(bestDistanceMm),
-    widthPx: bestWidthPx,
-  };
-}
 
 function applyRenderImageHeightDisplaySpacing(
   opticalSystemRows: any[],
@@ -4138,6 +4082,7 @@ function DesktopSettingsPage() {
     try { return JSON.parse(localStorage.getItem(GLASS_MAP_MFR_KEY) || '[]'); } catch (_) { return []; }
   });
   const darkMode = useSyncExternalStore(subscribeAppearance, readDarkMode);
+  const debugMode = useDebugMode();
   const [optimizeRayGridSize, setOptimizeRayGridSize] = useState<OptimizeRayGridSize>(loadOptimizeRayGridSize);
   const [loaded, setLoaded] = useState(false);
 
@@ -4291,6 +4236,11 @@ function DesktopSettingsPage() {
         <OpticalPaletteField target="layout" />
         <OpticalPaletteField target="analysis" />
         <MapPaletteField />
+        <label className="settings-toggle-row">
+          <input type="checkbox" checked={debugMode} onChange={e => setDebugMode(e.target.checked)} />
+          {uiText('Debug mode')}
+        </label>
+        <div className="settings-section-help">{uiText('Open Debug in the navigator to inspect the next optimization run.')}</div>
       </div>
 
       <div {...panel('quadrature')}>
@@ -4534,9 +4484,15 @@ function SurfaceLayoutStatus({info}: {info: Record<string, any>}) {
   return <span className="render-window-status" role="status" data-layout-kernel={info.engine} title={description}>{label}</span>;
 }
 
+const subscribeLayoutPalette = (fn:()=>void) => onPaletteChange('layout',fn);
+
 function OpticalLayoutStatus({ status, ready, warning }: { status: string; ready: boolean; warning: RenderImageSemidiaWarning | null }) {
-  const currentGroups = () => opticalSubsystems(getActiveConfiguration());
-  const [groups, setGroups] = useState(currentGroups);
+  const palette = useSyncExternalStore(subscribeLayoutPalette,()=>readPalette('layout'));
+  const currentGroups = () => {
+    const config = getActiveConfiguration();
+    return {groups:opticalSubsystems(config), um:config ? layoutRayInputs(config).wavelengthNm / 1000 : undefined};
+  };
+  const [{groups,um}, setGroups] = useState(currentGroups);
   useEffect(() => {
     const refresh = () => setGroups(currentGroups());
     const onStorage = (e: StorageEvent) => { if (!e.key || e.key === 'systemConfigurations') refresh(); };
@@ -4549,9 +4505,9 @@ function OpticalLayoutStatus({ status, ready, warning }: { status: string; ready
   }, []);
   if (ready && warning) return <span role="status" className="render-window-status" data-image-aperture-warning="" title={warning.message}>{warning.message}</span>;
   if (!ready || !groups.length) return <span className="render-window-status" title={status}>{status}</span>;
-  return <div className="render-window-status" aria-label={uiText('Optical subsystems')}>
+  return <div className="render-window-status" aria-label={uiText('Optical subsystems')} title={groups.filter(g=>g.visible).map(g=>uiText(g.name)).join(" · ")}>
     {groups.map((g, i) => g.visible && <span key={g.id} className="subsystem-legend">
-      <i style={{ background: subsystemColors[i % subsystemColors.length] }} />{uiText(g.name)}</span>)}
+      <i style={{ background: displayColour(palette,i,um) ?? subsystemColors[i % subsystemColors.length] }} />{uiText(g.name)}</span>)}
   </div>;
 }
 
@@ -4655,6 +4611,12 @@ export default function App() {
       return 180;
     }
   });
+  // A redraw can be queued by an earlier render or finish a trace after
+  // several toggles. Build the mesh from the last committed controls.
+  const solidOptions = useRef({solid:renderShowSolids, cut:renderShowSectionCut, angle:renderSectionAngle});
+  useLayoutEffect(() => {
+    solidOptions.current = {solid:renderShowSolids, cut:renderShowSectionCut, angle:renderSectionAngle};
+  }, [renderShowSolids,renderShowSectionCut,renderSectionAngle]);
   const [projectSectionRays, setProjectSectionRays] = useState(true);
   const [renderCompareScope, setRenderCompareScope] = useState<RenderCompareScope>('active');
   const [renderCompareOffsetDirection, setRenderCompareOffsetDirection] = useState<RenderCompareOffsetDirection>('centered');
@@ -4709,8 +4671,6 @@ export default function App() {
   const [renderSurfaceColorsCollapsed, setRenderSurfaceColorsCollapsed] = useState(true);
   const [renderLensColorTargets, setRenderLensColorTargets] = useState<RenderLensColorTarget[]>([]);
   const [renderColorUiRevision, setRenderColorUiRevision] = useState(0);
-  const [renderScaleLabel, setRenderScaleLabel] = useState('Scale unavailable');
-  const [renderScaleBarWidthPx, setRenderScaleBarWidthPx] = useState(RENDER_SCALE_BAR_TARGET_WIDTH_PX);
   const [renderZoomUiRevision, setRenderZoomUiRevision] = useState(0);
   const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocus>('intent');
   const mdiDesktopRef = useRef<HTMLDivElement>(null);
@@ -4752,6 +4712,13 @@ export default function App() {
       height: Math.min(520, Math.max(280, window.innerHeight - 160)), zIndex: 7,
     },
   }));
+  const debugMode = useDebugMode();
+  useEffect(() => {
+    if (debugMode) return;
+    setMdiAuxWindows(prev => prev['optimizer-debug']?.open
+      ? {...prev, 'optimizer-debug':{...prev['optimizer-debug'], open:false}} : prev);
+    setPhonePage(page => page === 'optimizer-debug' ? 'intent' : page);
+  }, [debugMode]);
   // The desktop owns the window arrangement. Project files only replace design data.
   const beforeProject = useRef<{
     workspace: typeof mdiWindowStates;
@@ -4880,7 +4847,6 @@ export default function App() {
     }
   });
   const navigatorDocked = navigatorPinned && !navigatorCollapsed && !phone;
-  const renderScaleRafRef = useRef<number | null>(null);
   const optimizeDisplaySleepBlockTokenRef = useRef<string | null>(null);
   const optimizeWakeLockRef = useRef<any>(null);
   const renderViewModeRef = useRef<'3D' | 'XZ' | 'YZ'>('3D');
@@ -5875,6 +5841,8 @@ export default function App() {
 
   const supportsHardLimits = optMethod === 'kkt-sqp' || optMethod === 'kkt' || optMethod === 'global-al';
   const hardLimits = supportsHardLimits && optInequalityConstraints;
+  const supportsOptAd = optMethod === 'kkt-sqp' || hardLimits;
+  const useOptAd = supportsOptAd && optAutoDiff;
   useEffect(() => {
     if (!isOptimizeWindowMode || optRunning) return;
     const host = getOptimizeHostWindow();
@@ -6439,6 +6407,7 @@ export default function App() {
         if (stamp && stamp === lastOptimizeProgressStamp) return;
         if (stamp) lastOptimizeProgressStamp = stamp;
         if (payload?.lensPreview) receiveLensPreview(payload.lensPreview);
+        if (payload?.diagnostics) receiveDiagnostics(payload.diagnostics);
       } catch (_) {}
     };
 
@@ -6610,6 +6579,11 @@ export default function App() {
       return installSurfaceSession();
   }, [isSettingsWindowMode,isOptimizeWindowMode,analysisWindowMode.enabled,isRenderWindowMode]);
 
+  useEffect(() => {
+    if (debugMode && !isSettingsWindowMode && !isOptimizeWindowMode && !analysisWindowMode.enabled && !isRenderWindowMode)
+      return installDiagnostics();
+  }, [debugMode, isSettingsWindowMode, isOptimizeWindowMode, analysisWindowMode.enabled, isRenderWindowMode]);
+
   const ensureRenderCanvasAttached = (): boolean => {
     try {
       const w = window as any;
@@ -6647,10 +6621,7 @@ export default function App() {
       const renderer = w.renderer || (typeof w.getRenderer === 'function' ? w.getRenderer() : null);
       if (!camera?.isOrthographicCamera || !renderer || typeof renderer.getSize !== 'function') return;
 
-      const THREERef = w.THREE;
-      if (!THREERef?.Vector2) return;
-
-      const size = renderer.getSize(new THREERef.Vector2());
+      const size = layoutViewportSize(renderer);
       const width = Number(size?.x) || 0;
       const height = Number(size?.y) || 0;
       if (!Number.isFinite(width) || !Number.isFinite(height) || width < 2 || height < 2) return;
@@ -7518,7 +7489,6 @@ const collectLegacyCrossRays = async (
     if (mode === '3D') w.fitCameraToOpticalSystem?.();
     markRenderViewportReady();
     setRenderWindowStatus(mode === '3D' ? 'Ready (3D)' : `Ready (${mode} section)`);
-    scheduleRenderScaleOverlayUpdate();
     return true;
   };
 
@@ -7804,7 +7774,6 @@ const collectLegacyCrossRays = async (
       const camera = w.camera ?? w.getCamera?.();
       if (camera && sceneForDraw) (w.renderer ?? w.getRenderer?.())?.render(sceneForDraw, camera);
       timingStages.push({ label: 'render', ms: performance.now() - renderStartMs });
-      scheduleRenderScaleOverlayUpdate();
 
       if (!isLatestRenderDrawRequest(requestId)) {
         return false;
@@ -7996,7 +7965,6 @@ const collectLegacyCrossRays = async (
           }
           render3DPrevRowsRef.current = rows;
           render3DPrevOriginsRef.current = nextSurfaceOrigins;
-          scheduleRenderScaleOverlayUpdate();
           markRenderViewportReady();
           timingStages.push({ label: 'preview', ms: performance.now() - previewStartMs });
           publishRenderTiming('Ready (3D preview)', '3d-preview', timingStages, blockPerfBefore);
@@ -8066,11 +8034,12 @@ const collectLegacyCrossRays = async (
         if (Array.isArray(startupStages)) updateRenderStartupBreakdown(timingStages);
       }
 
-      if (renderShowSolids) {
+      const {solid, cut, angle} = solidOptions.current;
+      if (solid) {
         const solidsStartMs = performance.now();
         setRenderWindowStatus('Building solid lenses...');
         const solidScene = createOpticalSceneSolidGroup(sceneForDraw, rowsForRender, {
-          sectionAngleDegrees: renderShowSectionCut ? renderSectionAngle : null,
+          sectionAngleDegrees: cut ? angle : null,
         });
         if (solidScene.solidCount > 0) {
           // Retain the source surfaces at low opacity so exports can still find
@@ -8081,12 +8050,12 @@ const collectLegacyCrossRays = async (
             const isSourceOutline = artifactType === 'semidiaRing'
               || artifactType === 'apertureRect'
               || artifactType === 'connectionCornerRing';
-            if (!isSourceSurface && !(renderShowSectionCut && isSourceOutline)) return;
+            if (!isSourceSurface && !(cut && isSourceOutline)) return;
             const materials = Array.isArray(child.material) ? child.material : [child.material];
             materials.forEach((material: any) => {
               if (!material) return;
               material.transparent = true;
-              material.opacity = renderShowSectionCut
+              material.opacity = cut
                 ? 0
                 : Math.min(0.1, Number(material.opacity) || 0.1);
               material.depthWrite = false;
@@ -8100,7 +8069,7 @@ const collectLegacyCrossRays = async (
             child.material = new THREE.MeshPhongMaterial({
               color: Number(child.userData?.displayColor) || 0x67c7ff,
               transparent: true,
-              opacity: renderShowSectionCut ? 0.82 : 0.62,
+              opacity: cut ? 0.82 : 0.62,
               side: THREE.DoubleSide,
               depthWrite: true,
               shininess: 90,
@@ -8216,14 +8185,13 @@ const collectLegacyCrossRays = async (
       if (Array.isArray(startupStages)) updateRenderStartupBreakdown(timingStages);
       render3DPrevRowsRef.current = rows;
       render3DPrevOriginsRef.current = nextSurfaceOrigins;
-      scheduleRenderScaleOverlayUpdate();
 
       if (!isLatestRenderDrawRequest(requestId)) {
         return false;
       }
       markRenderViewportReady();
-      const ready3DLabel = renderShowSectionCut
-        ? `Ready (3D section ${Math.round(renderSectionAngle)}°)`
+      const ready3DLabel = cut
+        ? `Ready (3D section ${Math.round(angle)}°)`
         : `Ready (3D · ${rendered3DRayCount} rays)`;
       publishRenderTiming(ready3DLabel, '3d', timingStages, blockPerfBefore);
       if (redrawOptions?.scheduleFullRayPass === true && (shouldSkipRayGeneration || Number(fullRayCount || 0) > Number(effectiveRayCountOverride || 0))) {
@@ -8266,55 +8234,6 @@ const collectLegacyCrossRays = async (
     const targets = buildRenderLensColorTargets(rows);
     setRenderLensColorTargets(targets);
     return targets;
-  };
-
-  const updateRenderScaleOverlay = () => {
-    try {
-      const w = window as any;
-      const camera = w.camera || (typeof w.getCamera === 'function' ? w.getCamera() : null);
-      const renderer = w.renderer || (typeof w.getRenderer === 'function' ? w.getRenderer() : null);
-      if (!camera?.isOrthographicCamera || !renderer) {
-        setRenderScaleLabel((prev) => prev === 'Scale unavailable' ? prev : 'Scale unavailable');
-        setRenderScaleBarWidthPx(RENDER_SCALE_BAR_TARGET_WIDTH_PX);
-        return;
-      }
-
-      const widthPx = Math.max(
-        1,
-        Number(renderer?.domElement?.clientWidth) || 0,
-        Number(renderer?.domElement?.width) || 0
-      );
-      const baseWorldWidth = Math.abs((Number(camera.right) || 0) - (Number(camera.left) || 0));
-      const zoom = Math.max(0.0001, Number(camera.zoom) || 1);
-      const worldWidth = baseWorldWidth / zoom;
-      if (!Number.isFinite(worldWidth) || worldWidth <= 0 || widthPx <= 0) {
-        setRenderScaleLabel((prev) => prev === 'Scale unavailable' ? prev : 'Scale unavailable');
-        setRenderScaleBarWidthPx(RENDER_SCALE_BAR_TARGET_WIDTH_PX);
-        return;
-      }
-
-      const mmPerPixel = worldWidth / widthPx;
-      const scaleInfo = chooseRenderScaleBar(mmPerPixel);
-      setRenderScaleLabel((prev) => prev === scaleInfo.label ? prev : scaleInfo.label);
-      setRenderScaleBarWidthPx((prev) => Math.abs(prev - scaleInfo.widthPx) < 0.5 ? prev : scaleInfo.widthPx);
-    } catch (_) {
-      setRenderScaleLabel((prev) => prev === 'Scale unavailable' ? prev : 'Scale unavailable');
-      setRenderScaleBarWidthPx(RENDER_SCALE_BAR_TARGET_WIDTH_PX);
-    }
-  };
-
-  const scheduleRenderScaleOverlayUpdate = () => {
-    try {
-      if (renderScaleRafRef.current !== null) {
-        cancelAnimationFrame(renderScaleRafRef.current);
-      }
-      renderScaleRafRef.current = requestAnimationFrame(() => {
-        renderScaleRafRef.current = null;
-        updateRenderScaleOverlay();
-      });
-    } catch (_) {
-      updateRenderScaleOverlay();
-    }
   };
 
   const publishRenderTiming = (
@@ -8599,52 +8518,6 @@ const collectLegacyCrossRays = async (
       }
     };
   }, []);
-
-  useEffect(() => {
-    if (!isRenderWindowMode) return;
-
-    let boundControls: any = null;
-    const onViewChange = () => {
-      scheduleRenderScaleOverlayUpdate();
-    };
-    const bindControls = () => {
-      try {
-        const w = window as any;
-        const controls = w.controls || (typeof w.getControls === 'function' ? w.getControls() : null);
-        if (controls === boundControls) return;
-        if (boundControls && typeof boundControls.removeEventListener === 'function') {
-          boundControls.removeEventListener('change', onViewChange);
-        }
-        boundControls = controls;
-        if (boundControls && typeof boundControls.addEventListener === 'function') {
-          boundControls.addEventListener('change', onViewChange);
-        }
-      } catch (_) {}
-    };
-
-    bindControls();
-    const rebindTimer = window.setInterval(bindControls, 800);
-    window.addEventListener('resize', onViewChange);
-    window.addEventListener('wheel', onViewChange, { passive: true });
-    scheduleRenderScaleOverlayUpdate();
-
-    return () => {
-      try { window.clearInterval(rebindTimer); } catch (_) {}
-      try { window.removeEventListener('resize', onViewChange); } catch (_) {}
-      try { window.removeEventListener('wheel', onViewChange as EventListener); } catch (_) {}
-      try {
-        if (boundControls && typeof boundControls.removeEventListener === 'function') {
-          boundControls.removeEventListener('change', onViewChange);
-        }
-      } catch (_) {}
-      try {
-        if (renderScaleRafRef.current !== null) {
-          cancelAnimationFrame(renderScaleRafRef.current);
-          renderScaleRafRef.current = null;
-        }
-      } catch (_) {}
-    };
-  }, [isRenderWindowMode, renderViewMode, renderViewAxis]);
 
   useEffect(() => {
     if (!isRenderWindowMode) return;
@@ -9966,9 +9839,16 @@ const collectLegacyCrossRays = async (
         }
       };
       const clearLensPreview = () => sendLensPreview({ runId: previewRunId, phase: 'end' });
+      const diagnostics = beginDiagnostics(hostWindow, previewRunId, {
+        method: optMethod, grid: optRunGrid, limit: maxIterations,
+        requirements: activeRequirementCount, variables: optimizeVarCount,
+        autoDiff: useOptAd, hardLimits,
+      });
+      const stopDiagnostics = () => diagnostics?.finish('stopped', undefined, {reason:'window-closed'});
       try {
         sendLensPreview({ runId: previewRunId, phase: 'start' });
         window.addEventListener('pagehide', clearLensPreview);
+        if (diagnostics) window.addEventListener('pagehide', stopDiagnostics);
         let tsAcceptCount = 0;
         let tsRejectCount = 0;
         let sqpAcceptedSteps = 0;
@@ -10412,7 +10292,7 @@ const collectLegacyCrossRays = async (
             maxIterations,
             spotRayCountFast: optRunGrid * optRunGrid,
             mtfSamplingSizeFast: Math.max(16, optRunGrid),
-            kktUseAutoDiff: optMethod === 'kkt-sqp' && optAutoDiff,
+            kktUseAutoDiff: useOptAd,
             kktRequirementsAsConstraints: hardLimits,
             kktStrictRayGridSize: optRunGrid,
             kktStrictMtfSamplingSize: Math.max(16, optRunGrid),
@@ -10426,12 +10306,14 @@ const collectLegacyCrossRays = async (
             // concise, non-overlapping-in-total cost summary is printed below.
             profile: true,
             profileConsole: false,
+            observeCounters: diagnostics?.bind,
             onCompute: (report: OptimizerCompute) => { completedCompute = report; setOptCompute(report); },
             shouldStop: () => !!(window as any).__cooptOptimizeStopRequested,
             onProgress: (ev: any) => {
             const phase = String(ev?.phase ?? 'running');
             const phaseLower = phase.toLowerCase();
             if (w.__cooptOptimizeStopRequested) return;
+            diagnostics?.update(ev);
             const escape = ev?.escapeProgress;
             const startsRound = phaseLower === 'escape-start' || phaseLower === 'escape-restart';
             const iter = (escape?.offset ?? 0) + (startsRound ? 0 : Number(ev?.iter ?? 0));
@@ -10982,6 +10864,12 @@ const collectLegacyCrossRays = async (
         const limitsUnmet = !aborted && tsResult?.termination === 'no-feasible-step';
         const limitsLabel = limitsUnmet && Array.isArray(tsResult.unmetOperands)
           ? tsResult.unmetOperands.join(', ') : '';
+        diagnostics?.finish(aborted ? 'stopped' : 'done', finalScore, {
+          engine: (completedCompute as OptimizerCompute | null)?.engines.join(' + '),
+          variables: tsResult?.variables, iterations: tsIterations,
+          reason: aborted ? 'user-stop' : limitsUnmet ? 'no-feasible-step' : tsResult?.termination,
+          feasible: limitsUnmet ? false : tsResult?.feasible,
+        });
         recordAnalysisResult('optimize', {
           method: optMethod, iterations: tsIterations, variables: tsResult?.variables, aborted,
           requirements: countActiveRequirements(systemRequirementsRows, false),
@@ -11010,6 +10898,7 @@ const collectLegacyCrossRays = async (
         })));
 
       } catch (tsErr) {
+        diagnostics?.finish('error', undefined, {reason: (tsErr as Error)?.message || String(tsErr)});
         computationFailed(tsErr);
         setOptimizeState((prev: any) => ({
           ...prev,
@@ -11021,6 +10910,7 @@ const collectLegacyCrossRays = async (
       } finally {
         window.removeEventListener('pagehide', clearLensPreview);
         clearLensPreview();
+        window.removeEventListener('pagehide', stopDiagnostics);
         try {
           delete w.__cooptPreferRuntimeSystemConfig;
           delete w.__cooptSystemConfig;
@@ -11341,7 +11231,7 @@ const collectLegacyCrossRays = async (
               </label>
             </div>
             <div className="optimize-progress-toggles">
-              {optMethod === 'kkt-sqp' && <label className="optimize-progress-toggle">
+              {supportsOptAd && <label className="optimize-progress-toggle">
                 <input type="checkbox" data-coopt-ad="" aria-label={uiText("Use automatic differentiation")} checked={optAutoDiff} disabled={optRunning} onChange={e => setOptAutoDiff(e.target.checked)} />
                 <span title={uiText("Use finite differences for unsupported spot designs and other operands.")}>{uiText("Automatic differentiation")}</span>
               </label>}
@@ -11794,7 +11684,7 @@ const collectLegacyCrossRays = async (
       const scene = w.scene ?? w.getScene?.();
       if (scene) applyLayoutVisibility(scene, readLayoutVisibility());
       fitVisibleLayout(axis);
-      scheduleRenderScaleOverlayUpdate();
+      notifyLayoutView();
       setRenderWindowStatus(`Tracing ${axis} section rays...`);
       scheduleRenderRedraw(axis, axis, beginRenderDrawRequest()).catch(() => {
         setRenderWindowStatus('Draw failed');
@@ -11804,16 +11694,6 @@ const collectLegacyCrossRays = async (
     const handleViewXZ = () => selectRenderSection('XZ');
     const handleViewYZ = () => selectRenderSection('YZ');
 
-    const handleRenderCompareScopeChange = (scope: RenderCompareScope) => {
-      if (renderViewModeRef.current === '3D') {
-        const sectionAxis = renderViewAxisRef.current === 'XZ' ? 'XZ' : 'YZ';
-        renderViewAxisRef.current = sectionAxis;
-        renderViewModeRef.current = sectionAxis;
-        setRenderViewAxis(sectionAxis);
-        setRenderViewMode(sectionAxis);
-      }
-      setRenderCompareScope(scope);
-    };
 
     const handleSetLensColor = (target: RenderLensColorTarget, colorHex: string | null) => {
       const keys = Array.isArray(target?.keys) ? target.keys : [target?.key];
@@ -11864,7 +11744,7 @@ const collectLegacyCrossRays = async (
 
     const handleFitLayout = () => {
       fitVisibleLayout();
-      scheduleRenderScaleOverlayUpdate();
+      notifyLayoutView();
     };
 
     const handleToggleRenderSurfaceNumbers = (enabled: boolean) => {
@@ -12066,7 +11946,7 @@ const collectLegacyCrossRays = async (
                   </label>
                 )}
                 <label htmlFor="render-compare-scope">{uiText("Configs")}</label>
-                <select id="render-compare-scope" value={renderCompareScope} onChange={(e) => handleRenderCompareScopeChange(e.target.value === 'all' ? 'all' : 'active')}>
+                <select id="render-compare-scope" value={renderCompareScope} onChange={(e) => setRenderCompareScope(e.target.value === 'all' ? 'all' : 'active')}>
                   <option value="active">{uiText("Active only")}</option>
                   <option value="all">{uiText("All configs")}</option>
                 </select>
@@ -12121,7 +12001,7 @@ const collectLegacyCrossRays = async (
           <ExecutionPanel operation="render" />
           <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
             <div style={{ flex: 1, minHeight: 0, position: 'relative', background: 'var(--ray-background, #fff)', overflow: 'hidden' }}>
-              {renderViewportVisible && renderViewMode==='3D' && <LayoutNavigation grid={renderGrid}/> }
+              {renderViewportVisible && <LayoutNavigation spatial={renderViewMode==='3D'} grid={renderViewMode==='3D' && renderGrid} />}
               <div
                 id="threejs-canvas-container"
                 className="layout-optics-canvas"
@@ -12203,43 +12083,6 @@ const collectLegacyCrossRays = async (
               </div>
               {renderViewportVisible && <GhostOverlay mode={renderViewMode} compare={renderCompareScope==='all'} />}
               {renderViewMode!=='3D' && <RenderUcsIcon />}
-              <div
-                aria-hidden="true"
-                style={{
-                  position: 'absolute',
-                  left: '50%',
-                  bottom: 14,
-                  transform: 'translateX(-50%)',
-                  pointerEvents: 'none',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 4,
-                  alignItems: 'center',
-                }}
-              >
-                <div style={{ position: 'relative', width: `${renderScaleBarWidthPx}px`, height: 14 }}>
-                  <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, borderTop: '2px solid var(--ray-rule, #111827)' }} />
-                  {Array.from({ length: 11 }).map((_, idx) => {
-                    const isMajor = idx === 0 || idx === 10;
-                    const isMid = idx === 5;
-                    return (
-                      <div
-                        key={idx}
-                        style={{
-                          position: 'absolute',
-                          left: `${(idx / 10) * 100}%`,
-                          bottom: 0,
-                          width: 0,
-                          height: isMajor ? 12 : (isMid ? 9 : 6),
-                          borderLeft: '2px solid var(--ray-rule, #111827)',
-                          transform: idx === 10 ? 'translateX(-2px)' : 'none',
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-                <span style={{ width: `${renderScaleBarWidthPx}px`, fontSize: 11, lineHeight: 1, color: 'var(--ray-rule, #111827)', fontWeight: 600, textShadow: '0 0 2px var(--ray-background, white)', textAlign: 'right' }}>{renderScaleLabel}</span>
-              </div>
               {!renderSurfaceColorsCollapsed && (
                 <div className="render-surface-colors-panel">
                     <div className="render-surface-colors-header">
@@ -14785,6 +14628,15 @@ const collectLegacyCrossRays = async (
                 >
                   {uiText(SYSTEM_TEXT_WINDOW_TITLE)}
                 </div>
+                {debugMode && (
+                  <div className={`win-tree-leaf${mdiAuxWindows['optimizer-debug']?.open ? ' is-open' : ''}`}
+                    onClick={() => {
+                      closeWorkspaceMenus();
+                      openMdiAuxWindow('optimizer-debug', 'Debug', '', {width:690, height:490, x:540, y:132});
+                    }}>
+                    {uiText('Debug')}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -14935,6 +14787,8 @@ const collectLegacyCrossRays = async (
                     <Suspense fallback={null}><SurfaceSag /></Suspense>
                   ) : aux.id === 'glass-editor' ? (
                     <GlassEditor issues={glassCatalog.issues} version={glassCatalog.version} close={() => closeMdiAuxWindow(aux.id)} />
+                  ) : aux.id === 'optimizer-debug' ? (
+                    <OptimizerDiagnosticsPane />
                   ) : isSystemConsoleWindow ? (
                     <SystemConsole onOptimize={request => sendOptimizerCommand(request, openOptimizeMdiWindow)} diagnosticLines={systemTextLines} onClearDiagnostics={() => setSystemTextLines([])} onLegacyCommand={runSystemTextCommand} onAnalysis={(value) => value === "render" ? openRenderMdiWindow() : openAnalysisMdiWindow(value)} onRequestOpen={focusSystemConsoleWindow} />
                   ) : (

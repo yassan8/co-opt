@@ -29,7 +29,31 @@ fn rotational(shape: &Shape) -> bool {
     })
 }
 
+#[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Mode {
+    Surface,
+    System,
+    Lens,       // isolated two-surface lens, traced to its back vertex
+    Equivalent, // Gaussian equivalent power, principal plane convention
+    Image,      // vergence corresponding to the image location
+    Defocus,    // image vergence minus paraxial back vertex power
+}
+impl Mode {
+    fn scalar(self) -> bool {
+        matches!(self, Mode::Equivalent | Mode::Image | Mode::Defocus)
+    }
+    fn image(self) -> bool {
+        matches!(self, Mode::Image | Mode::Defocus)
+    }
+    fn isolated(self) -> bool {
+        matches!(self, Mode::Lens | Mode::Equivalent)
+    }
+}
+
 struct ZonePower {
+    mode: Mode,
+    original_index: usize,
     sys: System,
     surface: usize,
     last: usize,
@@ -37,7 +61,8 @@ struct ZonePower {
     delta: bool,
     low: f64,
     high: f64,
-    joins: Vec<f64>,
+    low_key: Option<Key>,
+    high_key: Option<Key>,
     nodes: Vec<(f64, f64)>,
     profile: usize,
 }
@@ -47,7 +72,32 @@ impl ZonePower {
             .as_array()
             .filter(|s| (1..=256).contains(&s.len()))
             .ok_or_else(|| invalid("Expected a sequential prescription"))?;
-        let surface = if let Some(id) = v.get("surfaceId") {
+        let mode: Mode = serde_json::from_value(v["powerMode"].clone())
+            .map_err(|_| invalid("Unknown powerMode"))?;
+        if mode.scalar()
+            && [
+                "zoneId",
+                "innerMm",
+                "outerMm",
+                "powerReference",
+                "profileSamples",
+                "rings",
+                "fit",
+                "launchZMm",
+            ]
+            .iter()
+            .any(|key| v.get(key).is_some())
+        {
+            return Err(invalid(
+                "Scalar powers have no zone, quadrature or fit parameters",
+            ));
+        }
+        let original_index = if mode.image() {
+            if v.get("surfaceId").is_some() || v.get("surfaceIndex").is_some() {
+                return Err(invalid("Image power uses the last refracting vertex"));
+            }
+            Some(0)
+        } else if let Some(id) = v.get("surfaceId") {
             surfaces.iter().position(|s| s["surfaceId"] == *id)
         } else {
             v["surfaceIndex"]
@@ -58,10 +108,31 @@ impl ZonePower {
         .ok_or_else(|| {
             invalid("Select an intermediate surface by its ID or 1-based surfaceIndex")
         })?;
-        let whole = match v["powerMode"].as_str() {
-            Some("surface") => false,
-            Some("system") => true,
-            _ => return Err(invalid("powerMode must be surface or system")),
+        let whole = mode != Mode::Surface;
+        let mut index = number(v, "nIn", 1.)?;
+        // Use the actual incident and exit media. Optical elements elsewhere
+        // in the prescription cannot contribute to the isolated lens power.
+        let (surfaces, surface) = if mode.isolated() {
+            let pair = surfaces
+                .get(original_index..original_index + 2)
+                .ok_or_else(|| invalid("Select the front surface of a two-surface lens"))?;
+            if let Some(n) = surfaces[..original_index]
+                .iter()
+                .rev()
+                .find_map(|s| s.get("nOut"))
+            {
+                index = finite(n, "incident index")?;
+            }
+            let glass = finite(&pair[0]["nOut"], "lens index")?;
+            let out = finite(&pair[1]["nOut"], "exit index")?;
+            if glass == index || glass == out || (glass == 1. && index > 1. && out > 1.) {
+                return Err(invalid(
+                    "Choose a lens bounded by two refracting surfaces, not an air gap",
+                ));
+            }
+            (pair, 0)
+        } else {
+            (&surfaces[..], original_index)
         };
         let delta = match v.get("powerReference") {
             None => false,
@@ -70,8 +141,37 @@ impl ZonePower {
             _ => return Err(invalid("powerReference must be absolute or paraxial")),
         };
         let limit = surfaces[surface]["aperture"]["outerRadiusMm"].as_f64();
-        let low = number(v, "innerMm", 0.)?;
-        let high = number(v, "outerMm", limit.unwrap_or(0.))?;
+        let mut zone_index = None;
+        let (low, high) = if mode.scalar() {
+            (0., limit.unwrap_or(1.))
+        } else if let Some(id) = v.get("zoneId") {
+            if !id.is_string() || v.get("innerMm").is_some() || v.get("outerMm").is_some() {
+                return Err(invalid(
+                    "Choose a zone ID or a fixed radius interval, never both",
+                ));
+            }
+            let list = surfaces[surface]["shape"]["base"]["zones"]
+                .as_array()
+                .ok_or_else(|| invalid("A bound interval requires a multi-zone surface"))?;
+            let i = list
+                .iter()
+                .position(|z| z["id"] == *id)
+                .ok_or_else(|| invalid("Missing zone ID on the selected surface"))?;
+            zone_index = Some(i);
+            (
+                finite(&list[i]["innerMm"], "innerMm")?,
+                list.get(i + 1)
+                    .map(|z| finite(&z["innerMm"], "innerMm"))
+                    .transpose()?
+                    .or(limit)
+                    .ok_or_else(|| invalid("Missing aperture for the outer zone"))?,
+            )
+        } else {
+            (
+                number(v, "innerMm", 0.)?,
+                number(v, "outerMm", limit.unwrap_or(0.))?,
+            )
+        };
         if low < 0.
             || low >= high
             || !(high * high).is_finite()
@@ -94,15 +194,39 @@ impl ZonePower {
             0
         };
         let n = samples("rings", 12, 1, 64)?;
-        let mut q = json!({"wavelengthNm":v["wavelengthNm"],"nIn":number(v,"nIn",1.)?,
+        let mut q = json!({"wavelengthNm":v["wavelengthNm"],"nIn":index,
             "originZMm":-(high*4.).max(50.),"surfaces":surfaces,
             "pupilRadiusMm":high,"stopSurfaceId":surfaces[surface]["surfaceId"],"stopCenterMm":[0.,0.],
             "pupilRule":{"version":1,"kind":"gaussDisk","rings":1,"domain":"stop","illumination":"uniform","normalization":"mean"}
         });
+        if mode.image() {
+            for k in ["detectorPose", "detectorZMm"] {
+                if let Some(plane) = v.get(k) {
+                    q[k] = plane.clone();
+                }
+            }
+            if surfaces.last().unwrap().get("gapMm").is_none()
+                && q.get("detectorZMm").is_none()
+                && q.get("detectorPose").is_none()
+            {
+                return Err(invalid("Specify an image plane"));
+            }
+        }
         if let Some(z) = v.get("launchZMm") {
             q["originZMm"] = json!(finite(z, "launchZMm")?);
         }
         let sys = System::read(b, &q)?;
+        if mode.image()
+            && sys.detector.origin[..2]
+                .iter()
+                .chain(sys.detector.angles.iter())
+                .any(|&k| b.vars[k].value != 0.)
+        {
+            return Err(issue(
+                "UNSUPPORTED_POWER_GEOMETRY",
+                "Choose an axial image plane",
+            ));
+        }
         let mut last = None;
         let mut previous = sys.index;
         for (i, f) in sys.faces.iter().enumerate() {
@@ -137,40 +261,39 @@ impl ZonePower {
         } else {
             surface
         };
-        let joins = if let Base::MultiZone(p) = &sys.faces[surface].shape.base {
-            p.0.iter()
-                .skip(1)
-                .map(|z| z.inner)
-                .filter(|&r| r > low && r < high)
-                .collect::<Vec<_>>()
+        let face = &sys.faces[surface];
+        let outer = face.aperture.as_ref().map(|a| a.outer);
+        let (low_key, high_key) = if let Some(i) = zone_index {
+            let Base::MultiZone(p) = &face.shape.base else {
+                return Err(invalid("Expected zones"));
+            };
+            (
+                p.0[i].boundary,
+                p.0.get(i + 1).and_then(|z| z.boundary).or(outer),
+            )
         } else {
-            vec![]
+            (
+                None,
+                if v.get("outerMm").is_none() {
+                    outer
+                } else {
+                    None
+                },
+            )
         };
-        let mut nodes = Vec::new();
-        let mut left = low * low;
-        for r in joins.iter().copied().chain([high]) {
-            let right = r * r;
-            if right <= left {
-                return Err(invalid("Zone width is below numeric resolution"));
-            }
-            for &(u, w) in pupil::nodes(n)? {
-                nodes.push((
-                    (left + (right - left) * u).sqrt(),
-                    w * (right - left) / (high * high - low * low),
-                ));
-            }
-            left = right;
-        }
         Ok(Self {
             sys,
+            mode,
+            original_index,
             surface,
             last,
             whole,
             delta,
             low,
             high,
-            joins,
-            nodes,
+            low_key,
+            high_key,
+            nodes: pupil::nodes(n)?.to_vec(),
             profile,
         })
     }
@@ -181,12 +304,12 @@ impl ZonePower {
             .find_map(|f| f.nout)
             .unwrap_or(self.sys.index)
     }
-    fn single<const N: usize>(&self, x: &[D<N>], r: f64) -> Result<D<N>> {
+    fn single<const N: usize>(&self, x: &[D<N>], r: D<N>) -> Result<D<N>> {
         let f = &self.sys.faces[self.surface];
-        let z = f.shape.spatial(D::default(), D::constant(r), x)?;
+        let z = f.shape.spatial(D::default(), r, x)?;
         // Sagittal normal curvature z'/(r sqrt(1+z'^2)). Exactly 1/R
         // on a sphere. Use the Hessian limit at the vertex.
-        let curvature = if r == 0. {
+        let curvature = if r.x == 0. {
             z.yy
         } else {
             z.y / (z.y.sq() + 1.).sqrt() / r
@@ -196,10 +319,8 @@ impl ZonePower {
             .ok_or_else(|| invalid("Surface power requires a refractive interface"))?;
         Ok(curvature * (x[n] - x[self.incident()]) * 1000.)
     }
-    fn paraxial<const N: usize>(&self, x: &[D<N>], l: &Layout<N>) -> Result<D<N>> {
-        if !self.whole {
-            return self.single(x, 0.);
-        }
+    // [h, n*u] for a unit-height incident axial parallel ray.
+    fn transfer<const N: usize>(&self, x: &[D<N>], l: &Layout<N>) -> Result<[D<N>; 4]> {
         let (mut h, mut a, mut n) = (D::constant(1.), D::default(), x[self.sys.index]);
         let mut prev = D::default();
         for (i, f) in self.sys.faces.iter().enumerate().take(self.last + 1) {
@@ -212,10 +333,52 @@ impl ZonePower {
             }
             prev = v;
         }
+        Ok([h, a, n, prev])
+    }
+    fn paraxial<const N: usize>(&self, x: &[D<N>], l: &Layout<N>) -> Result<D<N>> {
+        if !self.whole {
+            return self.single(x, D::default());
+        }
+        let [h, a, _, _] = self.transfer(x, l)?;
         if h.x.abs() < 1e-12 {
             return Err(issue("SINGULAR_POWER", "Paraxial focus on the back vertex"));
         }
         Ok(-a * 1000. / h)
+    }
+    fn scalar<const N: usize>(&self, x: &[D<N>], l: &Layout<N>) -> Result<Output<N>> {
+        let [h, a, n, v] = self.transfer(x, l)?;
+        let mut out = Output::new(json!({
+            "powerMode":self.mode,"wavelengthNm": self.sys.wavelength,
+            "referenceSurfaceId":self.sys.faces[self.last].shape.id, "unit":"D",
+            "indexBefore":x[self.sys.index].x,"indexAfter":n.x
+        }));
+        if self.mode == Mode::Equivalent {
+            out.meta["surfaceId"] = json!(self.sys.faces[0].shape.id);
+            out.meta["surfaceIndex"] = json!(self.original_index + 1);
+            out.add("equivalentDptr", -a * 1000., "D");
+        } else {
+            let distance = l.det.origin[2] - v;
+            if distance.x.abs() < 1e-12 {
+                return Err(issue("SINGULAR_POWER", "Image lies on the back vertex"));
+            }
+            let plane = n * 1000. / distance;
+            out.meta["distanceMm"] = json!(distance.x);
+            if self.mode == Mode::Image {
+                out.add("imageDptr", plane, "D");
+            } else {
+                if h.x.abs() < 1e-12 || a.x.abs() < 1e-14 {
+                    return Err(issue(
+                        "SINGULAR_POWER",
+                        "Defocus needs a finite paraxial back focus",
+                    ));
+                }
+                let paraxial = -a * 1000. / h;
+                out.meta["paraxialDptr"] = json!(paraxial.x);
+                out.meta["imageDptr"] = json!(plane.x);
+                out.add("defocusDptr", plane - paraxial, "D");
+            }
+        }
+        Ok(out)
     }
     fn at<const N: usize>(
         &self,
@@ -223,10 +386,10 @@ impl ZonePower {
         l: &Layout<N>,
         solver: &mut Solver,
         tape: &mut Tape,
-        r: f64,
+        r: D<N>,
     ) -> Result<D<N>> {
         if let Some(a) = &self.sys.faces[self.surface].aperture {
-            if r < x[a.inner].x - 1e-10 || r > x[a.outer].x + 1e-10 {
+            if r.x < x[a.inner].x - 1e-10 || r.x > x[a.outer].x + 1e-10 {
                 return Err(issue("BLOCKED_RAY", "Outside clear zone"));
             }
         }
@@ -235,7 +398,7 @@ impl ZonePower {
         }
         let zero = D::default();
         let direction = [zero, zero, D::constant(1.)];
-        let target = [zero, D::constant(r)];
+        let target = [zero, r];
         // At the first face the desired collimated launch is known exactly.
         let ray = if self.surface == 0 {
             l.ray(target, direction)?
@@ -278,6 +441,23 @@ impl ZonePower {
 impl Problem for ZonePower {
     fn run<const N: usize>(&self, x: &[D<N>], tape: &mut Tape) -> Result<Output<N>> {
         let layout = Layout::new(&self.sys, x);
+        if self.mode.isolated() {
+            let vertex = |i: usize| -> Result<D<N>> {
+                Ok(layout.f[i].origin[2]
+                    + self.sys.faces[i]
+                        .shape
+                        .spatial(D::default(), D::default(), x)?
+                        .v)
+            };
+            if vertex(1)?.x <= vertex(0)?.x {
+                return Err(invalid(
+                    "The isolated lens requires positive center thickness",
+                ));
+            }
+        }
+        if self.mode.scalar() {
+            return self.scalar(x, &layout);
+        }
         let work = if !tape.replay && self.whole && self.surface != 0 {
             x.iter().map(|v| D::<4>::constant(v.x)).collect::<Vec<_>>()
         } else {
@@ -289,19 +469,40 @@ impl Problem for ZonePower {
             return Err(invalid("No finite paraxial power"));
         }
         let target = &self.sys.faces[self.surface];
+        let low = self.low_key.map_or_else(|| D::constant(self.low), |k| x[k]);
+        let high = self
+            .high_key
+            .map_or_else(|| D::constant(self.high), |k| x[k]);
+        let mut joins = Vec::new();
+        if let Base::MultiZone(p) = &target.shape.base {
+            for k in p.0.iter().filter_map(|z| z.boundary) {
+                let r = x[k];
+                if r.x > low.x && r.x < high.x {
+                    joins.push(r);
+                } else if ((r.x == low.x && self.low_key != Some(k))
+                    || (r.x == high.x && self.high_key != Some(k)))
+                    && r.d.iter().any(|&d| d != 0.)
+                {
+                    return Err(issue(
+                        "NONSMOOTH_ZONE_LIMIT",
+                        "Moving join on a fixed integration limit. Bind the interval to a zone ID.",
+                    ));
+                }
+            }
+        }
         let mut out = Output::new(json!({
-            "surfaceId":target.shape.id,"surfaceIndex":self.surface+1,
-            "powerMode":if self.whole {"system"}else{"surface"},
+            "surfaceId":target.shape.id,"surfaceIndex":self.original_index+1,
+            "powerMode":self.mode,
             "powerReference":if self.delta{"paraxial"}else{"absolute"},
             "referenceSurfaceId":self.sys.faces[self.last].shape.id,
             "indexBefore":x[self.incident()].x,
             "indexAfter":x[target.nout.unwrap_or(self.incident())].x,
-            "innerMm":self.low,"outerMm":self.high,"joinsMm":self.joins,
+            "innerMm":low.x,"outerMm":high.x,"joinsMm":joins.iter().map(|r| r.x).collect::<Vec<_>>(),
             "wavelengthNm":self.sys.wavelength,"paraxialDptr":axis.x,
             "unit":"D","measure":"area"
         }));
-        let mut sample = |r: f64| -> Result<D<N>> {
-            let p = if r == 0. {
+        let mut sample = |r: D<N>| -> Result<D<N>> {
+            let p = if r.x == 0. {
                 if target.aperture.as_ref().is_some_and(|a| x[a.inner].x > 0.)
                     || (self.whole
                         && self
@@ -328,7 +529,7 @@ impl Problem for ZonePower {
             let mut radii = (0..self.profile)
                 .map(|i| self.low + width * i as f64 / (self.profile - 1) as f64)
                 .collect::<Vec<_>>();
-            for &j in &self.joins {
+            for j in joins.iter().map(|r| r.x) {
                 let epsilon = 1e-8 * j.max(1.);
                 radii.retain(|r| (r - j).abs() > epsilon);
                 radii.push((j - epsilon).max(self.low));
@@ -339,7 +540,7 @@ impl Problem for ZonePower {
             let mut points = Vec::new();
             let mut valid = 0;
             for r in radii {
-                match sample(r) {
+                match sample(D::constant(r)) {
                     Ok(p) => {
                         valid += 1;
                         points.push(json!({"radiusMm":r,"powerDptr":p.x}))
@@ -359,20 +560,35 @@ impl Problem for ZonePower {
             if target
                 .aperture
                 .as_ref()
-                .is_some_and(|a| self.low < x[a.inner].x)
+                .is_some_and(|a| low.x < x[a.inner].x)
             {
                 return Err(issue(
                     "BLOCKED_RAY",
                     "The zone overlaps a central obscuration",
                 ));
             }
-            let mut values = Vec::with_capacity(self.nodes.len());
+            // Integrate in r². Both launch locations and normalised areas
+            // carry the derivative of each moving physical join.
+            let mut left = low.sq();
+            let area = high.sq() - left;
+            let mut values = Vec::with_capacity(self.nodes.len() * (joins.len() + 1));
             let mut mean = D::default();
-            for &(r, weight) in &self.nodes {
-                let v = sample(r).map_err(|e| e.at("radiusMm", r))?;
-                mean = mean + v * weight;
-                values.push((v, weight));
+            for radius in joins.iter().copied().chain([high]) {
+                let right = radius.sq();
+                let span = right - left;
+                if span.x <= 0. {
+                    return Err(invalid("Zone width is below numeric resolution"));
+                }
+                for &(u, w) in &self.nodes {
+                    let r = (left + span * u).sqrt();
+                    let weight = span * w / area;
+                    let v = sample(r).map_err(|e| e.at("radiusMm", r.x))?;
+                    mean = mean + v * weight;
+                    values.push((v, weight));
+                }
+                left = right;
             }
+            out.meta["samples"] = json!(values.len());
             let variance = values
                 .into_iter()
                 .fold(D::default(), |sum, (v, w)| sum + (v - mean).sq() * w);
@@ -384,7 +600,6 @@ impl Problem for ZonePower {
             out.add("meanDptr", mean, "D");
             out.add("spreadDptr", spread, "D");
             out.add("paraxialDptr", axis, "D");
-            out.meta["samples"] = json!(self.nodes.len());
         }
         Ok(out)
     }
@@ -519,6 +734,124 @@ mod tests {
         let d = api(&q).unwrap();
         close(&d["rows"][0]["value"], 1.5, 1e-11);
         close(&d["rows"][0]["derivatives"][0], -375., 1e-9);
+    }
+    #[test]
+    fn moving_join_changes_the_area_and_ray_heights() {
+        let mut q = lens();
+        q["gradient"] = json!({"mode":"adRequired","variables":["A.base.zone.o.innerMm"]});
+        let a = api(&q).unwrap();
+        close(&a["rows"][0]["derivatives"][0], -1., 1e-10);
+        close(
+            &a["rows"][1]["derivatives"][0],
+            0.5 / 0.75_f64.sqrt(),
+            1e-10,
+        );
+        q["powerMode"] = json!("system");
+        for interval in ["both", "i", "o"] {
+            if interval != "both" {
+                q.as_object_mut().unwrap().remove("innerMm");
+                q.as_object_mut().unwrap().remove("outerMm");
+                q["zoneId"] = json!(interval);
+            }
+            q["gradient"]["mode"] = json!("adRequired");
+            let a = api(&q).unwrap();
+            q["gradient"]["mode"] = json!("finiteDifferenceCheck");
+            q["gradient"]["step"] = json!(1e-5);
+            let b = api(&q).unwrap();
+            for i in 0..=1 {
+                close(
+                    &b["rows"][i]["derivatives"][0],
+                    a["rows"][i]["derivatives"][0].as_f64().unwrap(),
+                    2e-7,
+                );
+            }
+        }
+        q["powerMode"] = json!("surface");
+        q["gradient"] =
+            json!({"mode":"adRequired","variables":["A.base.zone.o.innerMm","A.outerRadius"]});
+        let ring = api(&q).unwrap();
+        close(&ring["rows"][0]["value"], 22., 1e-10);
+        close(&ring["rows"][0]["derivatives"][0], 0., 1e-10);
+        q.as_object_mut().unwrap().remove("zoneId");
+        let disk = api(&q).unwrap();
+        close(&disk["rows"][0]["value"], 22. - 2. / 9., 1e-10);
+        close(&disk["rows"][0]["derivatives"][0], -4. / 9., 1e-10);
+        close(&disk["rows"][0]["derivatives"][1], 4. / 27., 1e-10);
+        q["zoneId"] = json!("missing");
+        assert!(api(&q).is_err());
+        q["zoneId"] = json!("o");
+        q["innerMm"] = json!(1.);
+        assert!(api(&q).is_err());
+        q.as_object_mut().unwrap().remove("zoneId");
+        assert!(api(&q).is_err());
+    }
+    #[test]
+    fn plane_and_principal_plane_conventions_are_distinct() {
+        let mut q = lens();
+        q.as_object_mut().unwrap().remove("innerMm");
+        q.as_object_mut().unwrap().remove("outerMm");
+        q["powerMode"] = json!("equivalent");
+        q["gradient"] = json!({"mode":"adRequired","variables":["A.base.zone.i.c","A.gap"]});
+        let e = api(&q).unwrap();
+        close(&e["rows"][0]["value"], 20., 1e-12);
+        close(&e["rows"][0]["derivatives"][0], 500., 1e-10);
+        close(&e["rows"][0]["derivatives"][1], 0., 1e-12);
+        q["surfaces"][1]["shape"]["base"] = json!({"kind":"conic","c":-0.02,"k":0.});
+        let e = api(&q).unwrap();
+        close(
+            &e["rows"][0]["value"],
+            20. + 10. - 2. * 20. * 10. / 1500.,
+            1e-11,
+        );
+        close(&e["rows"][0]["derivatives"][1], -20. * 10. / 1500., 1e-11);
+        q["surfaces"][1]["shape"]["base"] = json!({"kind":"plane"});
+        q.as_object_mut().unwrap().remove("surfaceIndex");
+        q["gradient"] = json!({"mode":"adRequired","variables":["B.gap","A.gap"]});
+        q["powerMode"] = json!("image");
+        let plane = api(&q).unwrap();
+        close(&plane["rows"][0]["value"], 20., 1e-12);
+        close(&plane["rows"][0]["derivatives"][0], -0.4, 1e-12);
+        close(&plane["rows"][0]["derivatives"][1], 0., 1e-12);
+        q["powerMode"] = json!("defocus");
+        let df = api(&q).unwrap();
+        close(
+            &df["rows"][0]["value"],
+            20. - 20. / (1. - 0.04 / 1.5),
+            1e-11,
+        );
+        let focus = 50. - 2. / 1.5;
+        q["surfaces"][1]["gapMm"] = json!(focus);
+        close(&api(&q).unwrap()["rows"][0]["value"], 0., 1e-12);
+        q["surfaces"][1]["gapMm"] = json!(0.);
+        assert!(api(&q).is_err());
+        q["surfaces"][1]["gapMm"] = json!(50.);
+        q["powerMode"] = json!("image");
+        q["surfaces"][1]["nOut"] = json!(1.33);
+        q["detectorPose"] = json!({"originMm":[0.,0.,2.]});
+        close(&api(&q).unwrap()["rows"][0]["value"], 1330. / 52., 1e-12);
+        q["detectorPose"]["anglesRad"] = json!([0.01, 0., 0.]);
+        assert!(api(&q).is_err());
+    }
+    #[test]
+    fn isolate_the_selected_element_and_keep_original_labels() {
+        let mut q = lens();
+        q["powerMode"] = json!("lens");
+        let original = api(&q).unwrap();
+        let extra = json!({"surfaceId":"P","gapMm":4.,"nOut":1.,
+            "shape":{"kind":"graph","version":1,"base":{"kind":"conic","c":0.03,"k":0.}}});
+        q["nIn"] = json!(1.6);
+        q["surfaces"].as_array_mut().unwrap().insert(0, extra);
+        assert!(api(&q).is_err());
+        q["surfaceIndex"] = json!(2);
+        let isolated = api(&q).unwrap();
+        assert_eq!(isolated["surfaceIndex"], 2);
+        assert_eq!(isolated["referenceSurfaceId"], "B");
+        assert_eq!(isolated["rows"], original["rows"]);
+        q["surfaceIndex"] = json!(3);
+        assert!(api(&q).is_err());
+        q["surfaceIndex"] = json!(2);
+        q["surfaces"][1]["gapMm"] = json!(0.);
+        assert!(api(&q).is_err());
     }
     #[test]
     fn thick_plano_convex_compared_to_snell_and_paraxial_transfer() {

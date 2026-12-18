@@ -214,7 +214,7 @@ impl I {
     pub fn zero(self) -> bool {
         self.0 <= 0. && self.1 >= 0.
     }
-    fn inv(self) -> Self {
+    pub(super) fn inv(self) -> Self {
         if self.zero() {
             Self::all()
         } else {

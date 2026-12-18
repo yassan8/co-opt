@@ -1,0 +1,414 @@
+{
+  "kind": "co-opt.surface-project",
+  "version": 1,
+  "readerRequirements": {
+    "surface": 1
+  },
+  "project": {
+    "source": [
+      {
+        "id": 1,
+        "wavelength": 0.4861327,
+        "weight": 1,
+        "primary": "",
+        "angle": 0
+      },
+      {
+        "id": 2,
+        "wavelength": 0.5875618,
+        "weight": 1,
+        "primary": "Primary Wavelength",
+        "angle": 0
+      },
+      {
+        "id": 3,
+        "wavelength": 0.6562725,
+        "weight": 1,
+        "primary": "",
+        "angle": 0
+      }
+    ],
+    "object": [
+      {
+        "id": 1,
+        "enabled": true,
+        "position": "Angle",
+        "xHeightAngle": 0,
+        "yHeightAngle": 0,
+        "angle": 0
+      }
+    ],
+    "meritFunction": [],
+    "systemRequirements": [
+      {
+        "id": 1,
+        "operand": "ZONE_POWER",
+        "configId": "1",
+        "enabled": true,
+        "fieldScope": "DEFAULT",
+        "wavelengthScope": "PRIMARY",
+        "param1": "2",
+        "param2": "surface",
+        "param3": "1",
+        "param4": "zone:z2",
+        "param5": "",
+        "sqpRole": "objective",
+        "op": "=",
+        "target": 22,
+        "tol": 1e-7,
+        "weight": 1,
+        "rationale": "外周の内外半径を追跡し、面積平均を22 Dにする。",
+        "current": null,
+        "status": "Pending"
+      },
+      {
+        "id": 2,
+        "operand": "ZONE_POWER",
+        "configId": "1",
+        "enabled": true,
+        "fieldScope": "DEFAULT",
+        "wavelengthScope": "PRIMARY",
+        "param1": "2",
+        "param2": "surface",
+        "param3": "1",
+        "param4": "0",
+        "param5": "",
+        "sqpRole": "objective",
+        "op": "=",
+        "target": 21.5,
+        "tol": 1e-7,
+        "weight": 1,
+        "rationale": "半径3 mmの面全体を平均する。中心20 D、外周22 Dで中心の面積比を1/4にする。",
+        "current": null,
+        "status": "Pending"
+      },
+      {
+        "id": 3,
+        "operand": "LENS_DPTR",
+        "configId": "1",
+        "enabled": true,
+        "fieldScope": "DEFAULT",
+        "wavelengthScope": "PRIMARY",
+        "param1": "2",
+        "param2": "",
+        "param3": "1",
+        "param4": "",
+        "param5": "",
+        "sqpRole": "objective",
+        "op": "=",
+        "target": 20,
+        "tol": 1e-7,
+        "weight": 1,
+        "rationale": "レンズ単体の近軸等価屈折力を20 Dにする。後面は平面。",
+        "current": null,
+        "status": "Pending"
+      },
+      {
+        "id": 4,
+        "operand": "DEFOCUS_DPTR",
+        "configId": "1",
+        "enabled": true,
+        "fieldScope": "DEFAULT",
+        "wavelengthScope": "PRIMARY",
+        "param1": "2",
+        "param2": "",
+        "param3": "",
+        "param4": "",
+        "param5": "",
+        "sqpRole": "objective",
+        "op": "=",
+        "target": 0,
+        "tol": 1e-7,
+        "weight": 1,
+        "rationale": "後面から像面までの距離を変え、近軸焦点に像面を合わせる。",
+        "current": null,
+        "status": "Pending"
+      }
+    ],
+    "systemData": {
+      "referenceFocalLength": "",
+      "paraxialWorkingFNumber": 8.333333333333334,
+      "entrancePupilDiameterMm": 6
+    },
+    "configurations": {
+      "activeConfigId": 1,
+      "configurations": [
+        {
+          "id": 1,
+          "name": "Multi-zone Asphere Optimization Start",
+          "schemaVersion": "0.1",
+          "object": [
+            {
+              "id": 1,
+              "enabled": true,
+              "position": "Angle",
+              "xHeightAngle": 0,
+              "yHeightAngle": 0,
+              "angle": 0
+            }
+          ],
+          "systemData": {
+            "referenceFocalLength": "",
+            "paraxialWorkingFNumber": 8.333333333333334,
+            "entrancePupilDiameterMm": 6
+          },
+          "meritFunction": [],
+          "opticalSurfaces": [],
+          "opticalSubsystems": [
+            {
+              "id": "sequential",
+              "name": "2ゾーン非球面 · N-BK7",
+              "source": "rows",
+              "pathId": "main",
+              "visible": true,
+              "positionMm": [
+                0,
+                0,
+                0
+              ],
+              "rotationDeg": [
+                0,
+                0,
+                0
+              ],
+              "rows": [
+                {
+                  "id": 0,
+                  "object type": "Object",
+                  "surfType": "Spherical",
+                  "radius": "INF",
+                  "thickness": "INF",
+                  "material": "AIR",
+                  "semidia": 3,
+                  "apertureShape": "Circular",
+                  "configurationSurfaceId": "demo-s0",
+                  "conic": 0,
+                  "comment": "無限遠物体"
+                },
+                {
+                  "id": 1,
+                  "object type": "Stop",
+                  "radius": "INF",
+                  "thickness": 2,
+                  "material": "N-BK7",
+                  "semidia": 3,
+                  "apertureShape": "Circular",
+                  "configurationSurfaceId": "demo-s1",
+                  "comment": "球面中心・放物面外周",
+                  "surfaceOriginal": {
+                    "surfType": "Spherical",
+                    "conic": 0
+                  },
+                  "surfType": "Freeform v1",
+                  "shape": {
+                    "version": 1,
+                    "kind": "graph",
+                    "deformations": [],
+                    "base": {
+                      "kind": "multiZone",
+                      "zones": [
+                        {
+                          "id": "z1",
+                          "innerMm": 0,
+                          "c": 0.037732195623484996,
+                          "k": 0,
+                          "a2": 0,
+                          "a4": 0,
+                          "a6": 0,
+                          "a8": 0,
+                          "a10": 0,
+                          "a12": 0
+                        },
+                        {
+                          "id": "z2",
+                          "innerMm": 1.2,
+                          "c": 0.04063467220990692,
+                          "k": -1,
+                          "a2": 0,
+                          "a4": 0,
+                          "a6": 0,
+                          "a8": 0,
+                          "a10": 0,
+                          "a12": 0
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": 2,
+                  "object type": "",
+                  "surfType": "Spherical",
+                  "radius": "INF",
+                  "thickness": 46,
+                  "material": "AIR",
+                  "semidia": 3.2,
+                  "apertureShape": "Circular",
+                  "configurationSurfaceId": "demo-s2",
+                  "conic": 0,
+                  "comment": "平面・後面",
+                  "lensCellControls": {
+                    "thickness": {
+                      "mode": "V",
+                      "min": 38,
+                      "max": 62,
+                      "scale": 3
+                    }
+                  }
+                },
+                {
+                  "id": 3,
+                  "object type": "Image",
+                  "surfType": "Spherical",
+                  "radius": "INF",
+                  "thickness": 0,
+                  "material": "AIR",
+                  "semidia": 3,
+                  "apertureShape": "Circular",
+                  "configurationSurfaceId": "demo-s3",
+                  "conic": 0,
+                  "comment": "像面"
+                }
+              ],
+              "surfaceV1": {
+                "version": 1,
+                "fieldNumber": 1,
+                "wavelengthNm": 587.5618000000001,
+                "spotReference": "chief",
+                "includeReference": true,
+                "pupilRule": {
+                  "version": 1,
+                  "kind": "gaussDisk",
+                  "rings": 6,
+                  "innerRatio": 0,
+                  "phaseRad": 0,
+                  "normalization": "mean",
+                  "domain": "stop",
+                  "illumination": "uniform"
+                },
+                "optimization": {
+                  "iterations": 10,
+                  "minimumThroughput": 0,
+                  "targets": [
+                    {
+                      "id": "spotRmsUm",
+                      "target": 0,
+                      "scale": 100
+                    }
+                  ],
+                  "variables": [
+                    {
+                      "id": "demo-s1.base.zone.z1.c",
+                      "lower": 0.032,
+                      "upper": 0.044,
+                      "scale": 0.002
+                    },
+                    {
+                      "id": "demo-s1.base.zone.z2.c",
+                      "lower": 0.035,
+                      "upper": 0.05,
+                      "scale": 0.002
+                    },
+                    {
+                      "id": "demo-s1.base.zone.z2.innerMm",
+                      "lower": 0.6,
+                      "upper": 2.4,
+                      "scale": 0.4
+                    }
+                  ]
+                },
+                "editor": {
+                  "method": "adRequired"
+                },
+                "wavefront": {
+                  "reference": {
+                    "kind": "detector"
+                  },
+                  "sign": "rayMinusChief",
+                  "remove": [
+                    "piston"
+                  ]
+                },
+                "gradient": {
+                  "mode": "adRequired",
+                  "variables": [
+                    "demo-s1.base.zone.z1.c",
+                    "demo-s1.base.zone.z2.c",
+                    "demo-s1.base.zone.z2.innerMm"
+                  ]
+                }
+              }
+            }
+          ],
+          "designConnections": [],
+          "metadata": {
+            "locked": false,
+            "created": "2026-12-18T03:26:37.000Z",
+            "modified": "2026-12-18T03:26:37.000Z"
+          },
+          "sourceSets": [
+            {
+              "id": "source-default",
+              "label": "Default source",
+              "rows": [
+                {
+                  "id": 1,
+                  "wavelength": 0.4861327,
+                  "weight": 1,
+                  "primary": "",
+                  "angle": 0
+                },
+                {
+                  "id": 2,
+                  "wavelength": 0.5875618,
+                  "weight": 1,
+                  "primary": "Primary Wavelength",
+                  "angle": 0
+                },
+                {
+                  "id": 3,
+                  "wavelength": 0.6562725,
+                  "weight": 1,
+                  "primary": "",
+                  "angle": 0
+                }
+              ]
+            }
+          ],
+          "fieldSets": [
+            {
+              "id": "field-default",
+              "label": "Default field",
+              "rows": [
+                {
+                  "id": 1,
+                  "enabled": true,
+                  "position": "Angle",
+                  "xHeightAngle": 0,
+                  "yHeightAngle": 0,
+                  "angle": 0
+                }
+              ]
+            }
+          ],
+          "lensSectionInputs": [],
+          "portRoutes": [],
+          "routeSets": []
+        }
+      ],
+      "optimizationRules": {
+        "runSettings": {
+          "method": "kkt-sqp",
+          "maxIterations": 10,
+          "maxEscapeLoops": 1,
+          "inequalityConstraints": true,
+          "width": 1,
+          "height": 0.1,
+          "autoRender": true,
+          "grid": 32
+        }
+      },
+      "toleranceStudies": []
+    }
+  }
+}

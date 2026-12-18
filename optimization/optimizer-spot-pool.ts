@@ -3,7 +3,7 @@ import { currentExecution } from '../src/shared/execution';
 import {syncGlassWorker} from '../data/glass.ts';
 import type { NativeTransverseRmsRequest } from '../src/shared/contracts/optics';
 
-export type SurfaceJob = { includeCounts?: boolean; surfaceRequest: { rayCount:number; gradient?: { variables:string[] } }; metric:'rms'|'diameter' };
+export type SurfaceJob = { includeCounts?: boolean; surfaceRequest: { rayCount:number; field?: { xyMm?: readonly number[] }; gradient?: { variables:string[] } }; metric:'rms'|'diameter' };
 export type OpticalJob = SpotJob | SurfaceJob | { transverse: NativeTransverseRmsRequest[]; wavelength: number };
 
 export type SpotJob = {
@@ -36,6 +36,7 @@ export class OptimizerSpotPool {
     resolve: (metrics: Float64Array) => void;
     reject: (e: Error) => void;
     derivative: boolean;
+    queued: boolean;
     timer: ReturnType<typeof setTimeout>;
     stage: string;
     owner: ReturnType<typeof currentExecution>;
@@ -50,10 +51,52 @@ export class OptimizerSpotPool {
     this.limit = Math.max(1, Math.min(native ? 6 : opticalWasmWorkerLimit(6), maxWorkers, (navigator.hardwareConcurrency || 4) - 1));
   }
 
+  // Conventional spot jobs have wavelength-specific aiming state. Resolved
+  // surface requests are independent. Start the larger fields first as an
+  // estimate of aiming cost, then refill each free worker from the same queue.
+  private readonly surfaces: {id:number; job:SurfaceJob; radius:number}[] = [];
+  private readonly tracing = new Set<Worker>();
+  private scheduled = false;
+
+  private queueSurface(id: number, job: SurfaceJob) {
+    const xy = job.surfaceRequest.field?.xyMm;
+    const radius = xy ? Math.hypot(xy[0], xy[1]) : 0;
+    this.surfaces.push({ id, job, radius });
+    if (this.scheduled) return;
+    this.scheduled = true;
+    queueMicrotask(() => {
+      this.scheduled = false;
+      this.surfaces.sort((a, b) => a.job.surfaceRequest.rayCount - b.job.surfaceRequest.rayCount
+        || a.radius - b.radius || b.id - a.id);
+      this.dispatchSurfaces();
+    });
+  }
+
+  private dispatchSurfaces() {
+    if (this.closed || this.scheduled) return;
+    try {
+      for (let slot = 0; this.surfaces.length && slot < this.limit; slot++) {
+        const worker = this.worker(slot);
+        if (this.tracing.has(worker)) continue;
+        const {id, job} = this.surfaces.pop()!;
+        this.tracing.add(worker);
+        worker.postMessage({id, job});
+      }
+    } catch (err) {
+      this.dispose(String(err));
+    }
+  }
+
   private lane(wavelength: number) {
     const existing = this.lanes.get(wavelength);
     if (existing) return existing;
-    let worker = this.workers[this.lanes.size % this.limit];
+    const worker = this.worker(this.lanes.size % this.limit);
+    this.lanes.set(wavelength, worker);
+    return worker;
+  }
+
+  private worker(slot: number) {
+    let worker = this.workers[slot];
     if (!worker) {
       worker = new Worker(new URL('./optimizer-spot-worker.ts', import.meta.url), { type: 'module' });
       worker.onmessage = ({ data }: MessageEvent<SpotReply>) => {
@@ -66,6 +109,10 @@ export class OptimizerSpotPool {
         }
         clearTimeout(request.timer);
         this.pending.delete(data.id);
+        if (request.queued) {
+          this.tracing.delete(worker);
+          this.dispatchSurfaces();
+        }
         if (!data.metrics) return request.reject(Object.assign(
           new Error(data.error || 'No spot result'), {diagnostic: data.diagnostic}));
         const completed = this.participants.get(request.stage) ?? new Set<Worker>();
@@ -79,7 +126,6 @@ export class OptimizerSpotPool {
       worker.onmessageerror = () => this.dispose('Invalid spot worker message');
       this.workers.push(worker);
     }
-    this.lanes.set(wavelength, worker);
     return worker;
   }
 
@@ -106,9 +152,6 @@ export class OptimizerSpotPool {
     return new Promise((resolve, reject) => {
       if (this.closed) return reject(new Error('Spot pool closed'));
       const id = ++this.next;
-      // Fully resolved freeform requests do not share mutable aiming seeds.
-      // Spread fields across the pool even for a single wavelength.
-      const worker = this.lane('surfaceRequest' in job ? -(id % this.limit + 1) : job.wavelength);
       // Include earlier queued candidates. Large ray grids are intentionally
       // allowed to take longer, and the optimizer stop action still terminates the pool.
       const rays = 'transverse' in job ? job.transverse.reduce((n, row) => n + (row.rayCount ?? 51), 0)
@@ -118,8 +161,12 @@ export class OptimizerSpotPool {
       const derivative = 'surfaceRequest' in job ? !!job.surfaceRequest.gradient?.variables.length
         : 'gradientKeys' in job && !!job.gradientKeys?.length;
       const stage = 'transverse' in job ? 'Transverse aberration' : derivative ? 'Spot derivatives' : 'Spot tracing';
-      this.pending.set(id, { resolve, reject, timer, stage, owner: currentExecution(), derivative });
+      // Keep a single-ray chief precheck on the direct, low-latency path.
+      const queued = 'surfaceRequest' in job && rays > 1;
+      this.pending.set(id, { resolve, reject, timer, stage, owner: currentExecution(), derivative, queued });
       try {
+        if (queued) return this.queueSurface(id, job);
+        const worker = this.lane('surfaceRequest' in job ? -(id % this.limit + 1) : job.wavelength);
         if (!('surfaceRequest' in job)) syncGlassWorker(worker);
         worker.postMessage({ id, job });
       }
@@ -138,6 +185,8 @@ export class OptimizerSpotPool {
       request.reject(new Error(reason));
     }
     this.pending.clear();
+    this.surfaces.length = 0;
+    this.tracing.clear();
     this.workers.length = 0;
     this.lanes.clear();
     this.participants.clear();

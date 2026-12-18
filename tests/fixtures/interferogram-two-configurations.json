@@ -1,0 +1,328 @@
+{
+  "source": [
+    {
+      "id": 2,
+      "wavelength": 0.55,
+      "weight": 2,
+      "primary": "Primary Wavelength",
+      "angle": 0
+    }
+  ],
+  "object": [
+    {
+      "id": 1,
+      "enabled": true,
+      "position": "Angle",
+      "xHeightAngle": 0,
+      "yHeightAngle": 0,
+      "angle": 0
+    }
+  ],
+  "meritFunction": [],
+  "systemRequirements": [],
+  "systemData": {
+    "referenceFocalLength": "",
+    "entrancePupilDiameterMm": 8
+  },
+  "configurations": {
+    "activeConfigId": 1,
+    "configurations": [
+      {
+        "id": 1,
+        "name": "A · Test surface",
+        "schemaVersion": "0.1",
+        "object": [
+          {
+            "id": 1,
+            "enabled": true,
+            "position": "Angle",
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "angle": 0
+          }
+        ],
+        "systemData": {
+          "referenceFocalLength": "",
+          "entrancePupilDiameterMm": 8
+        },
+        "meritFunction": [],
+        "opticalSurfaces": [],
+        "opticalSubsystems": [
+          {
+            "id": "sequential",
+            "name": "A · Test surface",
+            "source": "rows",
+            "pathId": "main",
+            "visible": true,
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ],
+            "rows": [
+              {
+                "id": 0,
+                "object type": "Object",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": "INF",
+                "material": "AIR",
+                "semidia": 4,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "arm0-s0",
+                "conic": 0,
+                "comment": "Input"
+              },
+              {
+                "id": 1,
+                "object type": "Stop",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 10,
+                "material": "AIR",
+                "semidia": 4,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "arm0-s1",
+                "conic": 0,
+                "comment": "Common pupil"
+              },
+              {
+                "id": 2,
+                "object type": "",
+                "surfType": "Spherical",
+                "radius": 1600,
+                "thickness": 3,
+                "material": "N-BK7",
+                "semidia": 5,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "arm0-s2",
+                "conic": 0,
+                "comment": "Plate front"
+              },
+              {
+                "id": 3,
+                "object type": "",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 25,
+                "material": "AIR",
+                "semidia": 5,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "arm0-s3",
+                "conic": 0,
+                "comment": "Plate back"
+              },
+              {
+                "id": 4,
+                "object type": "Image",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 0,
+                "material": "AIR",
+                "semidia": 4,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "arm0-s4",
+                "conic": 0,
+                "comment": "Detector"
+              }
+            ]
+          }
+        ],
+        "designConnections": [],
+        "metadata": {
+          "locked": false,
+          "created": "2026-12-17T15:12:33.000Z",
+          "modified": "2026-12-17T15:12:33.000Z"
+        },
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {
+                "id": 2,
+                "wavelength": 0.55,
+                "weight": 2,
+                "primary": "Primary Wavelength",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "enabled": true,
+                "position": "Angle",
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "lensSectionInputs": [],
+        "portRoutes": [],
+        "routeSets": []
+      },
+      {
+        "id": 2,
+        "name": "B · Reference flat",
+        "schemaVersion": "0.1",
+        "object": [
+          {
+            "id": 1,
+            "enabled": true,
+            "position": "Angle",
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "angle": 0
+          }
+        ],
+        "systemData": {
+          "referenceFocalLength": "",
+          "entrancePupilDiameterMm": 8
+        },
+        "meritFunction": [],
+        "opticalSurfaces": [],
+        "opticalSubsystems": [
+          {
+            "id": "sequential",
+            "name": "B · Reference flat",
+            "source": "rows",
+            "pathId": "main",
+            "visible": true,
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ],
+            "rows": [
+              {
+                "id": 0,
+                "object type": "Object",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": "INF",
+                "material": "AIR",
+                "semidia": 4,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "arm1-s0",
+                "conic": 0,
+                "comment": "Input"
+              },
+              {
+                "id": 1,
+                "object type": "Stop",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 10,
+                "material": "AIR",
+                "semidia": 4,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "arm1-s1",
+                "conic": 0,
+                "comment": "Common pupil"
+              },
+              {
+                "id": 2,
+                "object type": "",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 3,
+                "material": "N-BK7",
+                "semidia": 5,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "arm1-s2",
+                "conic": 0,
+                "comment": "Plate front"
+              },
+              {
+                "id": 3,
+                "object type": "",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 25,
+                "material": "AIR",
+                "semidia": 5,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "arm1-s3",
+                "conic": 0,
+                "comment": "Plate back"
+              },
+              {
+                "id": 4,
+                "object type": "Image",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 0,
+                "material": "AIR",
+                "semidia": 4,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "arm1-s4",
+                "conic": 0,
+                "comment": "Detector"
+              }
+            ]
+          }
+        ],
+        "designConnections": [],
+        "metadata": {
+          "locked": false,
+          "created": "2026-12-17T15:12:33.000Z",
+          "modified": "2026-12-17T15:12:33.000Z"
+        },
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {
+                "id": 2,
+                "wavelength": 0.55,
+                "weight": 2,
+                "primary": "Primary Wavelength",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "enabled": true,
+                "position": "Angle",
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "lensSectionInputs": [],
+        "portRoutes": [],
+        "routeSets": []
+      }
+    ],
+    "optimizationRules": [],
+    "toleranceStudies": []
+  }
+}

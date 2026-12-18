@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {canControl,cellControl,setCellControl} from '../../../data/lens-cell-controls';
 import {applySurfaceDraft,type SurfaceView} from '../../app/SurfaceSession';
 import {SurfaceEquation} from './SurfaceEquation';
 import {SurfaceShape} from './SurfaceShape';
@@ -55,7 +56,15 @@ export default function SurfaceEditor({config,group,start:index,view}:Props) {
       mark(true);
     } catch(e) {fail(String(e.message??e));}
   };
+  const aperture=shape?.base?.kind==='multiZone'?cellControl(row,'semidia'):undefined;
   const ctx:Controls={id,index,shape,radius,settings,update,
+    apertureV:shape?.base?.kind==='multiZone'?{
+      active:aperture?.mode==='V',locked:aperture?.mode==='S'||!canControl(row,'semidia'),
+      toggle:on=>update(d=>{
+        const original=initial.rows[index]?.lensCellControls?.semidia;
+        setCellControl(d.group,d.group.rows[index],'semidia',on?(original?.mode==='V'?original:{mode:'V'}):undefined);
+      }),
+    }:undefined,
     sources:zoneSources(config),previewPower:power,
     setPower:conditions=>void run('zonePower',conditions),edit:fn=>update(d=>{
     const r=d.group.rows[index];

@@ -64,14 +64,14 @@ $job.results[0].data.records | Export-Csv -LiteralPath .\mtf.csv -NoTypeInformat
 | [特殊面を含む通常の解析](surface-pupil-ad.md#特殊面を含む通常の解析) | XY、Biconic、Forbes Q、NURBSなどを共通Rustで追跡。標準スポットは全視野を表示。像高から求めた入射方向を保ち、照準後に実開口で判定する。評価・制約と解析で方向別の入射瞳を照合する。ガウス求積はスポット・OPDで選択する。 | LikeC4 の `surfaceEditing` → `surfaceAnalysis`。面種ごとの通過点・波面・収差と、等価な球面での再現を確認。 |
 | [自由曲面の最適化と評価・制約](surface-pupil-ad.md#自由曲面の最適化と評価・制約) | 評価・制約で目標を決め、LDEと拡張データエディタでVと上下限を指定。通常の6方式で実面の輪帯・格子スポットを評価。無限遠・像高指定の同軸配置と円形絞りに対応する処方では、従来面と特殊面のスポットを共通のRust計算で照合。基底曲率 c とXY係数 A を個別に可変化。KKT-SQPで平面からの初期候補と16変数までの光線ごとの感度を使い、最終設計を再検証。［KKT-SQP（面係数の試算）］は拡張データのVと専用の試算条件を使い、瞳積分と制約を確認後、利用者が適用した候補だけを設計へ反映。 | LikeC4 の `surfaceEditing` → `optimizerWorkflow`。クックトリプレットのS1を切り替えて8視野×3波長を再評価。通常のCIはAL-GN、面種変更、ファイルを読み替えたときの照準を検査する。[全18面種×6方式の試験](surface-pupil-ad.md#s1-matrix)に加え、上限40回、非ゼロ係数、大域探索2周も個別に実行できる。 |
 | [通過瞳と特殊面の編集](surface-pupil-ad.md) | LDEで面種、拡張データエディタで係数・TeXの式・設計値を確認。「設定 → 瞳のガウス求積」で境界を選ぶ。 | LikeC4の `surfaceEditing` → `surfaceShapeReview` と `pupilAiming`。絞りへの照準は168本中失敗0本、透過141本、遮蔽27本。 |
-| [同心ゾーンと屈折力](zone-power.md) | 拡張データエディタで半径・係数・目標Dptrを設定。球面収差図と評価・制約で面単体／光学系全体を区別。 | 共通の zonePower を4経路で共有。面積平均、近軸差、標準偏差を単レンズで検算。 |
+| [同心ゾーンと屈折力](zone-power.md) | 拡張データエディタで半径・係数・目標Dptrを設定。球面収差図と評価・制約で面／単レンズ／光学系全体を区別。 | 共通の zonePower を4経路で共有。共通境界と面積平均の勾配、単レンズの等価屈折力、像面位置とデフォーカスを検算。 |
 | [レンズ図面](../manual/ja/lens-drawing.html) | JIS B 0090-1・-10を参照。外径と有効径を区別し、単体図と接合組立図をA4 PDFと実寸DXFで出力。DXFは寸法・表付き、輪郭、回転用半断面を選択。接合N枚は組立図と単体図の計N+1枚。既定は個別DXFをZIPにまとめ、文字はFreeCAD向けの輪郭線。編集可能なTEXTも選択可。 | 共通Rustの `sagMap` で `sectionYMm` を指定すると X=0 の断面だけを取得。通常の格子出力も維持。CADの横軸は+Z、縦軸は+Y。平面は直線、球面は原則として円弧、非球面は同じSAG値のポリライン。製造承認は対象外。 |
 | [面のSAG](surface-pupil-ad.md#面のsag) | 確定した面のローカル座標で基底面と変形を合わせて評価。 | LikeC4の `surfaceShapeReview`。Rustの `sagMap` から等高線・XY断面・全格子CSVを作成。 |
 | [通過瞳の精度と速度](surface-v1/transmitted-speed.md) | [共通APIの瞳条件](surface-v1/transmitted-pupil.md)で3構成×8視野。Optilandの独立積分と24/24一致。 | `pupilIntegration` → `pupilAcceleration` → `pupilVerification`。同じ960点で軸外21条件の中央値合計がNative 29.62倍、WASM 33.13倍。 |
 | CLI | `tools/cli/`。設計確認、波面RMS、MTF、自由曲面、19計算器、一覧、24解析、最適化、連続操作。JSON・CSV。AI契約不要。 | オフライン画面での計算から直接APIに移す候補を、処理時間と使用頻度から選ぶ。 |
 | MCP | `tools/mcp/`。CLIと同じ9操作をstdioで提供。指定した設計ディレクトリ内のJSONだけ読み取る。 | 既存のクライアント設定を維持する。新サーバーの起動後に一覧を更新する。 |
 | [スマホ設計・数値制約](phone-design.md) | Webの表示設定、基本レンズ表、変数範囲、焦点距離。数値での制約指定と結像シミュレーションのSVG原図と拡大。中央のe-SFRを共通Rustで計算。 | Webのタッチ操作と保存後の再評価をCIで確認。実機の操作性も別途確認する。 |
-| [評価・制約の検証](requirement-validation.md) | 82項目を共通Rustで評価。WebとDesktopの操作に加え、61項目を含む80比較をOptilandの固定値で検査。 | 独立照合、内部回帰、定義の異なる参考値を分ける。OpTaliXの生データはローカルに限定する。 |
+| [評価・制約の検証](requirement-validation.md) | 85項目を共通Rustで評価。WebとDesktopの操作に加え、61項目を含む80比較をOptilandの固定値で検査。 | 独立照合、内部回帰、定義の異なる参考値を分ける。OpTaliXの生データはローカルに限定する。 |
 | [共通UIと計算経路](execution-ui.md) | 解析24種類、最適化、光学配置、光学諸量。処理別にNative Rust、Rust-WASM、JavaScript、Rayon、Web Workersを表示。 | 画面追加時は計算結果と表示の照合を同じ変更に含める。 |
 | GPU | Windowsで[CubeCL / CUDA・cuFFT](native-validation.md)を選択可能。標準版はCPU。成功した計算だけを表示する。 | 大量光線とFFTを候補に、Windows/CUDA、Mac/Metal、ブラウザー/WebGPUの対応と精度・速度を個別に確認する。 |
 
@@ -116,6 +116,8 @@ Desktopは標準でNative Rustを使い、処理の大きさに応じてRayonを
 Web版はタブごとに編集中の設計を持つ。[保存先の制御](../../utils/local-storage-gateway.ts)で同じタブのMDIウインドウに設計データと通知先を共有する。新しいタブを開いた時点では前回の保存内容を復元できる。以後の編集、視野の再評価、干渉計と光学配置の更新は、別タブで同じ構成IDを使っていても混ぜない。[タブ間の試験](../../tests/project-tabs.spec.ts)ではQconとクックトリプレット、同じ干渉計を二つ開く場合を検査する。
 
 計算結果の通知は既存の光学配置だけを更新する。ウィンドウの生成とフォーカス移動は利用者が表示を要求したときだけ行う。最適化の実行経路は `optimization/compute-report.ts` で記録する。GPUの搭載や描画の高速化はCUDA計算の根拠にしない。Cooke Triplet Startで採択時と終了時の動作をWebとDesktopで試験する。通常のDesktop試験はグリッド8で2反復、環境変数 `COOPT_DESKTOP_OPT_FULL=1` では既定のグリッド32で10反復を実行する。
+
+[最適化の時間と採択値の検証](optimization-benchmarks.md#時間を区切って試す)では、同じモデル・視野・波長・瞳で、ソルバーの試行、採択済みの値、最後の処方の再評価を区別する。設定のデバッグモードを有効にすると、ナビゲーターから時間内訳と反復履歴を参照できる。検証コマンドは1回300秒を上限に、途中までの評価も保存する。
 
 #### ガラスの交換と採否の表示
 

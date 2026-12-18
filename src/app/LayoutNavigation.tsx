@@ -4,7 +4,7 @@ import { subscribeAppearance } from '../shared/appearance';
 import { subscribeLayoutDisplay } from '../shared/layout-display';
 import { useLabel } from '../ui/components/SurfaceControls';
 import { fitVisibleLayout } from './nonsequential-render-overlay';
-import { drawReferenceGrid, floorHeight } from './layout-reference-grid';
+import { drawReferenceGrid, floorHeight, layoutScale } from './layout-reference-grid';
 import './layout-navigation.css';
 
 const axes=[
@@ -56,9 +56,13 @@ function markers(rotation:THREE.Quaternion) {
   return result.filter(a=>a.sign>0 || !result.some(b=>b.sign>0 && Math.hypot(a.x-b.x,a.y-b.y)<22));
 }
 
-export function LayoutNavigation({grid}:{grid:boolean}) {
+const viewChanged='coopt:layout-view-change';
+export function notifyLayoutView() { window.dispatchEvent(new Event(viewChanged)); }
+
+export function LayoutNavigation({grid,spatial}:{grid:boolean;spatial:boolean}) {
   const t=useLabel();
-  const host=useRef<HTMLDivElement>(null);
+  const host=useRef<SVGSVGElement>(null);
+  const [scale,setScale]=useState<ReturnType<typeof layoutScale>>(null);
   const bg=useRef<HTMLCanvasElement>(null);
   const view=useRef<Pose|null>(null);
   const [inverse,setInverse]=useState(()=>new THREE.Quaternion());
@@ -71,6 +75,7 @@ export function LayoutNavigation({grid}:{grid:boolean}) {
   useLayoutEffect(()=>{
     const viewport=host.current?.parentElement;
     if (!viewport) return;
+    if (!spatial) view.current=null;
     let controls:ReturnType<typeof orbit>,pending=0,retry=0;
     let floor=0,dirty=true;
     const rotation=new THREE.Quaternion(NaN,0,0,1);
@@ -78,14 +83,20 @@ export function LayoutNavigation({grid}:{grid:boolean}) {
       pending=0;
       const camera=sceneCamera(),scene=window.scene??window.getScene?.();
       if (!camera || !scene) return;
-      if (!rotation.equals(camera.quaternion)) {
+      if (spatial && !rotation.equals(camera.quaternion)) {
         rotation.copy(camera.quaternion);
         setInverse(rotation.clone().invert());
       }
-      if (bg.current) {
+      // The SVG uses fractional CSS pixels. A rounded clientHeight shifts its
+      // projected ticks off the canvas grid in WebKit and zoomed windows.
+      const bounds=(bg.current??viewport).getBoundingClientRect();
+      const next=layoutScale(camera,bounds.width,bg.current ? bounds.height : undefined);
+      if (bg.current && next) {
         if (dirty) {floor=floorHeight(scene,camera);dirty=false;}
-        drawReferenceGrid(bg.current,camera,floor);
+        next.ruler=drawReferenceGrid(bg.current,camera,floor,next.pitchMm,bounds);
       }
+      setScale(prev=>!prev?.ruler && !next?.ruler && prev?.widthPx===next?.widthPx &&
+        prev?.lengthMm===next?.lengthMm ? prev : next);
     };
     const queue=()=>{if (!pending) pending=requestAnimationFrame(paint);};
     request.current=queue;
@@ -113,9 +124,13 @@ export function LayoutNavigation({grid}:{grid:boolean}) {
     const stopTheme=subscribeAppearance(queue);
     const stopDisplay=subscribeLayoutDisplay(queue);
     bind();
+    window.addEventListener(viewChanged,queue);
+    window.addEventListener('wheel',queue,{passive:true});
     window.addEventListener('coopt:render-redraw-complete',redraw);
     window.addEventListener('coopt:layout-geometry-ready',geometry);
     return ()=>{
+      window.removeEventListener(viewChanged,queue);
+      window.removeEventListener('wheel',queue);
       window.removeEventListener('coopt:render-redraw-complete',redraw);
       window.removeEventListener('coopt:layout-geometry-ready',geometry);
       controls?.removeEventListener('change',queue);
@@ -123,11 +138,27 @@ export function LayoutNavigation({grid}:{grid:boolean}) {
       resize.disconnect();stopTheme();stopDisplay();
       window.clearTimeout(retry);cancelAnimationFrame(pending);
     };
-  },[grid]);
+  },[grid,spatial]);
   const ends=markers(inverse);
+  const ruler=grid?scale?.ruler:undefined;
   return <>
     {grid && <canvas ref={bg} className="layout-reference-grid" aria-hidden="true"/>}
-    <div ref={host} className="layout-navigation" role="group" aria-label={t('3Dの視点','3D orientation')}>
+    <svg ref={host} className="layout-scale" aria-hidden="true" data-scale-axis={ruler?.axis}
+      width={ruler?'100%':scale?.widthPx??0} height={ruler?'100%':29}
+      data-pitch-mm={scale?.pitchMm} data-length-mm={scale?.lengthMm}>
+      {scale && <>
+        <line x1={ruler?.x??0} x2={ruler?ruler.x+10*ruler.dx:scale.widthPx}
+          y1={ruler?.y??12} y2={ruler?ruler.y+10*ruler.dy:12}/>
+        {Array.from({length:11},(_,i)=>{
+          const x=ruler?ruler.x+i*ruler.dx:scale.widthPx*i/10;
+          const y=ruler?ruler.y+i*ruler.dy:12;
+          const tick=i%10===0?12:i%5===0?9:6;
+          return <line key={i} x1={x+tick*(ruler?.tickX??0)} x2={x} y1={y+tick*(ruler?.tickY??-1)} y2={y}/>;
+        })}
+        <text textAnchor={ruler?'middle':'end'} x={ruler?.labelX??scale.widthPx} y={ruler?.labelY??26}>{scale.label}</text>
+      </>}
+    </svg>
+    {spatial && <div className="layout-navigation" role="group" aria-label={t('3Dの視点','3D orientation')}>
       <svg aria-hidden="true" viewBox="-56 -56 112 112">
         {ends.map(({axis,x,y,sign})=><line key={axis.key+sign} x1={0} y1={0} x2={x} y2={y}
           stroke={axis.color} opacity={sign>0?1:.56} strokeWidth={sign>0?2.4:1.6}/>)}
@@ -152,6 +183,6 @@ export function LayoutNavigation({grid}:{grid:boolean}) {
           <path d="M3 11 12 3 21 11M5 10v10h5v-6h4v6h5V10"/>
         </svg>
       </button>
-    </div>
+    </div>}
   </>;
 }

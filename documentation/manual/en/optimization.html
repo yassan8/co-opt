@@ -38,6 +38,22 @@
 <p>Open Computation for the engines used at each step. The console command <code>OPT STATUS</code> also reports the device. Current optimizers run on the CPU.</p>
 <p>To follow accepted changes, open the optical layout from View and select Redraw on accept. Automatic updates refresh existing views and leave closed views closed.</p>
 <p>After a glass comparison, Accept / Reject shows separate counts for numeric steps and glass decisions. Testing the candidates for one material variable counts as one decision. The last accepted change shows both glass names. A glass can change even when no numeric step was accepted.</p>
+<h3 id="debug">Find out where a run spends time</h3>
+<p>Before running Optimize, enable <a href="settings.html#opt-debug">Debug mode at the bottom of Settings → View</a>. Open Debug in the navigator, then start the run. The window shows elapsed time, evaluation count, the retained score and the best score as the run progresses.</p>
+<figure>
+<img src="../images/en-debug-timing-193e6fa1ba2b.png" loading="lazy" alt="Elapsed time for evaluations and derivatives in the Debug window">
+<figcaption>Use Timings to distinguish long calls from frequent calls. Spot batches can be part of evaluations and derivatives, so the percentages overlap.</figcaption>
+</figure>
+<ul>
+<li>If the mean evaluation time is high, check the number of fields, wavelengths and pupil samples, and the compute path. Compare solvers using the same starting prescription, variables, constraints and sampling.</li>
+<li>If FD columns or AD fallbacks are frequent, check the automatic differentiation option and the supported variables and operands. For repeated backtracks or untraceable trials, check variable bounds and trace chief rays at the outer fields to look for clipping.</li>
+<li>History reports the previous retained score minus the new one. Rejected trials leave the previous score in place. With hard limits, once the search reaches a feasible design the best score refers to feasible candidates. After stopping, check the applied design and each row in Requirements.</li>
+</ul>
+<figure>
+<img src="../images/en-debug-history-c44c933c2c7f.png" loading="lazy" alt="Start, decisions, retained values and final score">
+<figcaption>History shows up to 500 rows, newest first. α is the step scale, λ the damping factor and ρ the ratio of actual to predicted reduction. A dash means the solver did not report a value.</figcaption>
+</figure>
+<p>Save the history as CSV or use JSON for the full report including timings and the stop reason, when available. Export it before the next run or a reload. Save the lens design separately. Surface coefficient trials report their own cost. If the engine returns a single history on completion, individual step times are blank.</p>
 <h2 id="s3-2">Methods of Optimization and Verification After Completion</h2>
 <div class="table-wrap"><table>
 
@@ -97,6 +113,7 @@
 <li>After termination, recalculate Spot, OPD, MTF, and Render. Verify and save the results for the entire field of view and all wavelengths.</li>
 </ol>
 <h3>What the solver does</h3>
+<p>Automatic differentiation is available for KKT-SQP. Enable hard constraints to use it with AL + Gauss-Newton or Global AL. Later rounds that include an escape penalty use finite differences. Inspect Timings in Debug to see which derivatives were used.</p>
 <p>For spherical systems, automatic differentiation supports multi-field RMS spot radii with optional EFL, ENPD and FNO_IMG limits in a single, centered spherical configuration at infinity. Vary radii, spacings or the stop radius directly. Unsupported designs and inconsistent nominal residuals trigger finite differences. A ray missing its stop target by more than 1 µm triggers a numeric retry for that field and wavelength. Run details counts matrices that use both methods under “Mixed derivatives”. Starting a run saves this preference with the design.</p>
 <p>Each derivative estimates how a variable affects the solution. The KKT solver considers equality and inequality constraints, as well as upper and lower limits. It adjusts the update amount using SQP-type subproblems, damping, extended Lagrangian, and line search methods. Avoid dangerous updates and candidates that cannot be tracked, and use the good states that have been retained.</p>
 <p><span class="math display">\[L(x) = F(x) + \mu^{\text{T}}c(x) + \frac{\rho}{2}\left\| c(x) \right\|^{2}\]</span></p>

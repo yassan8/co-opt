@@ -1,3 +1,4 @@
+import { layoutViewportSize } from '../../core/layout-renderer';
 import { displayColour, readPalette } from '../shared/optical-palette';
 import { applyLayoutVisibility, layoutFeature, layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility } from './optical-layout-visibility';
 import { beginExecution, currentExecution, executionSnapshot } from '../shared/execution';
@@ -830,7 +831,7 @@ function fitLayoutObjects(group: THREE.Object3D, fitObjects: THREE.Object3D[], s
     });
     if (bounds.isEmpty()) return;
     const size = bounds.getSize(new THREE.Vector3());
-    const viewport = renderer.getSize(new THREE.Vector2());
+    const viewport = layoutViewportSize(renderer);
     const aspect = Math.max(1, viewport.x) / Math.max(1, viewport.y);
     const offset = bounds.getCenter(new THREE.Vector3()).setZ(0).applyQuaternion(ortho.quaternion);
     ortho.position.add(offset);

@@ -42,6 +42,10 @@ test('standalone signed Zernike pyramid agrees with the merit function',async({p
   const mode=(n:number)=>frame.locator('button[data-noll="'+n+'"]');
   await expect(frame.locator('.zf-scroll tbody tr')).toHaveCount(45);
   await expect(frame.locator('.zf-level canvas')).toHaveCount(45);
+  await page.evaluate(()=>(window as any).__cooptSetDarkMode(true));
+  await expect(frame.locator('.zf-detail .zf-formula')).toHaveCSS('color','rgb(255, 255, 255)');
+  await expect(frame.locator('td.zf-formula').first()).toHaveCSS('color','rgb(255, 255, 255)');
+  await page.evaluate(()=>(window as any).__cooptSetDarkMode(false));
   await expect(frame.locator('.execution-panel')).toContainText(/Rust-WASM|Native Rust/);
   await mode(11).click();
   await expect(row(11)).toHaveAttribute('aria-selected','true');

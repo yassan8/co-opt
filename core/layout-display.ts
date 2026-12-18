@@ -9,7 +9,7 @@ export function rayLayer(obj: THREE.Object3D) {
     d.type==='subsystemRays' || d.type==='nonSequentialRay' || obj.parent?.userData.ghostPath));
 }
 
-function darkBackground(hex: string) {
+export function darkBackground(hex: string) {
   if (!hex) return readDarkMode();
   const [r,g,b] = [1,3,5].map(i => {
     const v = parseInt(hex.slice(i,i+2),16) / 255;

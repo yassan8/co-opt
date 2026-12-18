@@ -258,7 +258,7 @@ function rawThickness(raw,q) {
 export async function resolveSurfaceRequest(source,conditions) {
   const {config,raw,saved,rows}=source;
   if (conditions.op==='zonePower') {
-    const controls=['op','version','surfaceId','surfaceIndex','powerMode','powerReference','innerMm','outerMm',
+    const controls=['op','version','surfaceId','surfaceIndex','powerMode','powerReference','zoneId','innerMm','outerMm',
       'rings','profileSamples','launchZMm','fit','wavelengthNm','gradient','configurationId'];
     if(Object.keys(conditions).some(k=>!controls.includes(k)))throw Error('zonePower requires an axial, monochromatic input.');
     const {configurationId,...request}=conditions;
@@ -266,7 +266,10 @@ export async function resolveSurfaceRequest(source,conditions) {
     const q={version:1,...request};
     if(raw) {
       if(conditions.wavelengthNm!=null && conditions.wavelengthNm!==raw.wavelengthNm)throw Error('The fixed indices belong to another wavelength.');
-      return {...q,surfaces:raw.surfaces,nIn:raw.nIn,wavelengthNm:raw.wavelengthNm};
+      const plane=['image','defocus'].includes(q.powerMode);
+      return {...q,surfaces:raw.surfaces,nIn:raw.nIn,wavelengthNm:raw.wavelengthNm,
+        ...(plane && raw.detectorPose?{detectorPose:raw.detectorPose}:{}),
+        ...(plane && raw.detectorZMm!=null?{detectorZMm:raw.detectorZMm}:{})};
     }
     const {getRefractiveIndex}=await import('../../raytracing/core/ray-paraxial.ts');
     return resolveSequentialRequest(source,q,getRefractiveIndex);
@@ -327,7 +330,12 @@ export function resolveSequentialRequest({config,rows},q,getRefractiveIndex) {
       interaction,...(interaction==='refract'?{nOut:media[surfaceId]}:{}),gapMm:gap(r,surfaceId),
       aperture:aperture(r,surfaceId),transmission:r.transmission,range:r.range};
   });
-  if (q.op==='zonePower')return {...q,nIn:media.nIn,wavelengthNm,surfaces};
+  if (q.op==='zonePower') {
+    const request={...q,nIn:media.nIn,wavelengthNm,surfaces};
+    if (!['image','defocus'].includes(q.powerMode))return request;
+    if (config?.systemData?.imageSpace==='afocal') throw Error('A finite image plane is required');
+    return {...request,detectorPose:flatDetector(rows)};
+  }
   if (q.op==='intersect') return pickLocal({surfaces,nIn:media.nIn},q);
   if (q.pupilRule.domain==='stop') {
     const i=rows.findIndex(isStopRow);
@@ -346,12 +354,15 @@ export function resolveSequentialRequest({config,rows},q,getRefractiveIndex) {
       throw new Error('Specify the entrance sampling plane originZMm or use stop aiming');
     q.originZMm=-Math.max(10,2*q.pupilRadiusMm);
   }
+  const detectorPose=flatDetector(rows,q.detectorPose);
+  if (q.detectorZMm!=null && !q.detectorPose) detectorPose.originMm[2]=q.detectorZMm;
+  return {...q,nIn:media.nIn,wavelengthNm,surfaces,detectorPose};
+}
+function flatDetector(rows,override) {
   const last=rows.at(-1);
   if (newShape(rows[0])) fail(surfaceKey(rows[0],0),'UNSUPPORTED_SHAPE / Object surface');
   if (newShape(last)||curvature(last.radius,last.id)!==0||
       !['','spherical','standard','plane'].includes(String(last.surfType??'').trim().toLowerCase()))
     fail(surfaceKey(last,rows.length-1),'UNSUPPORTED_SHAPE / Only planar detectors are supported');
-  const detectorPose=q.detectorPose??placement(last,surfaceKey(last,rows.length-1));
-  if (q.detectorZMm!=null && !q.detectorPose) detectorPose.originMm[2]=q.detectorZMm;
-  return {...q,nIn:media.nIn,wavelengthNm,surfaces,detectorPose};
+  return override??placement(last,surfaceKey(last,rows.length-1));
 }

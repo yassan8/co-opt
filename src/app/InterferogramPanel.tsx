@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getActiveAnalysisSetId, type Configuration } from '../../data/table-configuration';
-import { primaryTraceRows } from '../../data/optical-subsystems';
+import { primaryTraceRows, prescriptionValue } from '../../data/optical-subsystems';
 import { interferogram, type ObservationGrid, type Interferogram } from '../../analysis/interferogram';
 import { availablePaths, prepareBeam } from '../../analysis/interferogram-routes';
 import type { DetectorRequest } from '../../analysis/interferogram-detector';
@@ -45,11 +45,25 @@ export function InterferogramPanel({config, configs, two}:{config:Configuration;
   const stop=useRef<(()=>void)|null>(null);
   const revision=useRef(0);
   const reset=()=>{revision.current++;resetExecution();setResult(null);setError('');};
+  // Saving MDI geometry can also re-save the project with a fresh timestamp.
+  // Keep the running worker and the result for identical optical inputs. Include
+  // both *compiled* arms so an edit in an inactive configuration still counts.
+  const opticalKey=useMemo(()=>JSON.stringify(two
+    ? [a,b].map(path=>path && [
+        path.key,path.route,path.config.systemData?.entrancePupilDiameterMm,
+        path.config.scanAirIndex ?? path.config.interferometerPrescription?.airIndex,
+      ])
+    : [primaryTraceRows(config) ?? config.opticalSystem,config.systemData]),
+    [two,a,b,config]);
+  const illuminationKey=JSON.stringify([sources,fields]);
   useEffect(()=>{
     reset();
     return ()=>{revision.current++;stop.current?.();};
-  },[config,configs,two]);
-  const endOf=(i:number)=>end[i]<0?paths[choice[i]].route.surfaces.length-1:end[i];
+  },[opticalKey,illuminationKey]);
+  const endOf=(i:number)=>{
+    const last=paths[choice[i]].route.surfaces.length-1;
+    return end[i]<1 || end[i]>last ? last : end[i];
+  };
   const run=async()=>{
     if (busy) return;
     const owner=currentExecution(), id=revision.current;
@@ -120,6 +134,20 @@ export function InterferogramPanel({config, configs, two}:{config:Configuration;
             </select></label>
         </div>;
       })}</div>}
+      {two && !noPaths && choice.map((k,i)=>{
+        const path=paths[k];
+        if(!path)return null;
+        const last=endOf(i);
+        const itinerary=path.route.surfaces.slice(0,last+1).map((surface,j)=>{
+          const name=surface.label || 'S'+surface.id;
+          if(j===0 || j===last)return name;
+          return name+' '+(prescriptionValue(surface,'SUT').includes('M')?t('反射','R'):t('透過','T'));
+        }).join(' → ');
+        const label=t('光路','Path')+' '+(i?'B':'A');
+        return itinerary.length>135
+          ? <details className="ig-steps" key={i}><summary>{label} · {last+1}{t('面',' surfaces')}</summary>{itinerary}</details>
+          : <div className="ig-steps" key={i}><b>{i?'B':'A'}</b> {itinerary}</div>;
+      })}
       {noPaths && <p>{t('2つの構成、または共通の入射面と観測面を持つ2光路を用意してください。','Use two configurations or two arms sharing an entrance and observation plane.')}</p>}
       {errors.map((e,i)=><p key={i}>{e}</p>)}
       <div className="ig-fields">

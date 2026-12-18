@@ -467,7 +467,11 @@
       "optimization/sqp-feasibility.ts",
       "rust-wasm/src/optimizer_loop.rs",
       "optimization/adaptive-sqp-damping.ts",
-      "rust-shared/surface_v1/optimize.rs"
+      "rust-shared/surface_v1/optimize.rs",
+      "optimization/spot-jacobian.ts",
+      "optimization/optimizer-spot-pool.ts",
+      "optimization/optimization-diagnostics.ts",
+      "rust-shared/surface_v1/intersect/meridian.rs"
     ],
     "notes": [
       {
@@ -518,6 +522,38 @@
       },
       {
         "refs": [
+          "R21",
+          "R63"
+        ],
+        "ja": "必須制約を使うAL + GNでは、変数の単位や感度の違いに応じてヤコビ行列の列ごとに減衰を調整します。制約付きの部分問題と実際の改善量を使って次の一歩を決めます。",
+        "en": "With hard constraints, AL + GN scales damping by Jacobian column to account for different variable units and sensitivities. The constrained model and measured improvement guide the next step."
+      },
+      {
+        "refs": [
+          "R61",
+          "R62",
+          "R01"
+        ],
+        "ja": "Optilandの計算量に関する解説を参考に、同じ条件での再評価を減らしました。座標降下法では同じ設計に留まる間だけ基準値を使い、実際に変更した候補は再計算します。OpTaliXのKT・LMは制約の扱いを比較するための資料です。",
+        "en": "Optiland discusses batching and reuse. In co-opt, coordinate descent keeps the baseline only while the design is unchanged. Every new candidate is evaluated. The OpTaliX KT and LM descriptions help compare how constraints enter a calculation."
+      },
+      {
+        "refs": [
+          "R64",
+          "R65"
+        ],
+        "ja": "球面、円錐面の交点が通常の反復で決まらない場合は、陰関数の二次式と頂点を含む側の条件を区間演算で確認します。交点なしと断定できない場合は区間分割で最初の交点を探します。",
+        "en": "For a bare conic or sphere, an inconclusive iteration leads to an interval check of the implicit quadratic and the sheet containing the vertex. Uncertain cases still use subdivision to isolate the first hit."
+      },
+      {
+        "refs": [
+          "R66"
+        ],
+        "ja": "処理が長い仕事を先に配分する方法をヒントに、独立した視野・波長の計算をWeb Workerに配分します。処理時間は事前に分からないため、光線数と像高を目安にします。結果は必ず元の順に集計します。",
+        "en": "Independent field and wavelength calculations use a scheduling heuristic inspired by longest processing time first. Ray count and image height estimate cost because durations are unknown. The results are reduced in their original order."
+      },
+      {
+        "refs": [
           "R28"
         ],
         "ja": "奥平定男氏のODEPAC解説は書誌情報を確認した関連資料です。co-optのKKT-SQPやエスケープ関数の実装に使用した記録は確認できません。",
@@ -528,7 +564,9 @@
   "ray-trace": {
     "files": [
       "raytracing/core/ray-tracing.ts",
-      "raytracing/core/ray-paraxial.ts"
+      "raytracing/core/ray-paraxial.ts",
+      "rust-shared/surface_v1/intersect.rs",
+      "rust-shared/surface_v1/intersect/meridian.rs"
     ],
     "notes": [
       {
@@ -538,6 +576,14 @@
         ],
         "ja": "近軸追跡は一次量、実光線追跡は面との交点と屈折・反射を扱います。符号規約と面の向きを確認します。",
         "en": "Paraxial tracing gives first-order properties. Real-ray tracing computes intersections, refraction and reflection. Check signs and surface orientation."
+      },
+      {
+        "refs": [
+          "R64",
+          "R65"
+        ],
+        "ja": "球面、円錐面の交点が通常の反復で決まらない場合は、陰関数の二次式と頂点を含む側の条件を区間演算で確認します。交点なしと断定できない場合は区間分割で最初の交点を探します。",
+        "en": "For a bare conic or sphere, an inconclusive iteration leads to an interval check of the implicit quadratic and the sheet containing the vertex. Uncertain cases still use subdivision to isolate the first hit."
       }
     ]
   },

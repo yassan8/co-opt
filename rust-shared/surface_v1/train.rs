@@ -20,6 +20,8 @@ pub struct Placement {
 pub struct Frame<const N: usize> {
     pub origin: V<N>,
     pub axes: [V<N>; 3],
+    // A zero tilt can still be an active optimization variable.
+    aligned: bool,
     clear_sag: Option<super::spatial::I>,
 }
 impl Placement {
@@ -44,6 +46,9 @@ impl Placement {
         let [a, b, c] = self.angles.map(|k| x[k]);
         let (sa, ca, sb, cb, sc, cc) = (a.sin(), a.cos(), b.sin(), b.cos(), c.sin(), c.cos());
         Frame {
+            aligned: [a, b, c]
+                .iter()
+                .all(|angle| angle.x == 0. && angle.d.iter().all(|&v| v == 0.)),
             clear_sag: None,
             origin: self.origin.map(|k| x[k]),
             axes: [
@@ -56,9 +61,15 @@ impl Placement {
 }
 impl<const N: usize> Frame<N> {
     pub fn dir_local(&self, v: V<N>) -> V<N> {
+        if self.aligned {
+            return v;
+        }
         self.axes.map(|axis| dot(axis, v))
     }
     pub fn dir_world(&self, v: V<N>) -> V<N> {
+        if self.aligned {
+            return v;
+        }
         add(
             scale(self.axes[0], v[0]),
             add(scale(self.axes[1], v[1]), scale(self.axes[2], v[2])),
@@ -160,6 +171,17 @@ impl Face {
             None
         };
         let aperture = Aperture::read(b, id, &v["aperture"])?;
+        if let (super::shape::Base::MultiZone(p), Some(ap)) = (&shape.base, &aperture) {
+            if p.0
+                .last()
+                .is_some_and(|z| z.inner >= b.vars[ap.outer].value)
+            {
+                return Err(
+                    invalid("Every aspheric zone must start inside the clear aperture")
+                        .at("surfaceId", id.as_str()),
+                );
+            }
+        }
         let a = number(v, "transmission", 1.)?;
         if !(0.0..=1.0).contains(&a) {
             return Err(invalid("Expected intensity transmission in 0..1"));
@@ -520,10 +542,10 @@ impl System {
             tracked: vec![],
             blocked: None,
         };
-        // A boundary probe and a solve for a stop coordinate consume only
-        // intersections and outgoing directions. Preserve the physical
-        // optical path and phase for every actual image ray.
-        let image_path = probe.is_none() && stop.is_none();
+        // Spots use hit coordinates and the actual clipping decisions. No
+        // optical path, phase or throughput is read from a spot-only path.
+        let image_path =
+            probe.is_none() && stop.is_none() && !matches!(target, Some(TraceTarget::Spot(_)));
         let mut medium = x[self.index];
         // Subtract one constant path per segment before comparing rays.
         // |t| minus the vertex separation is the local sag difference
@@ -771,12 +793,14 @@ impl System {
             return Err(issue("NO_HIT", "Detector behind the last ray").at("surfaceId", "detector"));
         }
         path.xy = Some([r.o[0] + r.d[0] * t, r.o[1] + r.d[1] * t]);
-        if self.wave.is_some() {
+        if image_path && self.wave.is_some() {
             let [a, b] = path.xy.unwrap();
             let dz = det.dir_world([a, b, D::default()])[2];
             path.phase = path.phase + medium * (excess(t, ray.d) + dz - prev)
         }
-        path.opl = path.opl + t * medium;
+        if image_path {
+            path.opl = path.opl + t * medium;
+        }
         path.dir = r.d;
         Ok(path)
     }
@@ -1108,6 +1132,30 @@ pub fn api(v: &Value) -> Result<Value> {
 pub(super) mod tests {
     use super::super::shape::tests::{call, check_gradients, close, metric};
     use super::*;
+    #[test]
+    fn aligned_frames_preserve_decenter_and_zero_tilt_derivatives() {
+        let pose = Placement {
+            origin: [0, 1, 2],
+            angles: [3, 4, 5],
+        };
+        let mut x = [D::<1>::default(); 6];
+        x[1] = D::seed(1., 0);
+        let frame = pose.frame(&x);
+        assert!(frame.aligned);
+        let p = [2., 3., 4.].map(D::constant);
+        let local = frame.local(p);
+        assert_eq!(values(local), [2., 2., 4.]);
+        assert_eq!(local[1].d, [-1.]);
+        x[5] = D::seed(0., 0);
+        let frame = pose.frame(&x);
+        assert!(!frame.aligned);
+        assert_eq!(frame.dir_local(p)[0].d, [3.]);
+        assert_eq!(frame.dir_world(p)[0].d, [-3.]);
+        let round_trip = frame.world(frame.local(p));
+        assert_eq!(values(round_trip), [2., 3., 4.]);
+        assert!(round_trip.iter().all(|v| v.d == [0.]));
+    }
+
     pub fn e1() -> Value {
         serde_json::from_str(include_str!("../../tests/fixtures/surface-e1.json")).unwrap()
     }

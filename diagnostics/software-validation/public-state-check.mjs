@@ -4,8 +4,8 @@ import { compileOpticalSystem } from '../../analysis/optical-system-compiler.ts'
 import { normalizePortRouteConfiguration } from '../../analysis/port-routes.ts';
 
 const reports = [];
-for (const name of ['Michelson_Interferometer.json', 'Fizeau_Interferometer.json']) {
-  const document = JSON.parse(await readFile(new URL(`../../Examples/${name}`, import.meta.url), 'utf8'));
+for (const name of ['Examples/Michelson_Interferometer.json', 'tests/fixtures/fizeau-detector.json']) {
+  const document = JSON.parse(await readFile(new URL(`../../${name}`, import.meta.url), 'utf8'));
   const restored = JSON.parse(JSON.stringify(document));
   assert.deepEqual(restored, document);
   const configs = restored.configurations.configurations;
