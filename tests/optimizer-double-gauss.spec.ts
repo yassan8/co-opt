@@ -124,8 +124,11 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
     for (const row of out.rows) {
       for (const [key,c] of Object.entries(row.lensCellControls ?? {}) as [string,any][]) {
         if (c.mode !== 'V') continue;
-        expect(Number(row[key])).toBeGreaterThanOrEqual(c.min - 1e-7);
-        expect(Number(row[key])).toBeLessThanOrEqual(c.max + 1e-7);
+        expect(c).not.toHaveProperty('min');
+        expect(c).not.toHaveProperty('max');
+        const bounds=row.lensConstraints[key];
+        expect(Number(row[key])).toBeGreaterThanOrEqual(bounds.min - 1e-7);
+        expect(Number(row[key])).toBeLessThanOrEqual(bounds.max + 1e-7);
       }
     }
   } else {

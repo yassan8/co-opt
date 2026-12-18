@@ -36,17 +36,17 @@ model {
       task large 'PCのワークスペース' {
         description 'スマホ版と同じJSONを使用。編集中の設計と光学配置への通知は、同じタブに属するウインドウで共有。'
       }
-      task variables '変数と制約' {
-        description 'V、数値の上下限、nd・Vdの範囲を指または数値で指定。メーカーで絞り、元のガラスと最大11候補を比較。'
+      task variables 'レンズデータエディタ' {
+        description '数値セルのVは変数の指定。ガラスは交換可能なnd・Vdの範囲とメーカーを指定し、元のガラスと最大11候補を比較。'
       }
-      task diagram '評価・制約' {
-        description '焦点距離と数値制約。既存の収差指定を引き継ぎ、表から条件を編集。'
+      task diagram '評価・制約と変数の範囲' {
+        description '数値変数の下限と上限を面ごとに編集。旧Vの上下限をlensConstraintsへ移し、重み付き評価と別に保存。焦点距離や収差を評価する条件もここで指定。'
       }
       verified evaluate '02 共通の評価と最適化' {
-        description '評価・制約の数値処理をRustで共通化。WebはWASM、DesktopはNative。数値反復とガラスの採否を別に記録。'
+        description '評価・制約の数値処理をRustで共通化。WebはWASM、DesktopはNative。変数の範囲を探索に適用。共通値は対象構成の共通範囲を使用。数値反復とガラスの採否を別に記録。'
       }
       verified proof '08 保存と再計算' {
-        description 'PCとタッチの入力、採択したガラス、保存した要件の数値、画像の倍率と比較位置、2D配色の変更と復元をCIで検査。最適化の採択時は測定済みの各条件を表と進捗へ同時に反映。棄却時は維持し、終了時は適用した設計を再評価。別タブの視野と干渉計の通知が混ざらないことも確認。'
+        description 'PCとタッチの入力、旧変数範囲の移行と片側だけの解除、採択したガラス、保存した要件の数値、画像の倍率と比較位置、2D配色の変更と復元をCIで検査。最適化の採択時は測定済みの各条件を表と進捗へ同時に反映。棄却時は維持し、終了時は適用した設計を再評価。別タブの視野と干渉計の通知が混ざらないことも確認。'
       }
       display -> small
       display -> large
@@ -54,8 +54,8 @@ model {
       large -> variables
       small -> diagram
       large -> diagram
-      variables -> evaluate
-      diagram -> evaluate
+      variables -> evaluate '可変項目'
+      diagram -> evaluate '上下限と評価条件'
       evaluate -> proof
     }
     component downloads '05 ダウンロード' {
@@ -329,7 +329,7 @@ model {
   }
   component optimizerStudy '02・05・06・08 自由曲面を含む設計の最適化' {
     source variables 'LDE・拡張データエディタ' {
-      description '面種を変更。半径のVと上下限を基底曲率へ対応づけ、トーリックはX・Yに分ける。面の追加係数と円錐定数は個別指定。'
+      description '面種を変更。半径のVと評価・制約で指定した上下限を基底曲率へ対応づけ、トーリックはX・Yに分ける。面の追加係数と円錐定数は個別指定。'
     }
     source objectives '評価・制約' {
       description '視野・波長と目標。輪帯と格子は指定の本数を維持。状態別の重み変更は不適合1、適合0.1。無効・未計算・FAIL・目標を持たない最小化は維持。面係数の試算は別の条件。'

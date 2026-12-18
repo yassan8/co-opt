@@ -1,3 +1,4 @@
+import {migrateLensLimits} from '../../data/lens-constraints.ts';
 import {termKeys} from './surface-variables.mjs';
 import {defaultRule,surfaceKey,surfaceTag,newShape} from './surface-contract.mjs';
 import {primaryWavelengthNm,projectSurfaceShape} from './surface-model.mjs';
@@ -8,13 +9,16 @@ const originalKey=/^(surfType|conic|radiusX|radiusY|axis|higherOdd|higherEven|co
 export function setShape(row,shape) {
   if (!newShape(row)) {
     // Keep the inactive prescription for a deliberate revert. No rounding.
-    const inactive=Object.entries(row.lensCellControls??{}).filter(([k])=>/^(radius[XY]?|conic|coef\d+)$/.test(k.split(':').pop()));
-    if (inactive.some(([,control])=>control.mode==='S')) throw new Error('Release shape pickups before conversion / 面形状に関する連動を解除してください。');
+    migrateLensLimits(row);
+    const inactive=records=>Object.entries(records??{}).filter(([k])=>/^(radius[XY]?|conic|coef\d+)$/.test(k.split(':').pop()));
+    if (inactive(row.lensCellControls).some(([,control])=>control.mode==='S')) throw new Error('Release shape pickups before conversion / 面形状に関する連動を解除してください。');
     row.surfaceOriginal={};
-    if(inactive.length) {
-      row.surfaceOriginal.lensCellControls=Object.fromEntries(inactive);
-      for(const [key] of inactive)delete row.lensCellControls[key];
-      if(!Object.keys(row.lensCellControls).length)delete row.lensCellControls;
+    for(const name of ['lensCellControls','lensConstraints']) {
+      const saved=inactive(row[name]);
+      if (!saved.length) continue;
+      row.surfaceOriginal[name]=Object.fromEntries(saved);
+      for(const [key] of saved)delete row[name][key];
+      if(!Object.keys(row[name]).length)delete row[name];
     }
     for(const k of Object.keys(row)) if(originalKey.test(k)) {
       row.surfaceOriginal[k]=row[k];
@@ -27,9 +31,11 @@ export function setShape(row,shape) {
 export function restoreShape(row) {
   if (!row.surfaceOriginal) throw new Error('No previous prescription');
   delete row.surfType;
-  const {lensCellControls,...original}=row.surfaceOriginal;
+  migrateLensLimits(row);
+  const {lensCellControls,lensConstraints,...original}=row.surfaceOriginal;
   Object.assign(row,original);
   if(lensCellControls)row.lensCellControls={...row.lensCellControls,...lensCellControls};
+  if(lensConstraints)row.lensConstraints={...row.lensConstraints,...lensConstraints};
   delete row.surfaceOriginal;
   delete row.shape;
 }

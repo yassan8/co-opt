@@ -76,7 +76,7 @@ export function scanInputSignature(c?: Configuration) {
   if (!c) return '';
   const groups=opticalSubsystems(c).map(({name,visible,...optics})=>optics.source==='rows'?{
     ...optics,rows:optics.rows.map(row=>{
-      const {configurationSurfaceId,configurationLensValues,lensCellControls,...effective}=row;
+      const {configurationSurfaceId,configurationLensValues,lensCellControls,lensConstraints,...effective}=row;
       return effective;
     }),
   }:optics);

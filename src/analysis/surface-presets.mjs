@@ -1,3 +1,4 @@
+import {lensLimits,migrateLensLimits} from '../../data/lens-constraints.ts';
 import {baseKinds,componentKinds,addComponent,rowShape,setBase,setShape,restoreShape,selectGradient} from './surface-edit.mjs';
 import {newShape,surfaceKey} from './surface-contract.mjs';
 
@@ -39,7 +40,8 @@ export function curvatureVariables(row,index,choice) {
   const control=row.lensCellControls?.radius;
   if (newShape(row)||control?.mode!=='V'||!specialTypes.includes(choice)||
       choice==='Plane'||choice==='NURBS XYZ'||!['Spherical','Standard',''].includes(row.surfType??''))return [];
-  const {min,max,scale}=control;
+  const {min,max}=lensLimits(row,'radius')??{};
+  const {scale}=control;
   const lo=Number.isFinite(min)?min:-Infinity;
   const hi=Number.isFinite(max)?max:Infinity;
   if (lo>=hi || (lo<=0 && hi>=0 && (Number.isFinite(lo)||Number.isFinite(hi))))return [];
@@ -71,27 +73,37 @@ function releaseShapeVariables(settings,prefix) {
   if (settings.editor?.surveys) delete settings.editor.surveys[prefix];
 }
 // A rotational radius becomes two independent toric radii. Keep both
-// configuration scopes and V intervals, without sharing mutable records.
+// configuration scopes and bounds, without sharing mutable records.
 // A driven radius cannot be copied to a different pickup field.
 export function setNativeType(row,choice) {
-  const controls=row.lensCellControls, values=row.configurationLensValues;
+  migrateLensLimits(row);
+  const controls=row.lensCellControls, values=row.configurationLensValues, limits=row.lensConstraints;
   if (choice==='Toric' && row.surfType!=='Toric') {
     const variable=controls?.radius;
     if (variable?.mode==='S') throw Error('Release the radius pickup first. / 半径の連動を先に解除してください。');
     for (const key of ['radiusX','radiusY']) {
       row[key]=row.radius;
       if (variable) controls[key]=structuredClone(variable);
+      if (limits?.radius) limits[key]=structuredClone(limits.radius);
       if (values?.[':radius']) values[':'+key]=structuredClone(values[':radius']);
     }
     if (controls) delete controls.radius;
+    if (limits) delete limits.radius;
     if (values) delete values[':radius'];
   } else if (row.surfType==='Toric' && choice!=='Toric') {
     const x=controls?.radiusX, y=controls?.radiusY;
-    if (x?.mode==='S' || y?.mode==='S' || (x && (!y || x.min!==y.min || x.max!==y.max || x.scale!==y.scale)))
+    const a=limits?.radiusX, b=limits?.radiusY;
+    if (a?.min!==b?.min || a?.max!==b?.max)
+      throw Error('Match the X/Y limits in Requirements first. / 評価・制約でX・Yの変数の範囲をそろえてください。');
+    if (x?.mode==='S' || y?.mode==='S' || (x && (!y || x.scale!==y.scale)))
       throw Error('Release the independent toric controls first. / X・Yの個別の変数設定や連動を先に解除してください。');
     row.radius=row.radiusY??row.radius;
     if (y) controls.radius=y;
     if (controls) {delete controls.radiusX;delete controls.radiusY;}
+    if (limits) {
+      if (b) limits.radius=b;
+      delete limits.radiusX;delete limits.radiusY;
+    }
     if (values) {
       if (values[':radiusY']) values[':radius']=values[':radiusY'];
       delete values[':radiusX'];delete values[':radiusY'];

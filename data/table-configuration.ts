@@ -16,6 +16,7 @@ import type { DesignConnection, PortRoute, PortRouteSet } from './surface-schema
 import { storageGetItem, storageSetItem, storageRemoveItem } from '../utils/local-storage-gateway.ts';
 import { getGlassDataWithSellmeier } from './glass.ts';
 import { tryLoadPersistedTableData as tryLoadPersistedSystemRequirementsTableData } from './table-system-requirements.ts';
+import { migrateConfigurationLensLimits } from './lens-constraints';
 import { resolvePickups } from './lens-cell-controls';
 import { invalidateLensRequirements } from './configuration-lens-values';
 
@@ -86,6 +87,7 @@ function normalizeLoadedSystemConfiguration(systemConfig: SystemConfiguration | 
     if (cfg.name === undefined || cfg.name === null) {
       cfg.name = `Config ${String(cfg.id ?? '') || ''}`.trim() || 'Config';
     }
+    migrateConfigurationLensLimits(cfg);
     backfillMissingGlassPropertiesForConfiguration(cfg);
     normalizeLensSectionAnalysisInputs(cfg);
   }
@@ -520,7 +522,10 @@ export function saveSystemConfigurations(systemConfig: SystemConfiguration): voi
   cfgLog('🔵 [Configuration] Saving system configurations...');
   if (systemConfig && systemConfig.configurations) {
     const configToSave = systemConfig;
-    for (const cfg of configToSave.configurations) normalizeLensSectionAnalysisInputs(cfg);
+    for (const cfg of configToSave.configurations) {
+      migrateConfigurationLensLimits(cfg);
+      normalizeLensSectionAnalysisInputs(cfg);
+    }
     // Source-table edits and project imports also pass here, outside the LDE undo transaction.
     const solvedConfigs=new Set<string>();
     for(const cfg of configToSave.configurations) if(resolvePickups(cfg)) {

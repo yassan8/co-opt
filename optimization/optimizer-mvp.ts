@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { lensLimitsError, intersectLensLimits } from '../data/lens-constraints';
 import {isZoneMetric,zoneKeys} from '../data/zone-operands';
 import { storageGetItem } from '../utils/local-storage-gateway.ts';
 import { diagramMetrics } from '../data/curve-operand-definitions';
@@ -3470,6 +3471,7 @@ function enumerateJointVariables({
 
   /** @type {Map<string, {base:any, seen:Set<string>}>} */
   const globalMap = new Map();
+  const sharedLimits = new Map();
   /** @type {Array<string>} */
   const errors = [];
 
@@ -3485,6 +3487,18 @@ function enumerateJointVariables({
       const entry = getVariableEntryById(cfgView, v0.id);
       const scope = getScopeFromVariableEntry(entry);
       const v = coerceBlankAsphereToZero(v0);
+      // One shared value has to satisfy all participating configurations.
+      // Clamping its copies independently would silently split a common lens.
+      if (!isMaterialKey(v.key) && findPrescriptionParameter(cfgView,v.id)?.row) {
+        const bounds = entry?.optimize ?? {};
+        const issue = lensLimitsError(v.key,bounds);
+        if (issue) errors.push(cfgId+' / '+v.id+': '+issue);
+        else if (scope==='global' && ids.length>1) {
+          const overlap = intersectLensLimits(sharedLimits.get(v.id),bounds);
+          if (!overlap) errors.push(v.id+': Shared variable limits do not overlap. / 共通値の変数の範囲が重なりません。');
+          else sharedLimits.set(v.id,overlap);
+        }
+      }
 
       if (scope === 'global') {
         const baseId = String(v.id);
@@ -3534,7 +3548,7 @@ function enumerateJointVariables({
     }
   }
 
-  return { numeric, categoricalMaterial, errors };
+  return { numeric, categoricalMaterial, errors, sharedLimits };
 }
 
 function updateActivePrescriptionOverride(activeBlocks, source = undefined) {
@@ -3550,60 +3564,26 @@ function updateActivePrescriptionOverride(activeBlocks, source = undefined) {
     } catch (_) {}
   }
 }
-function setJointDesignVariableValue({ groupsByConfigId, assemblyByConfigId, targetConfigIds, activeConfigId, configsById = undefined }, jointVariableId, newValue) {
+function setJointDesignVariableValue({ groupsByConfigId, assemblyByConfigId, targetConfigIds, activeConfigId, configsById = undefined, sharedLimits = undefined }, jointVariableId, newValue) {
   const { configId, baseId } = parseJointVariableId(jointVariableId);
   const activeId = String(activeConfigId ?? '').trim();
   const ids = Array.isArray(targetConfigIds) ? targetConfigIds.map(id => String(id)) : [];
 
-  const clampValueIfNeeded = (blocks, rawValue) => {
-    try {
-      const n = (typeof rawValue === 'number') ? rawValue : Number(rawValue);
-      if (!Number.isFinite(n)) return rawValue;
-
-      const entry = groupVariableOptions(blocks, baseId);
-      const opt = (entry && typeof entry === 'object') ? entry.optimize : null;
-
-      // Respect explicit bounds if present.
-      const minV = (opt && Number.isFinite(Number(opt.min))) ? Number(opt.min) : null;
-      const maxV = (opt && Number.isFinite(Number(opt.max))) ? Number(opt.max) : null;
-      if (minV !== null || maxV !== null) {
-        const lo = (minV !== null) ? minV : -Infinity;
-        const hi = (maxV !== null) ? maxV : Infinity;
-        const clamped = Math.max(lo, Math.min(hi, n));
-        return Number.isFinite(clamped) ? clamped : rawValue;
-      }
-
-      // REMOVED: Default safety clamp for asphere coefficients
-      // User requested unrestricted optimization for aspherical coefficients (A4-A22)
-      // If explicit min/max bounds are set, they will be respected above
-      // If clampAbsMax is set in optimize options, users can still apply custom limits
-
-      return rawValue;
-    } catch (_) {
-      return rawValue;
-    }
-  };
-
+  const shared = !configId && sharedLimits?.get(baseId);
   const applyTo = configId ? [String(configId)] : ids;
   let okAny = false;
   for (const cid of applyTo) {
     const blocks = groupsByConfigId ? groupsByConfigId[cid] : null;
     if (!Array.isArray(blocks)) continue;
     const cfgView = { ...(assemblyByConfigId?.[cid] ?? {}), opticalSubsystems: blocks };
-    const entry = /^(connection|group):/.test(baseId)
-      ? getAssemblyVariableEntry(cfgView, baseId)
-      : designVariableOptions(cfgView, baseId);
-    const v2 = (() => {
-      const n = (typeof newValue === 'number') ? newValue : Number(newValue);
-      if (!Number.isFinite(n)) return newValue;
-      const opt = (entry && typeof entry === 'object') ? entry.optimize : null;
-      const lo = Number.isFinite(Number(opt?.min)) ? Number(opt.min) : -Infinity;
-      const hi = Number.isFinite(Number(opt?.max)) ? Number(opt.max) : Infinity;
-      return Math.max(lo, Math.min(hi, n));
-    })();
+    const opt = getVariableEntryById(cfgView, baseId)?.optimize;
+    const n = Number(newValue);
+    const lo = Math.max(opt?.min ?? -Infinity, shared?.min ?? -Infinity);
+    const hi = Math.min(opt?.max ?? Infinity, shared?.max ?? Infinity);
+    const v2 = Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : newValue;
     const ok = /^(connection|group):/.test(baseId)
       ? setAssemblyDesignVariableValue(cfgView, baseId, v2)
-      : setDesignVariableValue(cfgView, baseId, clampValueIfNeeded(blocks, v2));
+      : setDesignVariableValue(cfgView, baseId, v2);
 
     if (ok) okAny = true;
     if (cid === activeId) {
@@ -7170,6 +7150,7 @@ export async function runOptimizationMVP(options = {}) {
     : evalCompositeFromRequirements;
 
   const jointVars = enumerateJointVariables({ targetConfigIds, groupsByConfigId, assemblyByConfigId, activeConfigId });
+  jointState.sharedLimits = jointVars.sharedLimits;
   if (Array.isArray(jointVars.errors) && jointVars.errors.length > 0) {
     return { ok: false, reason: `Design variables are inconsistent across configs: ${jointVars.errors.slice(0, 6).join(' | ')}${jointVars.errors.length > 6 ? ' | ...' : ''}` };
   }
@@ -7205,10 +7186,12 @@ export async function runOptimizationMVP(options = {}) {
     return { ok: false, reason: formatNoVariableReason(activeCfg) };
   }
 
-  // Box constraints (bounds) from Design Intent optimize.min/max/clampAbsMax
+  // Box constraints stay separate from weighted requirement residuals.
   const resolveBoundsForVarId = (varId: string) => {
     try {
       const parsed = parseJointVariableId(varId);
+      const shared = !parsed.configId && jointVars.sharedLimits.get(parsed.baseId);
+      if (shared) return {min:shared.min??null,max:shared.max??null};
       const cfgId = parsed.configId ? String(parsed.configId) : String(activeConfigId ?? '');
       const blocks = (jointState && jointState.groupsByConfigId && cfgId)
         ? jointState.groupsByConfigId[cfgId]
@@ -9697,6 +9680,7 @@ export async function runOptimizationMVP(options = {}) {
           const candidateState = {
             groupsByConfigId: candidateGroupsByConfigId,
             assemblyByConfigId: snapshotAssemblyByConfigId(assemblyByConfigId),
+            sharedLimits: jointVars.sharedLimits,
             targetConfigIds,
             // Never install a partly updated trial in the active editor. Resolve
             // pickups and the paraxial image distance once after all V cells.

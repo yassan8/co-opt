@@ -19,6 +19,7 @@ type Props = {
   remove:()=>void;
   save:(next:Req[])=>void;
   full:()=>void;
+  limits:()=>void;
   recalculate:()=>Promise<void>;
 };
 
@@ -97,7 +98,7 @@ function EflLimits({rows,save,close}:Pick<Props,'rows'|'save'>&{close:()=>void})
   </form>;
 }
 
-export function PhoneRequirements({rows,cells,headings,selected,select,details,change,add,remove,save,full,recalculate}:Props){
+export function PhoneRequirements({rows,cells,headings,selected,select,details,change,add,remove,save,full,limits,recalculate}:Props){
   const [efl,setEfl]=useState(false);
   const [busy,setBusy]=useState(false);
   const row=rows[selected];
@@ -121,6 +122,7 @@ export function PhoneRequirements({rows,cells,headings,selected,select,details,c
       <div className="phone-target-tools">
         <button type="button" onClick={()=>setEfl(!efl)} aria-expanded={efl}>{t('Focal length')}</button>
         <button type="button" onClick={()=>{setEfl(false);add();}}>{t('Add requirement')}</button>
+        <button type="button" onClick={limits}>{t('Variable limits')}</button>
         <button type="button" disabled={busy} onClick={async()=>{setBusy(true);try {await recalculate();} finally {setBusy(false);}}}>{t('Recalculate all')}</button>
       </div>
       {efl && <EflLimits rows={rows} save={save} close={()=>setEfl(false)}/>}

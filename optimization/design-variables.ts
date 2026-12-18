@@ -1,6 +1,7 @@
 import { fixedFlatMesh, surfaceVariables } from '../src/analysis/surface-variables.mjs';
 import { displaySurfaceNumber } from '../data/optical-subsystems';
-import { cellControl, resolvePickups, setEffectiveGlass, setEffectiveNumber } from '../data/lens-cell-controls';
+import { lensLimits } from '../data/lens-constraints';
+import { cellControl, lensControlKey, resolvePickups, setEffectiveGlass, setEffectiveNumber } from '../data/lens-cell-controls';
 import { lensFields, lensValue, lensValueState, supportsLensField, surfaceIdentity } from '../data/configuration-lens-values';
 
 import { isApertureField } from '../data/lens-aperture';
@@ -128,11 +129,12 @@ export function designVariableOptions(config, id: string) {
   if (!parameter?.row) return null;
   const state = lensValueState(parameter.row,parameter.field);
   const control = cellControl(parameter.row, parameter.field);
+  const constraint = parameter.field==='material' ? undefined : lensLimits(parameter.row,lensControlKey(parameter.row,parameter.field));
   const edge=parameter.field==='semidia'?lastZoneBoundary(parameter.row):0;
   const margin=edge>0?Math.min((Number(lensValue(parameter.row,parameter.field))-edge)/2,1e-8*Math.max(1,edge)):0;
   const limits = control?.mode === 'V' ? {
-    min: isApertureField(parameter.field) ? Math.max(Number.MIN_VALUE,edge+margin, control.min ?? 0) : Number.isFinite(control.min) ? control.min : undefined,
-    max: Number.isFinite(control.max) ? control.max : undefined,
+    min: isApertureField(parameter.field) ? Math.max(Number.MIN_VALUE,edge+margin, constraint?.min ?? 0) : constraint?.min,
+    max: constraint?.max,
     ...(parameter.field==='material' && control.glassRange ? {glassRange:control.glassRange} : {}),
     scale: Number.isFinite(control.scale) && Number(control.scale) > 0 ? control.scale : undefined,
   } : {};

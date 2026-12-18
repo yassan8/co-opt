@@ -1,5 +1,3 @@
-.lens-cell-properties .lens-variable-bounds {display:grid;grid-template-columns:1fr 1fr;gap:8px;}
-.lens-variable-bounds label {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px;}
 .lens-range-editor {
   box-sizing:border-box;
   width:min(620px,100vw - 16px); height:min(660px,100dvh - 20px);

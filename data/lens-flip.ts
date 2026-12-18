@@ -1,3 +1,4 @@
+import { migrateLensLimits, type LensLimits } from './lens-constraints';
 import { asphereFamily, lensValue, poseLensFields, type LensField } from './configuration-lens-values';
 import { displaySurfaceNumber, opticalSubsystems, surfaceIdentity, type RowSubsystem } from './optical-subsystems';
 import { prescriptionRowOwner } from '../optimization/design-variables';
@@ -42,6 +43,17 @@ function reverseFace(face: Row, gap: Row, slot: Row) {
     for (const key of ['thickness','material']) copyField(row.lensCellControls, gap.lensCellControls ?? {}, key);
     if (!Object.keys(row.lensCellControls).length) delete row.lensCellControls;
   }
+  if (row.lensConstraints || gap.lensConstraints) {
+    const limits:Record<string,LensLimits> = row.lensConstraints ?? {};
+    copyField(limits,gap.lensConstraints ?? {},'thickness');
+    for (const [key,{min,max}] of Object.entries(limits)) {
+      if (signed.has(key.split(':').pop()!)) {
+        limits[key]={...(max!=null?{min:-max}:{}),...(min!=null?{max:-min}:{})};
+      }
+    }
+    if (Object.keys(limits).length) row.lensConstraints=limits;
+    else delete row.lensConstraints;
+  }
   // The common value belongs to the same face in all configurations.
   // Record the flipped prescription as an override only in the active one.
   for (const [key,state] of Object.entries(row.configurationLensValues ?? {})) {
@@ -80,6 +92,7 @@ export function flipLensRange(config: Configuration, groupId: string, first: num
       throw Error('Lens flip requires centered transmitting surfaces. Check the surface type, tilt and decenter.');
   }
 
+  faces.forEach(migrateLensLimits);
   const flipped = new Set(faces.map(surfaceIdentity));
   const gapOwner = new Map<string,string>();
   const reversed = faces.map((slot,i)=>{

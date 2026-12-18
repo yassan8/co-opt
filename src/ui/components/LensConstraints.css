@@ -1,0 +1,83 @@
+.lens-constraints {
+  min-width:0;
+  height:100%;
+  box-sizing:border-box;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+  color:var(--ui-fg,#20324b);
+  background:var(--ui-panel,#fff);
+  font:12px/1.4 var(--di-ui-font,system-ui);
+}
+.lens-constraints > [role=toolbar] {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  flex:none;
+  gap:8px;
+  padding:6px 8px;
+}
+.lens-constraints .lens-constraint-name {
+  flex:1 1 8em;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  color:var(--ui-dim,#5e7188);
+}
+.lens-constraints select {min-width:0;max-width:100%;}
+.lens-constraints > p {
+  margin:0;
+  padding:5px 9px;
+  font-size:inherit;
+  color:var(--ui-dim,#5e7188);
+}
+.lens-constraints .lens-limit-grid {
+  min-height:0;
+  flex:1;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+}
+.lens-constraints .lens-limit-grid .lens-sheet {
+  min-height:0;
+  flex:1;
+  overflow:auto;
+}
+.lens-constraints .lens-limit-grid table {width:100%;}
+.lens-constraints .lens-sheet caption {display:none;}
+.lens-constraints .lens-limit-grid thead th:nth-child(2),
+.lens-constraints .lens-limit-grid thead th:last-child {text-align:left;}
+.lens-constraints .lens-limit-grid .lens-sheet td[data-different],
+.lens-constraints .lens-limit-touch [data-different] {
+  color:#994107;
+  font-weight:600;
+}
+.dark-mode .lens-constraints .lens-limit-grid .lens-sheet td[data-different],
+.dark-mode .lens-constraints .lens-limit-touch [data-different] {color:#ffc98b;}
+.lens-constraints .lens-sheet td[data-column="Item"],
+.lens-constraints .lens-sheet td[data-column="Status"] {
+  text-align:left;
+  font-family:var(--di-ui-font,system-ui);
+}
+.lens-constraints .lens-sheet td[aria-readonly=false] {min-width:8em;}
+.lens-constraints .lens-sheet p[role=alert] {
+  position:sticky;
+  bottom:0;
+  left:0;
+  padding:5px;
+  background:var(--ui-panel,#fff);
+}
+.lens-constraints.phone-targets {font-size:14px;}
+.lens-limit-touch {min-height:0;overflow:auto;padding:6px 10px;}
+.lens-limit-touch fieldset {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:5px;
+  border:0;
+  padding:0 0 12px;
+  margin:0;
+  min-width:0;
+}
+.lens-limit-touch legend {font-weight:600;padding:4px 0;}
+.lens-limit-touch output {grid-column:1/-1;overflow-wrap:anywhere;}
+.lens-limit-touch .target-field {grid-template-columns:auto minmax(0,1fr);}

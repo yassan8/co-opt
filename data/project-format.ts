@@ -1,3 +1,4 @@
+import { migrateLensLimits } from './lens-constraints';
 import { openSurfaceProject, checkSurfaces } from '../src/analysis/surface-contract.mjs';
 
 /** Shape written by Save, Save As, and the share exporter. */
@@ -27,6 +28,7 @@ export function serializePrescriptionProject<T extends { configurations: any; op
     return rows.map(row => {
       if (!row || typeof row !== 'object') return row;
       const clean = { ...row };
+      migrateLensLimits(clean);
       delete clean.__cooptResolvedRindex;
       for (const field of ['sellmeier','schott']) {
         const cache = '__coopt'+field[0].toUpperCase()+field.slice(1);

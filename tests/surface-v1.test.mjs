@@ -1,3 +1,4 @@
+import {migrateLensLimits} from '../data/lens-constraints.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -372,11 +373,15 @@ test('SQP updates a separate design, with full re-evaluation and convergence',as
 
 test('old variables are reversible and conversion never discards pickups',()=>{
   const r=read(cooke).configurations.configurations[0].opticalSubsystems[0].rows[1];
+  migrateLensLimits(r);
   const original=structuredClone(r);
   setShape(r,projectSurfaceShape(r));
   assert.equal(r.lensCellControls.radius,undefined);
   assert.equal(r.lensCellControls.thickness.mode,'V');
   assert.deepEqual(r.surfaceOriginal.lensCellControls.radius,original.lensCellControls.radius);
+  assert.deepEqual(r.surfaceOriginal.lensConstraints.radius,{min:20,max:32});
+  assert.equal(r.lensConstraints.radius,undefined);
+  assert.deepEqual(r.lensConstraints.thickness,{min:3.8,max:6});
   restoreShape(r);
   assert.deepEqual(r,original);
   r.lensCellControls.radius={mode:'S',kind:'pickup',sourceId:'triplet-s2',scale:-1,offset:0};

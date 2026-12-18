@@ -6,7 +6,7 @@ import { canControl, cellControl } from '../../../data/lens-cell-controls';
 import { GlassEntryAlert, MissingLensGlass, validateLensMaterial } from './LensGlassEntry';
 import { LensCellProperties, toggleLensVariable, type CellAddress } from './LensCellProperties';
 
-export type SheetCell = { value: string; display?: string; hint?: string; numeric?: boolean; coefficient?: boolean; different?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; suggestions?: string[]; toggle?: 'checkbox'|'radio'; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
+export type SheetCell = { value: string; display?: string; hint?: string; clearable?: boolean; numeric?: boolean; coefficient?: boolean; different?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; suggestions?: string[]; toggle?: 'checkbox'|'radio'; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
 type Point = { r: number; c: number };
 export type SheetEdit = Point & { value: string };
 export function numberValue(v:string, infinity=false, positive=false, nonzero=false) {
@@ -238,6 +238,16 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
                 return;
               }
               if(cell.toggle && [' ','F2','Enter'].includes(e.key)){e.preventDefault();select(p);toggle();return;}
+              if(e.key==='Delete' && cell.clearable && !cell.readOnly) {
+                e.preventDefault();
+                e.stopPropagation();
+                const edits:SheetEdit[]=[];
+                cells.forEach((row,i)=>row.forEach((item,j)=>{
+                  if(item.clearable && !item.readOnly && inRange(i,j)) edits.push({r:i,c:j,value:''});
+                }));
+                write(edits);
+                return;
+              }
               if(e.key==='Tab') {
                 const next=nextTab(r,c,delta);
                 if(next){e.preventDefault();select(next);}return;

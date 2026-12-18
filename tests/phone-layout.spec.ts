@@ -17,22 +17,21 @@ test('touch lens table edits radii, thickness, air spacing and bounded catalog g
   await openTriplet(page);
   const rows=page.locator('.phone-lens-sheet tbody tr');
   const dialog=page.locator('dialog.lens-cell-properties');
-  const edit=async(i:number,field:string,text:string,min:string,max:string)=>{
+  const edit=async(i:number,field:string,text:string)=>{
     const cell=rows.nth(i).locator('button[data-field="'+field+'"]');
     await cell.tap();
     await dialog.locator('.lens-cell-value input').fill(text);
     await dialog.locator('input[type=radio]').nth(1).check();
-    const inputs=dialog.locator('.lens-variable-bounds input');
-    await inputs.first().fill(min);
-    await inputs.last().fill(max);
+    await expect(dialog.locator('.lens-variable-bounds')).toHaveCount(0);
+    await expect(dialog.locator('input:not([type=radio])')).toHaveCount(1);
     await dialog.locator('button[type=submit]').tap();
     await expect(dialog).toHaveCount(0);
     await expect(cell).toHaveAttribute('data-control','V');
     await expect(cell).toContainText(text);
   };
-  await edit(1,'radius','25','18','32');
-  await edit(1,'thickness','4','2','8');
-  await edit(2,'thickness','2.5','1','4');
+  await edit(1,'radius','25');
+  await edit(1,'thickness','4');
+  await edit(2,'thickness','2.5');
   const glass=rows.nth(3).locator('button[data-field=material]');
   await glass.tap();
   await dialog.locator('input[type=radio]').nth(1).check();
@@ -64,9 +63,27 @@ test('touch lens table edits radii, thickness, air spacing and bounded catalog g
   await page.locator('.phone-sheet-tools button').last().tap();
   await expect(page.locator('#design-intent-container .lens-sheet table').first()).toBeVisible();
   await page.locator('.phone-sheet-tools button').first().tap();
+  await page.locator('.phone-nav button').nth(2).tap();
+  await page.getByRole('button',{name:'変数の範囲',exact:true}).tap();
+  const limits=page.locator('.lens-limit-touch');
+  const range=async(key:string,min:string,max:string)=>{
+    const fields=limits.locator('fieldset').filter({hasText:key}).locator('input');
+    await fields.first().fill(min);
+    await fields.first().blur();
+    await fields.last().fill(max);
+    await fields.last().blur();
+  };
+  await range('S1　曲率半径','18','32');
+  await range('S1　面間隔','2','8');
+  await range('S2　面間隔','1','4');
+  await expect(limits.locator('fieldset')).toHaveCount(14);
+  await page.locator('.lens-constraints .phone-target-tools button').tap();
+  await expect(page.locator('button.phone-target-line')).toHaveCount(4);
   const design=await exportProject(page);
   const surfaces=design.configurations.configurations[0].opticalSubsystems[0].rows;
-  expect(surfaces[1].lensCellControls.radius).toMatchObject({mode:'V',min:18,max:32});
+  expect(surfaces[1].lensCellControls.radius).toEqual({mode:'V'});
+  expect(surfaces[1].lensConstraints).toEqual({radius:{min:18,max:32},thickness:{min:2,max:8}});
+  expect(surfaces[2].lensConstraints.thickness).toEqual({min:1,max:4});
   expect(surfaces[1].thickness).toBe(4);
   expect(surfaces[2].thickness).toBe(2.5);
   expect(surfaces[3].lensCellControls.material).toMatchObject({mode:'V',glassRange:{ndMin:1.48,ndMax:1.56,vdMin:50,vdMax:68}});

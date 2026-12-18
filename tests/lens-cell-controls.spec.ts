@@ -1,3 +1,4 @@
+import {setLensLimits} from '../data/lens-constraints';
 import {expect,test} from '@playwright/test';
 import {restoreSqpFeasibility} from '../optimization/sqp-feasibility';
 import {glassCandidates,glassRadiusSeed} from '../optimization/glass-candidates';
@@ -460,7 +461,8 @@ test('native cell controls round-trip through the two sheets and console and dri
 test('Save As keeps inactive requirements, shared variables, bounds and restart settings before opening the editor',async({page})=>{
   const {group,config,project}=fixture();
   const surface=group.rows[1];
-  setCellControl(group,surface,'radius',{mode:'V',min:44,max:46,scale:0.02});
+  // Input from a file that predates the separate variable limits.
+  surface.lensCellControls={radius:{mode:'V',min:44,max:46,scale:0.02}};
   surface.configurationLensValues={':radius':{common:45}};
   setCellControl(group,group.rows[2],'thickness',{mode:'V'});
   const other=structuredClone(config);
@@ -479,7 +481,11 @@ test('Save As keeps inactive requirements, shared variables, bounds and restart 
   const saved=await exportProject(page);
   expect(saved.systemRequirements.map((r:any)=>r.configId)).toEqual(['1','2']);
   expect(saved.configurations.optimizationRules.runSettings).toEqual(runSettings);
-  expect(saved.configurations.configurations[1].opticalSubsystems[0].rows[1].lensCellControls.radius).toEqual(surface.lensCellControls.radius);
+  for (const cfg of saved.configurations.configurations) {
+    const row=cfg.opticalSubsystems[0].rows[1];
+    expect(row.lensCellControls.radius).toEqual({mode:'V',scale:0.02});
+    expect(row.lensConstraints.radius).toEqual({min:44,max:46});
+  }
   await load(saved);
   await page.getByRole('menubar').getByRole('button',{name:'最適化',exact:true}).click();
   const frame=page.frameLocator('iframe[src*="coopt_optimize_window"]');
@@ -515,10 +521,12 @@ test('glass map limits filter every replacement, not the original lens or an unr
 test('radius and air-gap bounds are checked and reach the optimizer',()=>{
   const {config,group}=fixture();
   const row=group.rows[1];
-  expect(()=>setCellControl(group,row,'radius',{mode:'V',min:46})).toThrow();
-  expect(()=>setCellControl(group,row,'radius',{mode:'V',max:44})).toThrow();
-  setCellControl(group,row,'radius',{mode:'V',min:40,max:50});
-  setCellControl(group,group.rows[2],'thickness',{mode:'V',min:55,max:65});
+  expect(()=>setLensLimits(row,'radius',{min:46,max:44})).toThrow();
+  expect(()=>setLensLimits(row,'radius',{max:NaN})).toThrow();
+  setCellControl(group,row,'radius',{mode:'V'});
+  setCellControl(group,group.rows[2],'thickness',{mode:'V'});
+  setLensLimits(row,'radius',{min:40,max:50});
+  setLensLimits(group.rows[2],'thickness',{min:55,max:65});
   for(const p of listDesignVariables(config)){
     const limits=designVariableOptions(config,p.id)?.optimize;
     expect([limits.min,limits.max]).toEqual(p.key==='radius'?[40,50]:[55,65]);

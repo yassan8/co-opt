@@ -842,6 +842,37 @@ struct VariableSpec {
     baseline: f64,
     scale: f64,
     step: f64,
+    limits: (f64, f64),
+}
+
+impl VariableSpec {
+    fn project(&self, value: f64) -> f64 {
+        value.clamp(self.limits.0, self.limits.1)
+    }
+
+    // Keep the forward stencil whenever possible. At a bound use the other
+    // side, and on an interval narrower than h use the longer available step.
+    fn probe(&self, x: f64) -> Option<(f64, f64)> {
+        let h = (self.scale * 1e-3).max(MIN_STEP);
+        for step in [h, -h] {
+            let trial = x + step;
+            if trial.is_finite() && trial != x && self.project(trial) == trial {
+                return Some((trial, step));
+            }
+        }
+        let (lo, hi) = self.limits;
+        let trial = if hi - x >= x - lo { hi } else { lo };
+        (trial.is_finite() && trial != x).then_some((trial, trial - x))
+    }
+}
+
+fn project_initial_values(rows: &mut [Value], vars: &[VariableSpec]) {
+    for var in vars {
+        let value = var.project(var.baseline);
+        if value != var.baseline {
+            set_numeric_field(rows, var.row_index, &var.field_key, value);
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -929,7 +960,10 @@ pub fn run_optimizer_step(
     let source_rows = req.source_rows.clone().unwrap_or_default();
     let object_rows = req.object_rows.clone().unwrap_or_default();
     let active_config_id = value_to_string(req.active_config_id.as_ref());
-    let mut vars = collect_optimizable_variables(&rows);
+    let mut vars = collect_optimizable_variables(&rows)?;
+    if !dry_run {
+        project_initial_values(&mut rows, &vars);
+    }
     let variable_count = vars.len();
     if let Some(sid) = session_id.as_ref() {
         if reset_session {
@@ -1291,7 +1325,8 @@ fn run_cd(
                 if is_stop_requested() {
                     break 'iter_loop;
                 }
-                if !candidate.is_finite() {
+                let candidate = vars[vi].project(candidate);
+                if !candidate.is_finite() || candidate == base_value {
                     continue;
                 }
                 set_numeric_field(rows, row_index, &field_key, candidate);
@@ -1872,7 +1907,8 @@ fn try_coordinate_nudge(
             if is_stop_requested() {
                 break;
             }
-            if !cand.is_finite() {
+            let cand = vars[vi].project(cand);
+            if !cand.is_finite() || cand == base_value {
                 continue;
             }
             set_numeric_field(rows, row_index, &field_key, cand);
@@ -1925,7 +1961,7 @@ fn apply_direction_step(
     for i in 0..vars.len() {
         let x0 = *base_values.get(i).unwrap_or(&vars[i].baseline);
         let d = *direction.get(i).unwrap_or(&0.0);
-        let x1 = x0 + alpha * d;
+        let x1 = vars[i].project(x0 + alpha * d);
         set_numeric_field(rows, vars[i].row_index, &vars[i].field_key, x1);
     }
 }
@@ -2005,7 +2041,7 @@ fn apply_trial_step(
         let x0 = *base_values.get(i).unwrap_or(&vars[i].baseline);
         let g = *grad.get(i).unwrap_or(&0.0);
         let dx = -alpha * g;
-        let x1 = x0 + dx;
+        let x1 = vars[i].project(x0 + dx);
         set_numeric_field(rows, vars[i].row_index, &vars[i].field_key, x1);
     }
 }
@@ -2113,9 +2149,11 @@ fn compute_sqp_like_direction(
             }
             let v = &vars[vi];
             let x0 = base_values.get(vi).copied().unwrap_or(v.baseline);
-            let h = (v.scale * 1e-3).max(MIN_STEP);
+            let Some((trial, h)) = v.probe(x0) else {
+                return vec![0.0; m];
+            };
             let mut trial_rows = rows.to_vec();
-            set_numeric_field(&mut trial_rows, v.row_index, &v.field_key, x0 + h);
+            set_numeric_field(&mut trial_rows, v.row_index, &v.field_key, trial);
             let perturbed = evaluate_active_constraint_residuals(
                 &trial_rows,
                 source_rows,
@@ -2405,9 +2443,11 @@ fn approximate_gradient(
                 return 0.0;
             }
             let x0 = base_values.get(i).copied().unwrap_or(v.baseline);
-            let h = (v.scale * 1e-3).max(MIN_STEP);
+            let Some((trial, h)) = v.probe(x0) else {
+                return 0.0;
+            };
             let mut trial_rows = rows.to_vec();
-            set_numeric_field(&mut trial_rows, v.row_index, &v.field_key, x0 + h);
+            set_numeric_field(&mut trial_rows, v.row_index, &v.field_key, trial);
             let f1 =
                 evaluate_state(&trial_rows, source_rows, object_rows, vars, requirements).score;
             let g = if f1.is_finite() && f0.is_finite() {
@@ -2445,9 +2485,11 @@ fn approximate_augmented_gradient(
                 return 0.0;
             }
             let x0 = base_values.get(i).copied().unwrap_or(v.baseline);
-            let h = (v.scale * 1e-3).max(MIN_STEP);
+            let Some((trial, h)) = v.probe(x0) else {
+                return 0.0;
+            };
             let mut trial_rows = rows.to_vec();
-            set_numeric_field(&mut trial_rows, v.row_index, &v.field_key, x0 + h);
+            set_numeric_field(&mut trial_rows, v.row_index, &v.field_key, trial);
             let e1 = evaluate_state(&trial_rows, source_rows, object_rows, vars, requirements);
             let f1 = e1.score + rho * e1.squared_violation_score;
             let g = if f1.is_finite() && f0.is_finite() {
@@ -2464,7 +2506,7 @@ fn approximate_augmented_gradient(
         .collect()
 }
 
-fn collect_optimizable_variables(rows: &[Value]) -> Vec<VariableSpec> {
+fn collect_optimizable_variables(rows: &[Value]) -> Result<Vec<VariableSpec>, String> {
     let mut out = Vec::new();
     for (row_index, row) in rows.iter().enumerate() {
         let obj = match row.as_object() {
@@ -2483,6 +2525,27 @@ fn collect_optimizable_variables(rows: &[Value]) -> Vec<VariableSpec> {
                 Some(x) if x.is_finite() => x,
                 _ => continue,
             };
+            // Keep the family prefix (e.g. qcon:coef1) when selecting
+            // limits. Older files stored the same interval inside the V rule.
+            let saved = obj
+                .get("lensConstraints")
+                .and_then(|values| values.get(key))
+                .unwrap_or(control);
+            let read = |name: &str, default: f64| match saved.get(name) {
+                None | Some(Value::Null) => Ok(default),
+                Some(v) => v
+                    .as_f64()
+                    .filter(|n| n.is_finite())
+                    .ok_or_else(|| format!("Invalid {name} for S{row_index} {key}")),
+            };
+            let mut lo = read("min", f64::NEG_INFINITY)?;
+            let hi = read("max", f64::INFINITY)?;
+            if matches!(target, "semidia" | "semiX" | "semiY") {
+                lo = lo.max(f64::from_bits(1));
+            }
+            if lo >= hi {
+                return Err(format!("Invalid limits for S{row_index} {key}"));
+            }
             let scale = baseline.abs().max(1.0);
             let step = (scale * STEP_FRACTION).max(MIN_STEP);
             let row_id = obj
@@ -2501,11 +2564,12 @@ fn collect_optimizable_variables(rows: &[Value]) -> Vec<VariableSpec> {
                 baseline,
                 scale,
                 step,
+                limits: (lo, hi),
             });
         }
     }
 
-    out
+    Ok(out)
 }
 
 /// A blank active Qcon coefficient has zero sag contribution at the starting point.
@@ -5126,10 +5190,9 @@ fn set_numeric_field(rows: &mut [Value], row_index: usize, field_key: &str, valu
         .unwrap_or(false);
 
     if should_store_as_string {
-        obj.insert(
-            field_key.to_string(),
-            Value::String(format_float_for_cell(value)),
-        );
+        // Fixed decimal precision can move small asphere coefficients
+        // across a limit, or replace them with zero.
+        obj.insert(field_key.to_string(), Value::String(value.to_string()));
     } else {
         obj.insert(field_key.to_string(), Value::from(value));
     }
@@ -5452,6 +5515,7 @@ mod tests {
         ];
         let vars = vec![
             VariableSpec {
+                limits: (f64::NEG_INFINITY, f64::INFINITY),
                 row_index: 0,
                 field_key: "thickness".to_string(),
                 id: "v0".to_string(),
@@ -5460,6 +5524,7 @@ mod tests {
                 step: 0.1,
             },
             VariableSpec {
+                limits: (f64::NEG_INFINITY, f64::INFINITY),
                 row_index: 1,
                 field_key: "radius".to_string(),
                 id: "v1".to_string(),
@@ -5524,6 +5589,7 @@ mod tests {
     fn progress_reports_each_accepted_measurement_and_skips_rejected_trials() {
         let mut rows = vec![serde_json::json!({ "thickness": 7.0 })];
         let mut vars = [VariableSpec {
+            limits: (f64::NEG_INFINITY, f64::INFINITY),
             row_index: 0,
             field_key: "thickness".to_string(),
             id: "v0".to_string(),
@@ -5676,6 +5742,73 @@ mod tests {
     }
 
     #[test]
+    fn lens_limits_bound_steps_probes_and_legacy_inputs() {
+        let mut rows = vec![
+            serde_json::json!({
+                "thickness": 7.0,
+                "lensCellControls": {"thickness":{"mode":"V"}},
+                "lensConstraints": {"thickness":{"min":3.9,"max":5.5}}
+            }),
+            serde_json::json!({
+                "radius": -25.0,
+                "lensCellControls": {"radius":{"mode":"V","max":-26.0}}
+            }),
+            serde_json::json!({
+                "surfType":"Qcon","coef1":"0","coef2":"0.25",
+                "lensCellControls":{"qcon:coef1":{"mode":"V"},"qcon:coef2":{"mode":"S"}},
+                "lensConstraints":{"qcon:coef1":{"min":1e-15,"max":3e-15},"qcon:coef2":{"min":1.0}}
+            }),
+        ];
+        let vars = collect_optimizable_variables(&rows).unwrap();
+        assert_eq!(vars.len(), 3);
+        assert_eq!(current_values(&rows, &vars), vec![7.0, -25.0, 0.0]);
+        project_initial_values(&mut rows, &vars);
+        let initial = current_values(&rows, &vars);
+        assert_eq!(initial, vec![5.5, -26.0, 1e-15]);
+        assert!(vars[0].probe(initial[0]).unwrap().1 < 0.0);
+        assert_eq!(vars[2].probe(initial[2]).unwrap().0, 3e-15);
+        apply_direction_step(&mut rows, &vars, &initial, &[-50.0, 4.0, 1.0], 1.0);
+        assert_eq!(current_values(&rows, &vars), vec![3.9, -26.0, 3e-15]);
+        apply_trial_step(&mut rows, &vars, &initial, &[-8.0, 4.0, 1.0], 1.0);
+        assert_eq!(current_values(&rows, &vars), vec![5.5, -30.0, 1e-15]);
+        assert_eq!(get_numeric_field(&rows, 2, "coef2"), Some(0.25));
+        rows[0]["lensConstraints"]["thickness"]["max"] = Value::from(3.5);
+        assert!(collect_optimizable_variables(&rows).is_err());
+    }
+
+    #[test]
+    fn native_coordinate_search_respects_hard_limits_without_merit_penalties() {
+        let mut rows = vec![serde_json::json!({
+            "thickness":7.0,"lensCellControls":{"thickness":{"mode":"V"}},
+            "lensConstraints":{"thickness":{"min":6.85}}
+        })];
+        let mut vars = collect_optimizable_variables(&rows).unwrap();
+        vars[0].step = 1.0;
+        let requirements = collect_requirements(
+            &[serde_json::json!({"id":"r","operand":"OBJD","op":"=","target":5.0})],
+            "",
+        );
+        let mut events = Vec::new();
+        let (_, _, best, _) = run_cd(
+            &mut rows,
+            &[],
+            &[],
+            &mut vars,
+            &requirements,
+            4,
+            true,
+            &mut events,
+        );
+        assert_eq!(best.currents, [Some(6.85)]);
+        assert_eq!(current_values(&rows, &vars), [6.85]);
+        assert!(events.iter().any(|e| e.accepted));
+        assert!(events
+            .iter()
+            .filter(|e| e.accepted)
+            .all(|e| e.requirement_currents == [Some(6.85)]));
+    }
+
+    #[test]
     fn includes_blank_qcon_coefficients_marked_for_optimization() {
         let rows = vec![
             serde_json::json!({
@@ -5693,7 +5826,7 @@ mod tests {
             }),
         ];
 
-        let vars = collect_optimizable_variables(&rows);
+        let vars = collect_optimizable_variables(&rows).unwrap();
 
         assert_eq!(vars.len(), 2);
         assert_eq!(vars[0].id, "12:coef1");

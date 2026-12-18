@@ -35,6 +35,10 @@ function subscribe(listener: () => void) {
 }
 
 // The preview never changes saved requirements, undo data or later evaluations.
+export function useLensOptimizationRunning() {
+  return useSyncExternalStore(subscribe, () => activeRun!==null);
+}
+
 export function useRequirementPreview() {
   return useSyncExternalStore(subscribe, () => measurements);
 }

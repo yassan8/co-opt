@@ -4,6 +4,13 @@
 <p>Use µm for spherical aberration, meridional and sagittal field curvature, astigmatism (M − S) and the transverse ray fan. Use percent for distortion. A normalized field of 1 is the maximum. Coma is the average meridional transverse error at opposite pupil coordinates relative to the chief ray. It includes higher orders. Use TOT3_COMA for the third-order coefficient.</p>
 <p>In Phone layout, Focal length sets lower and upper limits in mm for the active configuration at its primary wavelength. Tap a row to edit the comparison, weight, role, wavelength and field.</p>
 <!-- data/table-system-requirements.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="variable-limits">Limit the travel of a lens variable</h2>
+<p>In the lens data editor, select a numeric cell and press V. Open Requirements → Variable limits. Check the configuration, optical system, surface number, parameter and unit. Thickness is the distance to the next surface through glass or air.</p>
+<p>Double-click a lower or upper limit, or paste both limits from adjacent spreadsheet cells. On a phone, tap a limit. Leave either side blank for a one-sided limit. To remove limits, clear the corresponding cells. On a PC you can also select the cells and press Delete.</p>
+<p>For example, with S1 thickness limited to 4.98–5.02 mm, the optimizer cannot exceed 5.02 mm even when the target is 8 mm. These bounds carry no weight and add nothing to the total score. Use an operand such as CTCT to score the distance from a target.</p>
+<p>The table flags an initial value outside its interval. Opening the design preserves that value. Turning V off suspends the interval. Turning V back on restores it. A shared variable must satisfy the limits of all configurations in the optimization. Resolve any conflicting limits before starting.</p>
+<p>Limits stored in a V control in older files appear here automatically. Saving the file stores them separately from V. For catalog glass choices, open Replacement range in the material cell.</p>
+<!-- src/ui/components/LensConstraints.tsx, data/lens-constraints.ts -->
 <h2 id="command-example">Command example</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
 <p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>

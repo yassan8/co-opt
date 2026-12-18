@@ -107,7 +107,7 @@
 <h2 id="s5-14">Perform optimization.</h2>
 <h3>From preparation to implementation</h3>
 <ol><li>Copy and save the configuration before starting. Ensure that light passes through the entire field of view, and that all required requirements are finite values.</li>
-<li>Set the parameters to be changed in Design Intent to V, and determine the necessary upper and lower limits and scale. Start with a small number of curvatures and gaps.</li>
+<li>Mark the cells to vary with V in the lens data editor. Set their bounds in <a href="requirements.html#variable-limits">Requirements → Variable limits</a>. Start with a few radii and spacings.</li>
 <li>In addition to the requirements for image quality, register focal length, total length, marginal thickness, air gap, etc. should be recorded.</li>
 <li>Click Optimize on the menu bar, then Run in the optimization window. Check the score, constraint violations, run status and termination reason.</li>
 <li>After termination, recalculate Spot, OPD, MTF, and Render. Verify and save the results for the entire field of view and all wavelengths.</li>

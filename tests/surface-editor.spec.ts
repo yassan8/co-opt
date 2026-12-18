@@ -660,13 +660,16 @@ test('changing a variable radius to Toric keeps independent X/Y bounds and the c
   expect(row.surfType).toBe('Toric');
   for(const axis of ['radiusX','radiusY']){
     expect(row[axis]).toBe(0);
-    expect(row.lensCellControls[axis]).toEqual({mode:'V',min:20,max:32});
+    expect(row.lensCellControls[axis]).toEqual({mode:'V'});
+    expect(row.lensConstraints[axis]).toEqual({min:20,max:32});
     expect(row.configurationLensValues[':'+axis]).toEqual({common:23,override:0});
   }
   expect(row.lensCellControls.radius).toBeUndefined();
   await cell.dblclick();
   await cell.locator('select').selectOption('Spherical');
-  expect(group(await run(page,{op:'save'})).rows[1].lensCellControls).toEqual(group(cooke()).rows[1].lensCellControls);
+  const restored=group(await run(page,{op:'save'})).rows[1];
+  expect(restored.lensCellControls).toEqual({radius:{mode:'V'},thickness:{mode:'V'}});
+  expect(restored.lensConstraints).toEqual({radius:{min:20,max:32},thickness:{min:3.8,max:6}});
 });
 
 test('XY retains the standard optimizer and all 24 annular spot measurements',async({page})=>{

@@ -1,3 +1,4 @@
+import { LensConstraints } from './LensConstraints';
 import {isZoneMetric,isAnnulus} from '../../../data/zone-operands';
 import { zernikeOptions } from '../../analysis/zernike-terms';
 import { ParaxialEstimate, usesVertexPower } from './ParaxialEstimate';
@@ -211,6 +212,7 @@ function optionCell(raw:unknown, options:SelectOption[], allowText=false, litera
 export default function RequirementsSection() {
   const phone=usePhoneLayout();
   const [full,setFull]=useState(false);
+  const [limitsOpen,setLimitsOpen]=useState(false);
   const [rows, setRows] = useState<RequirementRow[]>([]);
   const [matrixOpen,setMatrixOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -464,7 +466,8 @@ export default function RequirementsSection() {
   };
   const compact=phone && !full;
   return <>
-    {compact && <PhoneRequirements rows={rows} cells={cells} headings={headings}
+    {limitsOpen && <LensConstraints phone={compact} back={()=>setLimitsOpen(false)}/>}
+    {compact && !limitsOpen && <PhoneRequirements rows={rows} cells={cells} headings={headings} limits={()=>setLimitsOpen(true)}
       selected={selectedIndex} select={id=>{setSelectedId(id);setExpandedId(id);setMatrixOpen(false);setSelection(new Set());}}
       add={addRequirement} change={applyEdits} remove={deleteSelected} save={commitRows}
       recalculate={recalculate} full={()=>setFull(true)}
@@ -472,10 +475,11 @@ export default function RequirementsSection() {
         row={selected} rows={rows} patch={(patch,evaluate)=>patchRow(selected.id,patch,evaluate)}
         configurationOptions={configurationOptions()} wavelengthOptions={scopeOptions('wavelength',selected)} fieldOptions={scopeOptions('field',selected)}/>}/>}
     <section ref={section} className="merit-function-section requirements-section ide-section-card" id="requirements-container" aria-label={uiText("Requirements")}
-      style={compact?{display:'none'}:undefined}>
+      style={compact||limitsOpen?{display:'none'}:undefined}>
       {phone && <div className="phone-target-tools"><button type="button" onClick={()=>setFull(false)}>{uiText('Compact columns')}</button></div>}
       <div className="merit-function-buttons-container ide-toolbar window-commandbar" role="toolbar" aria-label={uiText("Requirements controls")}>
         <button className="window-primary-action" type="button" onClick={addRequirement}>{uiText("Add requirement")}</button>
+        <button type="button" onClick={()=>setLimitsOpen(true)}>{uiText("Variable limits")}</button>
         <button type="button" className="requirements-react-detailsButton" disabled={!rows.some(row=>row.rowType!=='memo') || selected?.rowType==='memo'}
           aria-expanded={!!detailed} onClick={()=>{
             setMatrixOpen(false);
