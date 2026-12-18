@@ -5,7 +5,7 @@ const baseURL = 'http://127.0.0.1:5288/co-opt/';
 const chromium = process.platform !== 'win32' || process.env.COOPT_CHROMIUM === '1';
 export default defineConfig({
   testDir: './tests',
-  testMatch: ['mtf-browser-workers.spec.ts', 'ci-optics.spec.ts', 'ci-download.spec.ts', 'optimization-debug.spec.ts', 'optimizer-render-policy.spec.ts', 'optimizer-double-gauss.spec.ts', 'render-true-sections.spec.ts', 'layout-stop-rim.spec.ts', 'layout-route-solid.spec.ts', 'subsystem-layout-rays.spec.ts', 'optimizer-controls.spec.ts', 'history-actions.spec.ts', 'execution-panels.spec.ts', 'analysis-layout.spec.ts',
+  testMatch: ['app-update.spec.ts', 'mtf-browser-workers.spec.ts', 'ci-optics.spec.ts', 'ci-download.spec.ts', 'optimization-debug.spec.ts', 'optimizer-render-policy.spec.ts', 'optimizer-double-gauss.spec.ts', 'render-true-sections.spec.ts', 'layout-stop-rim.spec.ts', 'layout-route-solid.spec.ts', 'subsystem-layout-rays.spec.ts', 'optimizer-controls.spec.ts', 'history-actions.spec.ts', 'execution-panels.spec.ts', 'analysis-layout.spec.ts',
     'requirement-cases.spec.ts','phone-layout.spec.ts','diagram-target.spec.ts','plane-wave-signal.spec.ts','settings-tabs.spec.ts','interferogram.spec.ts','layout-navigation.spec.ts','map-palette.spec.ts','iso12233.spec.ts','analysis-ui.spec.ts','zernike.spec.ts','geometric-mtf.spec.ts','surface-editor.spec.ts','afocal.spec.ts','analytics.spec.ts','mdi-layout.spec.ts','layout-image-height.spec.ts','sag.spec.ts','lens-drawing.spec.ts','project-tabs.spec.ts'],
   forbidOnly: true,
   workers: 1,

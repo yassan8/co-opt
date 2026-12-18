@@ -1,6 +1,7 @@
 import { OpticsChart } from './shared/optics-chart';
 import { webCommands } from './commands/web-api.mjs';
 import { uiText } from './shared/ui-language';
+import { installVersionUpdatePrompt } from './shared/app-update';
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./app/App";
@@ -9,70 +10,6 @@ import { installAppearance } from "./shared/appearance";
 import "../core/undo-history.ts";
 Object.assign(window, { OpticsChart });
 
-function installVersionUpdatePrompt(): void {
-  if (!import.meta.env.PROD) return;
-  const w = window as any;
-  if (w.__cooptVersionWatcherInstalled) return;
-  w.__cooptVersionWatcherInstalled = true;
-
-  const collectVersionedAssets = (doc: Document): string[] => {
-    try {
-      const scripts = Array.from(doc.querySelectorAll('script[type="module"][src]'))
-        .map((el) => String((el as HTMLScriptElement).getAttribute('src') || '').trim())
-        .filter((src) => src !== '')
-        .map((src) => {
-          try {
-            return new URL(src, window.location.href).pathname;
-          } catch (_) {
-            return src;
-          }
-        })
-        .filter((path) => path.includes('/assets/') && /-[A-Za-z0-9_-]+\.js$/i.test(path))
-        .sort();
-      const theme = doc.querySelector<HTMLLinkElement>('link#coopt-theme');
-      if (scripts.length && theme) scripts.push(theme.getAttribute('href') || '');
-      return scripts;
-    } catch (_) {
-      return [];
-    }
-  };
-
-  const currentKey = collectVersionedAssets(document).join('|');
-  if (!currentKey) return;
-
-  const checkForUpdate = async () => {
-    if ((window as any).__cooptVersionPromptDone) return;
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.set('__coopt_vcheck', String(Date.now()));
-      const res = await fetch(url.toString(), { cache: 'no-store' });
-      if (!res.ok) return;
-      const html = await res.text();
-      if (!html) return;
-
-      const parsed = new DOMParser().parseFromString(html, 'text/html');
-      const latestKey = collectVersionedAssets(parsed).join('|');
-      if (!latestKey || latestKey === currentKey) return;
-
-      (window as any).__cooptVersionPromptDone = true;
-      const reloadNow = window.confirm(uiText('A new version is available. Reload now?'));
-      if (reloadNow) {
-        const latest = new URL(window.location.href);
-        latest.searchParams.set('v', String(Date.now()));
-        window.location.replace(latest.href);
-      }
-    } catch (_) {
-      // ignore update check failures
-    }
-  };
-
-  setTimeout(() => {
-    void checkForUpdate();
-  }, 30_000);
-  setInterval(() => {
-    void checkForUpdate();
-  }, 5 * 60 * 1000);
-}
 
 const notifyMainModuleLoaded = () => {
   try {

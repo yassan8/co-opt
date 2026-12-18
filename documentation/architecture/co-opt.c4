@@ -757,7 +757,7 @@ model {
       description 'mainへのpush時だけ同じ実行の成果物を受け取り、先頭コミットを照合。'
     }
     verified pages 'GitHub Pages' {
-      description '配信後にWeb本体、ダウンロード画面、WASMのSHA-256を照合。'
+      description '配信後にWeb本体、ダウンロード画面、WASMのSHA-256を照合。Webの親タブで更新を確認し、OKで計算プログラムを再取得。設計・設定を保存してから再読み込みし、前の計算結果と進捗を破棄。'
     }
     task kits '配布物とSHA-256' {
       technology 'ci.yml / scripts/release/'

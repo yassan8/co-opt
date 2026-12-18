@@ -36,7 +36,7 @@ import { GlassEditor, openGlass, useGlassCatalog } from './GlassEditor';
 import { glassRevision } from '../../data/glass';
 import { uiText, useUiLanguage, setUiLanguage, updateDocumentLanguage } from '../shared/ui-language';
 import { decimalPlaces, setEditorDecimalPlaces, useEditorDecimalPlaces } from '../shared/editor-number-display';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { readDarkMode, setDarkMode, subscribeAppearance } from '../shared/appearance';
 import SystemConsole, { FOCUS_SYSTEM_CONSOLE_EVENT, type SystemConsoleMessage } from "../commands/CommandWorkspace";
 import { syncCommandFrame } from "../commands/browser-command-host";
@@ -5023,6 +5023,21 @@ export default function App() {
   const [optInequalityConstraints, setOptInequalityConstraints] = useState(runDefaults.inequalityConstraints);
   const [optAutoDiff, setOptAutoDiff] = useState(runDefaults.autoDiff);
   const [optRunGrid, setOptRunGrid] = useState(runDefaults.grid);
+  const readRunSettings = useCallback(() => ({
+    method: optMethod, maxIterations: optMaxIterations, maxEscapeLoops: optMaxEscapeLoops,
+    inequalityConstraints: optInequalityConstraints, autoDiff: optAutoDiff,
+    width: optEscapeFunctionWidth, height: optEscapeFunctionHeight, autoRender: optAutoRenderOnAccept, grid: optRunGrid,
+  }), [optMethod, optMaxIterations, optMaxEscapeLoops, optInequalityConstraints, optAutoDiff,
+    optEscapeFunctionWidth, optEscapeFunctionHeight, optAutoRenderOnAccept, optRunGrid]);
+  useEffect(() => {
+    if (!isOptimizeWindowMode) return;
+    // The dialog may have been edited since the previous run.
+    const host = getOptimizeHostWindow();
+    host.__cooptReadRunSettings = readRunSettings;
+    return () => {
+      if (host.__cooptReadRunSettings === readRunSettings) delete host.__cooptReadRunSettings;
+    };
+  }, [isOptimizeWindowMode, readRunSettings]);
   useEffect(() => {
     if (!isOptimizeWindowMode) return;
     const host = getOptimizeHostWindow();
@@ -9504,9 +9519,7 @@ const collectLegacyCrossRays = async (
       if (synchronizedHostConfigAtRunClick) {
         synchronizedHostConfigAtRunClick.optimizationRules = {
           ...synchronizedHostConfigAtRunClick.optimizationRules,
-          runSettings: {method:optMethod, maxIterations:optMaxIterations, maxEscapeLoops:optMaxEscapeLoops,
-            inequalityConstraints:optInequalityConstraints, autoDiff:optAutoDiff,
-            width:optEscapeFunctionWidth, height:optEscapeFunctionHeight, autoRender:optAutoRenderOnAccept, grid:optRunGrid},
+          runSettings: { ...readRunSettings(), method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid },
         };
         try {
           if (typeof hostWindow?.saveSystemConfigurationsFromTableConfig === 'function') {
@@ -14559,6 +14572,12 @@ const collectLegacyCrossRays = async (
           <div className="app-shell__menuPanel" role="menu">
             <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/ja/index.html`} lang="ja" hrefLang="ja" target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>Manual (日本語)</a>
             <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/en/index.html`} lang="en" hrefLang="en" target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>Manual (ENG)</a>
+            {import.meta.env.PROD && import.meta.env.MODE !== 'desktop' && (
+              <button type="button" className="app-shell__menuAction"
+                onClick={runMenuAction(() => window.dispatchEvent(new Event('coopt:check-update')))}>
+                {uiText('Check for updates…')}
+              </button>
+            )}
             {import.meta.env.MODE !== 'desktop' && (
               <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}download/?lang=${language}`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>
                 {language === 'ja' ? 'ダウンロード（Desktop・CLI・MCP）' : 'Downloads (Desktop, CLI & MCP)'}

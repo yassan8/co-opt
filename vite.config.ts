@@ -57,6 +57,17 @@ export default defineConfig(({ mode }) => ({
           // In production: Remove the dev mode main.ts script tag and add bundled version
           // In development: Keep the /main.ts script tag as-is
           if (ctx.bundle) {
+            if (mode !== 'desktop') {
+              // Include workers and WASM loaded lazily, invisible to a running tab.
+              const names = Object.keys(ctx.bundle).filter(name =>
+                /^assets\/[\w.-]+\.(js|css|wasm)$/.test(name)).sort();
+              const compute = names.filter(name =>
+                /\.wasm$|\/(surface_origins|rust-raytracing-wasm|optimizer-spot-worker|optimizer-wasm-bridge)-/.test(name));
+              const build = createHash('sha256').update(names.join('\n')).update(themeHash).update(iconHash)
+                .digest('hex').slice(0, 16);
+              html = html.replace('</head>', '  <meta name="coopt-build" content="' + build + '">\n' +
+                '  <meta name="coopt-compute-assets" content="' + compute.join(' ') + '">\n</head>');
+            }
             // Production mode: replace with bundled version
             html = html.replace(/<script type="module" src="\/main\.ts"><\/script>\s*/g, '');
             

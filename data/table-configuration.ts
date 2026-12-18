@@ -20,6 +20,7 @@ import { resolvePickups } from './lens-cell-controls';
 import { invalidateLensRequirements } from './configuration-lens-values';
 
 interface SaveConfigurationOptions {
+  updateRunSettings?: Record<string, unknown>;
 }
 
 const STORAGE_KEY = "systemConfigurations";
@@ -752,7 +753,12 @@ export function saveCurrentToActiveConfiguration(options: SaveConfigurationOptio
   if (!activeConfig.systemData) {
     activeConfig.systemData = {};
   }
-  activeConfig.systemData.referenceFocalLength = refFLInput ? refFLInput.value : '';
+  if (refFLInput) activeConfig.systemData.referenceFocalLength = refFLInput.value;
+  if (options.updateRunSettings) {
+    systemConfig.optimizationRules = {
+      ...systemConfig.optimizationRules, runSettings: options.updateRunSettings,
+    };
+  }
   
   // localStorageにも保存
   saveSystemDataProjection(activeConfig.systemData);

@@ -1,3 +1,5 @@
+import { withoutCalculationResults } from './calculation-state';
+
 // A design belongs to the tab and its MDI frames. Local storage is the last
 // recovery copy for a newly opened workbench, never a live source in another tab.
 // Native desktop windows use their existing webview synchronization instead.
@@ -33,6 +35,58 @@ function put(store: TabStore, key: string, value: string | null) {
   else store.fallback.set(key, value);
 }
 
+const calculationBuild = 'coopt.calculationBuild.v1';
+const refreshRequested = 'coopt.refreshCalculations.v1';
+
+// Run before ANY table, score listener or optimizer reads this tab. A first
+// load from the previous (unversioned) app also invalidates derived fields.
+// Never treat the current tab's recovery copy as input to an existing tab.
+function initializeCalculationState(store: TabStore, owner: Window): void {
+  const area = store.area;
+  const build = owner.document.querySelector?.<HTMLMetaElement>('meta[name="coopt-build"]')?.content;
+  if (!area || !build) return;
+  try {
+    if (area.getItem(calculationBuild) === build && !area.getItem(refreshRequested)) return;
+    for (const key of [...messageKeys, 'coopt.requirementScoreSync']) {
+      area.removeItem(key);
+      try { owner.localStorage.removeItem(key); } catch { /* Optional legacy copy. */ }
+    }
+    for (const key of ['systemConfigurations', 'systemRequirementsData']) {
+      const saved = store.fallback.get(key) ?? area.getItem(key);
+      if (saved == null) continue;
+      const clean = withoutCalculationResults(key, saved);
+      if (clean === saved) continue;
+      // Replace in-place only. A failed write must leave the recovery data intact.
+      area.setItem(key, clean);
+      store.fallback.delete(key);
+      try {
+        if (owner.localStorage.getItem(key) === saved) owner.localStorage.setItem(key, clean);
+      } catch { /* Another tab may have a more recent recovery copy. */ }
+    }
+    area.setItem(calculationBuild, build);
+    area.removeItem(refreshRequested);
+  } catch {
+    // Restricted storage: keep the original design and retry on next load.
+  }
+}
+
+// The live editor may contain more data than the browser could persist.
+// Do not navigate when even one part of this project exists only in RAM.
+export function requestCalculationRefresh(): void {
+  const store = tabStore();
+  const area = store?.area;
+  if (!area || !area.getItem(initialized) ||
+      [...store.fallback.keys()].some(key => projectKeys.has(key) || inputKey(key))) {
+    throw new Error('Project is not persisted in this tab');
+  }
+  const saved = JSON.parse(area.getItem('systemConfigurations') || 'null');
+  if (!saved?.configurations?.some((cfg: {id: unknown}) => String(cfg.id) === String(saved.activeConfigId))) {
+    throw new Error('Active configuration is not persisted');
+  }
+  area.setItem(refreshRequested, '1');
+  if (area.getItem(refreshRequested) !== '1') throw new Error('Session storage is unavailable');
+}
+
 function tabStore(): TabStore | null {
   if (active !== undefined) return active;
   if (typeof window === 'undefined' || !window.document || (window as any).__TAURI_INTERNALS__) return null;
@@ -63,7 +117,10 @@ function tabStore(): TabStore | null {
   active = host.__cooptTabProject = store;
   try {
     store.area = owner.sessionStorage;
-    if (store.area.getItem(initialized)) return store;
+    if (store.area.getItem(initialized)) {
+      initializeCalculationState(store, owner);
+      return store;
+    }
     store.area.setItem(initialized, '1');
   } catch { store.area = undefined; }
   // Import once, before any per-table writes. Do not replay old render or
@@ -78,6 +135,7 @@ function tabStore(): TabStore | null {
       if (inputKey(key)) put(store, key, localStorage.getItem(key));
     }
   } catch { /* storage disabled */ }
+  initializeCalculationState(store, owner);
   return store;
 }
 

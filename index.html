@@ -209,7 +209,7 @@
 
       // Handle refresh/close/navigation away.
       const onBeforeUnload = (e) => {
-        if (allowNavigation) return;
+        if (allowNavigation || globalThis.__cooptUpdateNavigating) return;
         try {
           e.preventDefault();
           // Safari/Chromium: custom text is typically ignored; empty string is the most compatible.
@@ -222,20 +222,6 @@
       window.addEventListener('beforeunload', onBeforeUnload, { capture: true });
       // Some Safari versions behave more reliably with the legacy handler.
       window['onbeforeunload'] = onBeforeUnload;
-    })();
-  </script>
-
-  <script>
-    // Ensure stale Service Workers do not serve outdated module paths.
-    (async () => {
-      try {
-        if ('serviceWorker' in navigator) {
-          const regs = await navigator.serviceWorker.getRegistrations();
-          await Promise.all(regs.map(r => r.unregister()));
-        }
-      } catch (_) {
-        console.warn('⚠️ [Startup] Service worker cleanup skipped:', _);
-      }
     })();
   </script>
 

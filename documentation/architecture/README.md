@@ -183,6 +183,8 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 
 [配布手順と障害時の確認](../distribution.md)に沿い、手動検証と正式版の指定を分ける。公式のMac配布対象はApple Siliconのみ。認証用の秘密鍵やAIのAPIキーは不要。
 
+Web版の更新通知は親タブだけに表示する。［OK］で配信ファイルを再取得し、現在の設計と最適化の入力をタブ内に保存できた場合に再読み込みする。起動時に旧ビルドの評価値・解析結果・同期メッセージを破棄し、設計と設定を再利用する。［ヘルプ］→［更新を確認…］から同じ版でも再実行できる。［ファイル］→［キャッシュを消去］は作業データを含む初期化で、更新には使わない。回帰試験は [app-update.spec.ts](../../tests/app-update.spec.ts)。
+
 [mainの保護ルール](https://github.com/yassan8/co-opt/rules/29418354) に設定した必須ステータスはGitHub Actionsの `Co-opt verification`。通常は `codex/...` の変更をpushし、検査完了後、同じコミットを早送りするかPRで統合する。Web・Desktop・CLI・MCPの数値を固定モデルの同じ基準で照合する。
 
 [共通の操作登録表](../../src/analysis/operation-schema.mjs) からWebの例、日本語名、CLIのヘルプ、MCPの公開名と入力形式を取り出す。[共通API](../../src/analysis/saved-design.mjs) は `inspect`、`calculate`、`wavefront-rms`、`mtf` に対応。追加するときは計算処理と数値試験を実装し、登録表に記載する。MCPの通信を使った検証も `npm run verify:local-api` で実行できる。

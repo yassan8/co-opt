@@ -9,6 +9,7 @@ const w: Record<string, any> = window;
 
 import {
   loadSystemConfigurations,
+  loadPersistedSystemConfigurations,
   saveSystemConfigurations,
   getActiveConfiguration,
   getActiveConfigId,
@@ -247,7 +248,8 @@ function initializeConfigurationSystem(): void {
   const config1 = systemConfig.configurations[0];
   let needsSave = false;
   
-  if (systemConfig.configurations.length === 1 && 
+  // Legacy table projections must never replace a complete saved project on reload.
+  if (!loadPersistedSystemConfigurations() && systemConfig.configurations.length === 1 &&
       (hasSourceData || hasObjectData || hasOpticalData || hasMeritData || hasRequirementsData)) {
     
     if (hasSourceData) {
@@ -767,6 +769,12 @@ function setupAutoSave(): void {
     }
   })();
   if (isSecondaryWindowContext) return;
+  w.__cooptCanSaveForUpdate = () => !shouldSkipAutoSave() && !w.__cooptFileLoadInProgress &&
+    !w.__cooptUpdateNavigating && areTablesReady();
+  w.__cooptSaveForUpdate = () => {
+    if (!w.__cooptCanSaveForUpdate()) throw new Error('Project is busy');
+    saveCurrentToActiveConfiguration({updateRunSettings: w.__cooptReadRunSettings?.()});
+  };
 
   const globalIntervalId = Number(w.__configurationAutoSaveIntervalId);
   if (Number.isFinite(globalIntervalId) && globalIntervalId !== 0) {
@@ -791,7 +799,7 @@ function setupAutoSave(): void {
     beforeUnloadHandlerInstalled = true;
     w.__configurationBeforeUnloadHandlerInstalled = true;
     window.addEventListener('beforeunload', () => {
-      if (shouldSkipAutoSave()) return;
+      if (w.__cooptUpdateNavigating || shouldSkipAutoSave()) return;
       saveCurrentToActiveConfiguration();
     });
   }
