@@ -89,3 +89,62 @@ test('the direct constraint projection preserves signed hard rows and individual
   assert.equal(calls,2);
   assert.equal(rows[1].thickness,4.5);
 });
+
+test('mixed spot constraints preserve direction, equality pairs and live derivatives at a bound', async()=>{
+  await preloadRustRayTracingWasm();
+  const {prepareSpotLimits}=await import('../optimization/trial-spot-limits.ts');
+  const {restoreSqpFeasibility}=await import('../optimization/sqp-feasibility.ts');
+  const x=[2], config='1';
+  const project=([t])=>({1:[{'object type':'Object'},{id:1,surfType:'Spherical',thickness:t},
+    {'object type':'Stop',semidia:4},{'object type':'Image'}]});
+  const limits=[
+    {req:{operand:'SPOT_SIZE_ANNULAR',enabled:true,param1:'1',op:'<=',target:3,weight:9}},
+    {req:{operand:'EFL',enabled:true,op:'=',target:18,tol:1,weight:4}},
+    {req:{operand:'SPOT_SIZE_RECT',enabled:true,param1:'2',op:'>=',target:4.5,weight:4}},
+  ];
+  const request={variables:[{id:'one',key:'thickness'}],config,project,limits,
+    measure:(_req,rows)=>({EFL:10*rows[1].thickness}),distortion:async()=>NaN};
+  let traces=0;
+  const ctx={pool:()=>null,autoDiff:true,count(){},checkpoint:async()=>{},editor:{
+    usesSurfaceSpot:()=>true,
+    calculateSpotSizeBatchViaNativeAsync:async(ops,{candidateRows})=>{
+      traces++;
+      assert.deepEqual(ops.map(r=>r.param1),['1','2']);
+      const t=candidateRows[1].thickness;
+      return [t*t,2*t];
+    },
+    surfaceSpotGradient:(op,rows,names)=>{
+      const t=rows[1].thickness;
+      assert.equal(names.length,1);
+      return op.param1==='1' ? {value:t*t,gradient:[2*t]} : {value:2*t,gradient:[2]};
+    },
+  }};
+  const trial=prepareSpotLimits(x,request,ctx);
+  assert.ok(trial);
+  const near=(actual,expected)=>{
+    assert.equal(actual.length,expected.length);
+    expected.forEach((v,i)=>assert.ok(Math.abs(actual[i]-v)<1e-10));
+  };
+  near(await trial(x,true),[3,2,1,3,2,-6,1]);
+  const signed=await trial(x);
+  near(signed,[3,2,-6,1]);
+  const J=await trial.linearize(x,[-1e-5],signed);
+  assert.equal(traces,2);
+  assert.equal(J.length,4);
+  [12,20,-20,-4].forEach((v,i)=>assert.ok(Math.abs(J[i][0]-v)<1e-7));
+  assert.equal(await trial.linearize(x,[-1e-5],signed),null);
+  await trial(x);
+  assert.equal(await trial.linearize([1.99],[-1e-5],signed),null);
+  await trial(x);
+  assert.equal(await trial.linearize(x,[-1e-5],signed.slice().reverse()),null);
+
+  // Unavailable AD or a missing optical value must never invent a valid correction.
+  const fd=prepareSpotLimits(x,request,{...ctx,autoDiff:false});
+  const base=await fd(x);
+  assert.deepEqual(base,signed);
+  assert.equal(await fd.linearize(x,[-1e-5],base),null);
+  assert.equal(await restoreSqpFeasibility(x,null,[1],[{min:1,max:2}],trial),null);
+  ctx.editor.calculateSpotSizeBatchViaNativeAsync=async()=>[null,4];
+  assert.equal(await trial(x),null);
+  assert.equal(prepareSpotLimits(x,{...request,limits:[{...limits[0],scenarioId:'alt'}]},ctx),null);
+});

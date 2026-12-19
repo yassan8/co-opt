@@ -792,9 +792,10 @@ test('the matrix and optimizer share unrounded weighted limits and pooled RMS',a
 
 test('only structured optical trial failures permit line search backtracking',async()=>{
   const {rejectedSpotTrial}=await import('../optimization/optimizer-spot-pool.ts');
-  for (const code of ['AIM_FAILED','NO_HIT','REFERENCE_UNAVAILABLE']) assert.ok(rejectedSpotTrial({diagnostic:{code}}));
+  for (const code of ['AIM_FAILED','NO_HIT','REFERENCE_UNAVAILABLE','TOTAL_INTERNAL_REFLECTION']) assert.ok(rejectedSpotTrial({diagnostic:{code}}));
   for (const code of ['INVALID_INPUT','UNSUPPORTED_SAMPLING','INVALID_RESPONSE','UNRESOLVED_ROOT']) assert.ok(!rejectedSpotTrial({diagnostic:{code}}));
   assert.ok(!rejectedSpotTrial(new Error('AIM_FAILED')));
+  assert.ok(!rejectedSpotTrial(new Error('TOTAL_INTERNAL_REFLECTION')));
 });
 
 test('the standard spot, fan and grid analyses use the current surface, including wavelength-specific refractive indices',async()=>{

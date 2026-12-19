@@ -109,8 +109,7 @@ class SystemRequirementsEditor {
   _selectedTr: HTMLTableRowElement | null;
   _paramHeaderEls: any;
   _operandKeys: string[];
-  _isEvaluating: boolean;
-  _pendingEvalRequested: boolean;
+  private _pendingEvaluation: {evaluateDisabled:boolean; displayOnly:boolean} | null = null;
   _evaluationPromise: Promise<void> | null;
   private _projectRevision = 0;
   inspector: InspectorManager;
@@ -136,8 +135,6 @@ class SystemRequirementsEditor {
     this._selectedTr = null;
     this._paramHeaderEls = { param1: null, param2: null, param3: null, param4: null };
     this._operandKeys = [];
-    this._isEvaluating = false;
-    this._pendingEvalRequested = false;
     this._evaluationPromise = null;
     this._paramsExpanded = false;
     this._paramToggleBtn = null;
@@ -3747,22 +3744,26 @@ class SystemRequirementsEditor {
     this._projectRevision++;
     if (this._evalTimer) clearTimeout(this._evalTimer);
     this._evalTimer = null;
-    this._pendingEvalRequested = false;
+    this._pendingEvaluation = null;
     return this._evaluationPromise;
   }
 
   async evaluateAndUpdateNow(options: any = null): Promise<void> {
-    if (this._isEvaluating) {
-      this._pendingEvalRequested = true;
-      await (this._evaluationPromise || Promise.resolve());
-      return;
+    const reason = String(options?.reason ?? '').trim().toLowerCase();
+    const shouldEvaluateOffRows = options?.evaluateDisabled === true
+      || reason.startsWith('load-file')
+      || reason.startsWith('update-button');
+    if (this._evaluationPromise) {
+      this._pendingEvaluation = {
+        evaluateDisabled: shouldEvaluateOffRows || !!this._pendingEvaluation?.evaluateDisabled,
+        displayOnly: options?.displayOnly === true && this._pendingEvaluation?.displayOnly !== false,
+      };
+      return this._evaluationPromise;
     }
-    this._isEvaluating = true;
     const revision = this._projectRevision;
     // Automatic reads share the evaluator with the local optimizer.
     // Explicit measurements (including an awaited progress callback) are
     // kept callable. Only the background reads wait for the committed lens.
-    const reason = String(options?.reason ?? '').trim().toLowerCase();
     const background = options?.displayOnly || reason === 'optimize-window-prerun'
       || reason === 'pending' || reason === 'scheduled' || reason === 'scheduled-deferred';
     const measure = async () => {
@@ -3830,10 +3831,6 @@ class SystemRequirementsEditor {
         g.__COOPT_EVALUATING_REQUIREMENTS = true;
       }
     } catch (_) {}
-
-    const shouldEvaluateOffRows = options?.evaluateDisabled === true
-      || reason.startsWith('load-file')
-      || reason.startsWith('update-button');
 
     const updates: any[] = [];
     const reqCurrentById = new Map<string, number>();
@@ -4072,18 +4069,17 @@ class SystemRequirementsEditor {
     if (!options?.displayOnly) this._publishRequirementScore('system-requirements-editor', activeConfigId);
     };
 
-    const pass = background ? withMeritContext(measure) : measure();
-    this._evaluationPromise = pass;
-    try {
-      await pass;
-    } finally {
-      this._isEvaluating = false;
+    // A row edit can replace the table while an older sweep is running.
+    // Readers must wait for the coalesced sweep on the new rows as well.
+    // Publish the promise before measure can itself trigger another read.
+    const pass = background ? withMeritContext(measure) : Promise.resolve().then(measure);
+    this._evaluationPromise = pass.finally(() => {
+      const pending = this._pendingEvaluation;
+      this._pendingEvaluation = null;
       this._evaluationPromise = null;
-      if (this._pendingEvalRequested) {
-        this._pendingEvalRequested = false;
-        try { await this.evaluateAndUpdateNow({ reason: 'pending' }); } catch (_) {}
-      }
-    }
+      if (pending) return this.evaluateAndUpdateNow({reason:'pending', ...pending});
+    });
+    return this._evaluationPromise;
   }
 
   async flushPendingEdits(): Promise<void> {

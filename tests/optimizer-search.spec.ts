@@ -104,3 +104,51 @@ for(const method of ['kkt-sqp','kkt']){
     expect(counts.rustTableSweeps).toBeGreaterThan(0);
   });
 }
+
+test('a lost chief during hard spot projection rejects the trial and verifies the next lens', async ({page})=>{
+  page.on('dialog',d=>d.accept());
+  await page.goto('./?coopt_analytics=off',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>(window as any).OptimizationMVP?.run && window.getWASMSystem?.()?.isWASMReady);
+  const data=JSON.parse(await readFile('Examples/Double Gauss F2 Reference Start.json','utf8'));
+  const spot=data.systemRequirements.find((r:any)=>r.operand==='SPOT_SIZE_ANNULAR');
+  data.systemRequirements.push({...spot,id:11,fieldScope:'1',param2:'1',wavelengthScope:'2',param1:'2',
+    op:'<=',target:200,sqpRole:'constraint'});
+  const result=await page.evaluate(async model=>{
+    const w=window as any;
+    await w.__loadAllDataObjectIntoApp(model,{filename:'F2-with-limit.json'});
+    const editor=w.meritFunctionEditor;
+    const batch=editor.calculateSpotSizeBatchViaNativeAsync.bind(editor);
+    let projected=0;
+    editor.calculateSpotSizeBatchViaNativeAsync=(rows:any[],opts:any)=>{
+      // The first check verifies the mapping on the starting prescription.
+      if (opts?.candidateRows && rows.length===1) {
+        projected++;
+        const code=projected===2 ? 'AIM_FAILED' : projected===3 ? 'TOTAL_INTERNAL_REFLECTION' : '';
+        if (code) throw Object.assign(new Error(code),{diagnostic:{code}});
+      }
+      return batch(rows,opts);
+    };
+    try {
+      const r=await w.OptimizationMVP.run({
+        method:'kkt-sqp',maxIterations:2,profile:true,kktRequirementsAsConstraints:true,
+        kktUseAutoDiff:true,kktStrictRayGridSize:32,spotRayCountFast:1024,
+        kktStrictMtfSamplingSize:32,mtfSamplingSizeFast:32,kktUseWasmPilotOptimizer:true,
+        systemRequirementsRows:model.systemRequirements,
+      });
+      const counts=w.OptimizationMVP.getLastProfile().counts;
+      const final=await w.__cooptEvaluateCommittedRequirements(model.systemRequirements);
+      return {ok:r.ok,score:r.strictValidation?.score,projected,counts,
+        total:final.reduce((s:number,row:any)=>s+row._contribution,0),limit:final.at(-1)._contribution};
+    } finally {
+      editor.calculateSpotSizeBatchViaNativeAsync=batch;
+    }
+  },data);
+  expect(result.ok).toBe(true);
+  expect(result.counts.kktUntraceableTrials).toBeGreaterThanOrEqual(2);
+  expect(result.counts.kktDirectLimitTrials).toBeGreaterThan(0);
+  expect(result.counts.kktLimitProjectionMismatches??0).toBe(0);
+  expect(result.projected).toBeGreaterThan(3);
+  expect(result.limit).toBe(0);
+  expect(result.score).toBeLessThan(70.516942);
+  expect(result.total).toBeCloseTo(result.score,5);
+});

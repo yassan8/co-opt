@@ -61,6 +61,7 @@ import { rustScore, primaryMetricKeys, dimensionOperations, requirementWasm, lim
 import { OptimizerSpotPool, rejectedSpotTrial } from './optimizer-spot-pool.ts';
 import {type ApertureLimit,followsAperture,restoreTracedEdges} from './auto-edge-limits';
 import { prepareTrialLimits } from './trial-limits';
+import { prepareSpotLimits, type TrialLimits } from './trial-spot-limits';
 import { isRmsSpot, spotJacobian } from './spot-jacobian.ts';
 import { curvatureStart } from './sqp-curvature-start.ts';
 import { runOptimizerSpotKernel } from '../src/desktop/ipc/client.ts';
@@ -6427,11 +6428,6 @@ export async function runOptimizationMVP(options = {}) {
     } catch (_) {}
   }
   const Core = getOptimizerLoop();
-  const restoreSqpFeasibility:typeof restoreFeasibility = (x,j,scales,bounds,evaluate,pairs,passes)=>
-    restoreFeasibility(x,j,scales,bounds,evaluate,pairs,passes, Core?.project_limits && ((...args)=>{
-      bumpOptimizerProfileCount('rustProjectedSteps');
-      return Core.project_limits(...args);
-    }));
   const adjustDamping = (state, update) => Core
     ? { damping: Core.damping(state.damping, update.hessianScale, update.accepted, update.gainRatio), rejectMultiplier: 2 }
     : updateAdaptiveSqpDamping(state, update);
@@ -10335,23 +10331,26 @@ export async function runOptimizationMVP(options = {}) {
       // Use a private copy only for a single, directly mapped prescription.
       // Check the first projected point against the complete evaluator before
       // enabling this path. All line search and final scores remain independent.
-      let trialLimits: ReturnType<typeof prepareTrialLimits> = null;
+      let trialLimits: TrialLimits | null = null;
       const dynamicEdges = autoRadii && useKktSqp && !multiScenario && targetConfigIds.length===1 &&
         residualItems.some(({req})=>isRequirementLimit(req) && req.operand==='ALL_EDGE_ELEMENT');
       const dimensionChecks = commonSpots && !multiScenario && targetConfigIds.length===1
         && !catVars.length && residualItems.some(({req}) => isRequirementLimit(req)
           && Object.prototype.hasOwnProperty.call(dimensionOperations,req.operand));
       const directLimits = residualItems.filter(it=>isRequirementLimit(it.req));
-      let canPrepareLimits = (singlePassSpots || dimensionChecks || dynamicEdges) && enforceRequiredLimits && !hasArithmetic
+      const spotLimits = commonSpots && !multiScenario && !hasFreeform && !autoRadii &&
+        targetConfigIds.length===1 && !catVars.length && directLimits.some(({req})=>isRmsSpot(req));
+      let canPrepareLimits = (singlePassSpots || dimensionChecks || dynamicEdges || spotLimits) && enforceRequiredLimits && !hasArithmetic
         && groupsByConfigId[String(targetConfigIds[0])]?.length === 1 && opts?.kktDirectLimits !== false;
       const projectLimits = async (candidate: number[]): Promise<number[]> => {
         const full = async () => (await evalSQPAtXUncached(candidate,null,{
           constraintsOnly:true, forceFullOperandEval:true,
         })).constraints;
         const verify = canPrepareLimits;
+        let proposed = trialLimits;
         if (canPrepareLimits) {
           canPrepareLimits = false;
-          trialLimits = prepareTrialLimits(candidate,{
+          const request: Parameters<typeof prepareTrialLimits>[1] = {
             variables:vars, config:String(targetConfigIds[0]), project:buildNativeCandidateRows,
             limits:directLimits,
             series:!catVars.length && groupsByConfigId[String(targetConfigIds[0])]?.[0]?.id==='sequential'
@@ -10364,23 +10363,30 @@ export async function runOptimizationMVP(options = {}) {
             measure:(req,rows)=>window.meritFunctionEditor.surfaceFirstOrder(req,rows),
             distortion:(req,rows)=>window.meritFunctionEditor.calculateDistortionAtMaxFieldAsync(
               req, rows, undefined, {candidate:true,projectionOnly:true}),
-          });
+          };
+          proposed = spotLimits ? prepareSpotLimits(candidate,request,{
+            editor:window.meritFunctionEditor, checkpoint, count:bumpOptimizerProfileCount,
+            pool:()=>sqpSpotPool && !sqpSpotPool.closed ? sqpSpotPool : null,
+            autoDiff:opts?.kktUseAutoDiff!==false,
+          }) : prepareTrialLimits(candidate,request);
         }
-        if (!trialLimits) return full();
+        if (!proposed) return full();
         await checkpoint();
-        const direct = await trialLimits(candidate);
+        const direct = await proposed(candidate);
         if (direct?.length===0 && !verify) bumpOptimizerProfileCount('kktUntraceableProjections');
         if (!direct) {
           // A singular trial (e.g. a vanishing pupil) need not invalidate
           // a cell mapping already verified at a regular point.
-          if (verify) trialLimits = null;
           bumpOptimizerProfileCount('kktLimitProjectionFallbacks');
           return full();
         }
         if (verify) {
           const values = await full();
-          if (values.length!==direct.length || !direct.every((v,i)=>v===values[i])) {
-            trialLimits=null;
+          // Commit the mapping only after both evaluations succeeded. An
+          // aim failure caught by the line search must never bypass the gate.
+          if (values.length===direct.length && direct.every((v,i)=>v===values[i])) {
+            trialLimits=proposed;
+          } else {
             bumpOptimizerProfileCount('kktLimitProjectionMismatches');
           }
           return values;
@@ -10388,6 +10394,8 @@ export async function runOptimizationMVP(options = {}) {
         bumpOptimizerProfileCount('kktDirectLimitTrials');
         return direct;
       };
+      if (spotLimits) projectLimits.linearize=async (point:number[],steps:number[],signed:number[])=>
+        trialLimits?.linearize?.(point,steps,signed) ?? null;
       projectLimits.batch=async (points:number[][])=>{
         if(!trialLimits) return null;
         await checkpoint();
@@ -10541,6 +10549,16 @@ export async function runOptimizationMVP(options = {}) {
           return null;
         }
       };
+
+      // A hard spot limit traces rays while projecting a proposed step,
+      // before the merit evaluation. Reject only that proposal when the
+      // chief ray is lost, including during a local re-linearization.
+      const restoreSqpFeasibility: typeof restoreFeasibility = (x, j, scales, bounds, evaluate, pairs, passes) =>
+        tryOpticalStep(() => restoreFeasibility(x, j, scales, bounds, evaluate, pairs, passes,
+          Core?.project_limits && ((...args) => {
+            bumpOptimizerProfileCount('rustProjectedSteps');
+            return Core.project_limits(...args);
+          })));
 
       const evalAugmentedResiduals = async (x: number[], lambdaVec: number[], mu: number, maxViolContext: number = 1.0) => {
         const base = await evalSQPAtX(x);
@@ -11646,7 +11664,7 @@ export async function runOptimizationMVP(options = {}) {
         if (!initialBase) throw projectionError;
         // Map the supported train on the measured design. A wide proposal
         // can reverse a gap or lose a chief ray even with valid box bounds.
-        if (canPrepareLimits && kktRequirementIneqCount && (dynamicEdges || (globalStarts && globalRestart))) {
+        if (canPrepareLimits && kktRequirementIneqCount && initialBase && (dynamicEdges || spotLimits || (globalStarts && globalRestart))) {
           await projectLimits(clampToBounds(initialX));
         }
         if (globalStarts && globalRestart) {
@@ -13997,7 +14015,8 @@ export async function runOptimizationMVP(options = {}) {
 
         let lastAlpha = 0; // Track last alpha tried for progress reporting
         const lineSearchCurrentXKey = buildKktXKey(currentX);
-        const repairEdge = restoreEdgeLimit && !preFeasible && currentConstraints.length===kktRequirementIneqCount;
+        const repairLimits = (restoreEdgeLimit || (useKktSqp && spotLimits && !!trialLimits)) &&
+          !preFeasible && currentConstraints.length===kktRequirementIneqCount;
         let triedStarts = false;
         let reachedLimits = false;
         const feasibleTrial = async (x: number[]) => {
@@ -14005,7 +14024,7 @@ export async function runOptimizationMVP(options = {}) {
           if (!enforceRequiredLimits || !currentConstraints.length) return bounded;
           let point = await restoreSqpFeasibility(bounded, hardConstraintRows, trustScales, varBounds, projectLimits,
             exactEqualityStarts);
-          if (!point && repairEdge && !triedStarts) {
+          if (!point && repairLimits && !triedStarts) {
             // A poor local linearization at a box face can miss a valid
             // start. Recompute the hard rows at the current design and at
             // the box centre, without accepting either until the full check.
@@ -14241,7 +14260,7 @@ export async function runOptimizationMVP(options = {}) {
           // constrained direction, backtracking, two restarts and gradient
           // recovery all missed, probing both sides of each coordinate at
           // the unchanged design can repeat thousands of failed projections.
-          noFeasibleStep = repairEdge && triedStarts && !reachedLimits && !accepted;
+          noFeasibleStep = repairLimits && triedStarts && !reachedLimits && !accepted;
           const allowExpensiveScoreProbe = !noFeasibleStep && (iter < kktSqpScoreProbeMaxIter
             || currentMaxViol >= kktSqpScoreProbeMinViolation);
           if (!accepted && (kktRejectStreak + 1) >= kktSqpScoreProbeRejectStreak && allowExpensiveScoreProbe) {

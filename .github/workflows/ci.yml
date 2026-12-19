@@ -128,8 +128,9 @@ jobs:
       download: ${{ steps.digests.outputs.download }}
     name: WASM, optics and browser
     runs-on: ubuntu-24.04
-    # One job runs the full Web suite, both offline engines and the full MTF series.
-    timeout-minutes: 50
+    # Includes the full Web suite, both offline engines and the full MTF
+    # series. Keep the job limit separate from per-optimization timeouts.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

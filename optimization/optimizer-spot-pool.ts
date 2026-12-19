@@ -17,11 +17,12 @@ export type SpotJob = {
 };
 
 type FieldAngle = { x: number; y: number };
-// A proposed lens may fail to aim at the requested stop point. Keep
-// this distinct from a worker failure and from a physically clipped ray.
+// A proposed lens can lose a chief or force total reflection at a
+// transmitting interface. Reject that whole trial, never just omit a ray.
 export function rejectedSpotTrial(error: unknown): boolean {
   const code = (error as {diagnostic?: {code?: string}})?.diagnostic?.code;
-  return code === 'AIM_FAILED' || code === 'REFERENCE_UNAVAILABLE' || code === 'NO_HIT';
+  return code === 'AIM_FAILED' || code === 'REFERENCE_UNAVAILABLE' ||
+    code === 'NO_HIT' || code === 'TOTAL_INTERNAL_REFLECTION';
 }
 
 export type SpotReply = { diagnostic?: {code: string; surfaceId?: string; rayId?: number; message?: string}; engine?:'native-rust'|'rust-wasm'; id: number; metrics?: Float64Array; error?: string; seeds?: [string, FieldAngle][] };

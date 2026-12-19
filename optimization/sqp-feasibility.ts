@@ -124,6 +124,7 @@ export async function restoreSqpFeasibility(
     trial: number[], jacobian: number[][] | null, scales: number[], bounds: Bounds[],
     evaluate: ((x: number[]) => Promise<number[]>) & {
         batch?: ColumnBatch;
+        linearize?: (x:number[],steps:number[],signed:number[])=>Promise<number[][]|null>;
         restore?:(...args:Parameters<Restoration>)=>Promise<ReturnType<Restoration>>;
     },
     exactEqualityStarts: ReadonlySet<number> = new Set(),
@@ -148,23 +149,29 @@ export async function restoreSqpFeasibility(
         // The step may be far from where SQP calculated its Jacobian. Re-linearize locally
         // using only hard requirements, including one-sided differences at variable bounds.
         if (pass === (jacobian ? 1 : 0) || (pass > 0 && pass % 4 === 0)) {
-            slopes = residuals.map(() => point.map(() => 0));
             const steps=point.map((v,col)=>boundedDifferenceStep(v,
                 1e-5*Math.max(1e-8,Math.abs(v),scales[col]),bounds[col]));
-            // Skip fixed cells. A missing batch slot is recomputed alone
-            // in the original order, with the original signed denominator.
-            const columns=steps.flatMap((step,i)=>step?[i]:[]);
-            const probes=columns.map(i=>{
-                const p=point.slice();
-                p[i]+=steps[i];
-                return p;
-            });
-            const batch=await evaluate.batch?.(probes);
-            for (const [index,col] of columns.entries()) {
-                const step=steps[col];
-                const sample=batch?.[index] ?? await evaluate(probes[index]);
-                if (sample.length !== residuals.length || !sample.every(Number.isFinite)) return null;
-                for (let row = 0; row < slopes.length; row++) slopes[row][col] = (sample[row] - residuals[row]) / step;
+            const local=evaluate.linearize ? await evaluate.linearize(point,steps,residuals) : null;
+            if (local && local.length===residuals.length &&
+                local.every(row=>row.length===point.length && row.every(Number.isFinite))) {
+                slopes=local;
+            } else {
+                slopes = residuals.map(() => point.map(() => 0));
+                // Skip fixed cells. A missing batch slot is recomputed alone
+                // in the original order, with the original signed denominator.
+                const columns=steps.flatMap((step,i)=>step?[i]:[]);
+                const probes=columns.map(i=>{
+                    const p=point.slice();
+                    p[i]+=steps[i];
+                    return p;
+                });
+                const batch=await evaluate.batch?.(probes);
+                for (const [index,col] of columns.entries()) {
+                    const step=steps[col];
+                    const sample=batch?.[index] ?? await evaluate(probes[index]);
+                    if (sample.length !== residuals.length || !sample.every(Number.isFinite)) return null;
+                    for (let row = 0; row < slopes.length; row++) slopes[row][col] = (sample[row] - residuals[row]) / step;
+                }
             }
         }
 

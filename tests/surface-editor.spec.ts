@@ -1570,6 +1570,36 @@ test('multi-zone saved design, physical radius selector, three merit functions a
   expect((await zoneValues(page))[0].value).toBeCloseTo(20,8);
   await selector.selectOption('zone:z2');
   expect((await zoneValues(page))[0].value).toBeCloseTo(22,8);
+  // An explicit read can arrive while a scheduled sweep is still
+  // evaluating the previous zone. Hold that sweep at an operand without
+  // relying on worker speed, requestIdleCallback or a timeout.
+  const overlapping=await page.evaluate(async()=>{
+    const w=window as any, table=w.systemRequirementsEditor, merit=w.meritFunctionEditor;
+    await table._evaluationPromise;
+    const batch=merit.parallelSurfaceConditions;
+    let release!:()=>void, signal!:()=>void;
+    const entered=new Promise<void>(resolve=>{signal=resolve;});
+    const held=new Promise<void>(resolve=>{release=resolve;});
+    merit.parallelSurfaceConditions=async function(...args:any[]){
+      merit.parallelSurfaceConditions=batch;
+      signal();
+      await held;
+      return batch.apply(this,args);
+    };
+    const previous=table.evaluateAndUpdateNow({reason:'scheduled'});
+    await entered;
+    const rows=table.getData().map((row:any)=>({...row}));
+    rows[0].param4='zone:z1';
+    table.setData(rows);
+    const read=table.evaluateAndUpdateNow({reason:'update-button'});
+    release();
+    await read;
+    const {param4:inner,current:value}=table.getData()[0];
+    await previous;
+    return {inner,value};
+  });
+  expect(overlapping.inner).toBe('zone:z1');
+  expect(overlapping.value).toBeCloseTo(20,8);
 });
 
 test('multi-zone power profiles separate the two slopes and preserve longitudinal aberration',async({page},info)=>{
