@@ -1,15 +1,29 @@
 import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
-import {measureRequirements,compareRequirements} from '../diagnostics/ci/requirement-cases.mjs';
+import {measureRequirements,compareRequirements,measureMixedRequirements} from '../diagnostics/ci/requirement-cases.mjs';
 import {compareMerit} from '../diagnostics/cross-tool/merit.mjs';
 
 test('every available design requirement uses the reviewed Web values', async ({page}) => {
+  test.setTimeout(150000);
   await page.goto('./',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>!!(window as any).getWASMSystem?.()?.isWASMReady && !!(window as any).meritFunctionEditor);
   const michelson = JSON.parse(readFileSync('Examples/Michelson_Interferometer.json','utf8'));
   const values = await page.evaluate(measureRequirements,michelson);
-  expect(compareRequirements(values, false).operands).toBe(85);
+  expect(compareRequirements(values, false)).toMatchObject({operands:85,pairs:3570});
   expect(compareMerit(values)).toMatchObject({operands:61,comparisons:80});
+  const model=JSON.parse(readFileSync('Examples/Double Gauss F2 Reference Start.json','utf8'));
+  for (const method of ['kkt-sqp','al-gn']) {
+    const report=await page.evaluate(measureMixedRequirements,{model,cases:values.cases,method});
+    expect(report.operands).toBe(67);
+    expect(report.score).toBeCloseTo(report.measured,6);
+  }
+  // The bound reads the first spot and a thickness. Moving back into the
+  // admissible interval must not recompute the unrelated wavefront.
+  const pair={names:['ZERN_COEFF','REQMATH'],hard:'REQMATH',op:'='};
+  const probe=await page.evaluate(measureMixedRequirements,{model,cases:values.cases,pair});
+  expect(probe.pairResult.skipped).toBeGreaterThan(0);
+  expect(probe.formulaError).toBeLessThan(1e-8);
+  expect(probe.score).toBeCloseTo(probe.measured,7);
 });
 
 test('HFOV follows the active fields and REQMATH uses the new product', async ({page}) => {

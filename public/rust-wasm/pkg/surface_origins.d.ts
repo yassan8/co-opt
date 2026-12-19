@@ -411,6 +411,12 @@ export function requirement_route(data: Float64Array, frequency: number, axis: n
 
 export function requirement_route_pair(opl_a: number, opl_b: number, a: number, b: number): Float64Array;
 
+/**
+ * One detector hit list, followed by (lp/mm, axis) pairs. The first eight
+ * outputs are independent of spatial frequency and are computed once.
+ */
+export function requirement_route_series(data: Float64Array, queries: Float64Array): Float64Array;
+
 export function requirement_seidel_sum(values: Float64Array): number;
 
 export function requirement_spot(xy: Float64Array, x: number, y: number, scale: number): Float64Array;
@@ -805,6 +811,7 @@ export interface InitOutput {
     readonly requirement_restore: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number) => [number, number];
     readonly requirement_route: (a: number, b: number, c: number, d: number) => [number, number];
     readonly requirement_route_pair: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly requirement_route_series: (a: number, b: number, c: number, d: number) => [number, number];
     readonly requirement_seidel_sum: (a: number, b: number) => number;
     readonly requirement_spot: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly requirement_statistics: (a: number, b: number, c: number) => [number, number];

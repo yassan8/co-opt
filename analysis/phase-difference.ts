@@ -29,6 +29,18 @@ function parameters(row:PhaseRow){
   return {wavelengthNm,detectorMm};
 }
 
+function bandWeights(config:Configuration,wavelengthNm:number[],optional=false){
+  const spec=config.importedSourceSpectrum;
+  return wavelengthNm.map((nm,k)=>{
+    const w=spec?.length?interpolateSpectrum(spec,nm,p=>p.powerWPerNm,NaN):1;
+    if(!Number.isFinite(w)||w<0){
+      if(optional)return NaN;
+      throw Error(`${nm} nm / 分光強度が未定義です。 Missing spectral weight.`);
+    }
+    return w*(k===0||k===wavelengthNm.length-1?.5:1);
+  });
+}
+
 export function phaseRequest(config:Configuration,row:PhaseRow){
   const paths=compileSubsystemPaths(config,true);
   const exclusive=paths.map((p,i)=>p.groupIds.filter(id=>!paths[1-i].groupIds.includes(id)));
@@ -60,14 +72,9 @@ export function phaseRequest(config:Configuration,row:PhaseRow){
     if(!(v>0&&Number.isFinite(v)))throw Error(`${nm} nm / ${m} / 屈折率がありません。 Missing index.`);
     return v;
   }));
-  const spec=config.importedSourceSpectrum;
-  const sourceWeighted=row.operand==='PHASE_RMS'&&!!spec?.length;
-  const weights=wavelengthNm.map((nm,k)=>{
-    if(row.operand!=='PHASE_RMS')return 1;
-    const w=sourceWeighted?interpolateSpectrum(spec,nm,p=>p.powerWPerNm,NaN):1;
-    if(!Number.isFinite(w)||w<0)throw Error(`${nm} nm / 分光強度が未定義です。 Missing spectral weight.`);
-    return w*(k===0||k===wavelengthNm.length-1?.5:1);
-  });
+  const rms=row.operand==='PHASE_RMS';
+  const sourceWeighted=rms&&!!config.importedSourceSpectrum?.length;
+  const weights=rms?bandWeights(config,wavelengthNm):wavelengthNm.map(()=>1);
   const [measurement,reference]=order.map(i=>exclusive[i].map(name).join(' → '));
   return {measurement,reference,sourceWeighted,request:{version:1,op:'phaseSpectrum',arms,wavelengthNm,indices,weights,detectorMm}};
 }
@@ -79,6 +86,39 @@ export function calculatePhase(config:Configuration,row:PhaseRow,kernel:any):Spe
   if(!Number.isFinite(value))throw Error('Invalid spectral phase.');
   usedRequirementKernel(row.operand);
   return {...result,value,backend,measurement,reference,sourceWeighted,detector:request.detectorMm};
+}
+
+// The cache belongs to one resolved configuration at one optimizer point.
+// For the same arm, detector and wavelength grid, the weights affect RMS
+// only. PV still includes all wavelengths, even if their power is zero.
+export function phaseMerit(config:Configuration,row:PhaseRow,kernel:any,cache:Map<string,number>){
+  const single=row.operand==='PHASE_DIFF';
+  const key=JSON.stringify([row.param1,row.param2,row.param3,row.param4,row.param5]
+    .map(v=>String(v??'').trim()));
+  const wanted=row.operand+key;
+  if(!cache.has(wanted)){
+    const {request}=phaseRequest(config,row);
+    let haveRms=row.operand==='PHASE_RMS';
+    if(row.operand==='PHASE_PV'){
+      const weights=bandWeights(config,request.wavelengthNm,true);
+      const total=weights.reduce((a,b)=>a+b,0);
+      if(total>0&&Number.isFinite(total)){
+        request.weights=weights;
+        haveRms=true;
+      }
+    }
+    const {result}=invokeSurfaceSync({...request,summaryOnly:true},kernel) as {result:Band};
+    usedRequirementKernel('phaseSpectrum');
+    if(single)cache.set(wanted,result.difference);
+    else {
+      cache.set('PHASE_PV'+key,result.pv);
+      if(haveRms)cache.set('PHASE_RMS'+key,result.rms);
+    }
+  }
+  const value=cache.get(wanted);
+  if(value==null||!Number.isFinite(value))throw Error('Invalid spectral phase.');
+  usedRequirementKernel(row.operand);
+  return value;
 }
 
 export function phaseCsv(s:Spectrum){

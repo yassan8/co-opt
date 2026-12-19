@@ -17,6 +17,7 @@
     "verify:optics": "node --import tsx diagnostics/psf-mtf-reference-verification.mjs && node --import tsx diagnostics/ci/optics.mjs",
     "verify:diagrams": "node diagnostics/ci/likec4.mjs",
     "verify:offline": "playwright test --config playwright.desktop.config.ts",
+    "verify:requirement-pairs": "node diagnostics/optimizer/requirement-pairs.mjs",
     "verify:browser": "playwright test --config playwright.ci.config.ts",
     "glass:prepare": "node scripts/prepare-rii.mjs",
     "glass:audit": "node scripts/prepare-rii.mjs --audit",

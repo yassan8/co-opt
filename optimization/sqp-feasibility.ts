@@ -1,6 +1,30 @@
 import type { ColumnBatch, Restoration } from './trial-series';
 import { equalityTolerance } from '../data/requirement-comparison.ts';
 
+// A feasibility probe only needs hard rows and earlier values that
+// those rows read. Keep every expansion of a referenced row in the
+// same scenario. A forward or missing reference must still fail.
+export function constraintInputs<T extends {req:Record<string,any>; scenarioId?:string|null}>(
+  items:T[], limit:(row:T['req'])=>boolean,
+): T[] {
+  const required:T[]=[];
+  const sources=new Map<string,Set<string>>();
+  for (let i=items.length-1;i>=0;i--) {
+    const item=items[i], row=item.req;
+    const scenario=String(item.scenarioId??'');
+    let needed=sources.get(scenario);
+    if (!limit(row) && !needed?.has(String(row.id??'').trim())) continue;
+    required.push(item);
+    if (row.operand!=='REQMATH') continue;
+    if (!needed) sources.set(scenario,needed=new Set());
+    for (const cell of [row.param1,row.param3]) {
+      const key=String(cell??'').trim();
+      if (key) needed.add(key);
+    }
+  }
+  return required.reverse();
+}
+
 // A single equality in the editor has two signed limits, including any user tolerance.
 // Its opposite normals must not enter the same active-set linear system.
 export function requirementConstraintResiduals(op: string, current: number, target: number, tolerance: number): number[] {

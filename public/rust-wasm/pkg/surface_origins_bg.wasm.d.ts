@@ -122,6 +122,7 @@ export const requirement_profile: (a: number, b: number, c: number, d: number, e
 export const requirement_restore: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number) => [number, number];
 export const requirement_route: (a: number, b: number, c: number, d: number) => [number, number];
 export const requirement_route_pair: (a: number, b: number, c: number, d: number) => [number, number];
+export const requirement_route_series: (a: number, b: number, c: number, d: number) => [number, number];
 export const requirement_seidel_sum: (a: number, b: number) => number;
 export const requirement_spot: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const requirement_statistics: (a: number, b: number, c: number) => [number, number];

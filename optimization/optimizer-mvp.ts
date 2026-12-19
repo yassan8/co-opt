@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { lensLimitsError, intersectLensLimits } from '../data/lens-constraints';
 import {isZoneMetric,zoneKeys} from '../data/zone-operands';
+import {isConnectedOperand} from '../data/connected-operand-definitions';
 import { GlobalStarts } from './global-starts';
 import { withMeritContext } from './merit-context';
 import { storageGetItem } from '../utils/local-storage-gateway.ts';
@@ -87,7 +88,7 @@ import {
 import { equalityTolerance } from '../data/requirement-comparison.ts';
 import { boundedAlStep } from './al-gauss-newton.ts';
 import { displayRms, interiorStart, requirementRole, spotRmsWeight } from './sqp-spot-objective.ts';
-import { boundedDifferenceStep, probeDifference, needsSqpRelinearization, requirementConstraintResiduals, restoreSqpFeasibility as restoreFeasibility, solveBoxSqpStep } from './sqp-feasibility.ts';
+import { constraintInputs, boundedDifferenceStep, probeDifference, needsSqpRelinearization, requirementConstraintResiduals, restoreSqpFeasibility as restoreFeasibility, solveBoxSqpStep } from './sqp-feasibility.ts';
 import {
   initializeAdaptiveSqpDamping,
   withColumnDamping,
@@ -668,7 +669,7 @@ function hasAsyncPreferredRequirementOperands(requirementRows = []) {
     const operand = String(row.operand ?? '').trim();
     const weight = Number(row.weight ?? 1);
     if (!enabled || !operand || !(Number.isFinite(weight) && weight > 0)) continue;
-    if (asyncPreferredOperands.has(operand)) {
+    if (asyncPreferredOperands.has(operand) || isConnectedOperand(operand)) {
       return true;
     }
   }
@@ -934,7 +935,7 @@ async function prefetchOptimizerAsyncRequirementGroups(editor, items, operandVal
             const routeValues = await editor.calculatePortRouteOperandsBatchAsync(routeEntries.map((entry) => entry.opObj));
             if (!Array.isArray(routeValues) || routeValues.length !== routeEntries.length) continue;
             for (let index = 0; index < routeEntries.length; index++) {
-              const value = Number(routeValues[index]);
+              const value = routeValues[index];
               if (!Number.isFinite(value)) continue;
               operandValueCache.set(routeEntries[index].cacheKey, value);
               prefetchedValues += 1;
@@ -3681,6 +3682,8 @@ function normalizeRequirementRow(raw, systemConfig, activeConfigId) {
     param3: r.param3,
     param4: r.param4,
     param5: r.param5,
+    routeFieldIndex: r.routeFieldIndex,
+    routeSpectrumIndex: r.routeSpectrumIndex,
     fieldScope: r.fieldScope,
     wavelengthScope: r.wavelengthScope,
     sqpRole: r.sqpRole,
@@ -3937,6 +3940,8 @@ function evaluateRequirementsAllScenarios({
         param3: r.param3,
         param4: r.param4,
         param5: r.param5,
+        routeFieldIndex: r.routeFieldIndex,
+        routeSpectrumIndex: r.routeSpectrumIndex,
         target: r.target,
         weight: r.weight
       };
@@ -4091,6 +4096,8 @@ function evaluateRequirementsAllConfigsAllScenarios({
         param3: r.param3,
         param4: r.param4,
         param5: r.param5,
+        routeFieldIndex: r.routeFieldIndex,
+        routeSpectrumIndex: r.routeSpectrumIndex,
         target: r.target,
         weight: r.weight
       };
@@ -7961,6 +7968,8 @@ export async function runOptimizationMVP(options = {}) {
           param3: r?.param3,
           param4: r?.param4,
           param5: r?.param5,
+          routeFieldIndex: r?.routeFieldIndex,
+          routeSpectrumIndex: r?.routeSpectrumIndex,
           target: r?.target,
           weight: r?.weight
         };
@@ -9639,6 +9648,8 @@ export async function runOptimizationMVP(options = {}) {
       // Coarse buckets can merge adjacent line-search trials and even the
       // finite-difference pair. An expression must see its own candidate.
       const hasArithmetic = expandedRequirements.some(r => r.operand === 'REQMATH');
+      const directLimits = residualItems.filter(it=>isRequirementLimit(it.req));
+      const limitInputs = hasArithmetic ? constraintInputs(residualItems,isRequirementLimit) : directLimits;
       const usesFieldTable = expandedRequirements.some(r => r.operand === 'HFOV');
       const kktApproxEvalCacheEnabled = !escapeCount && !enforceRequiredLimits && !hasArithmetic && !usesFieldTable
         && opts?.kktApproxEvalCache === true;
@@ -9652,11 +9663,11 @@ export async function runOptimizationMVP(options = {}) {
       const kktPriorityOperandTopK = Number.isFinite(Number(opts?.kktPriorityOperandTopK))
         ? Math.max(1, Math.floor(Number(opts.kktPriorityOperandTopK)))
         : 12;
-      const kktNeighborOperandCacheEnabled = !hasArithmetic && !usesFieldTable && opts?.kktNeighborOperandCache !== false;
+      const kktNeighborOperandCacheEnabled = !hasArithmetic && !usesFieldTable && !autoRadii && opts?.kktNeighborOperandCache !== false;
       const kktNeighborOperandCacheMax = Number.isFinite(Number(opts?.kktNeighborOperandCacheMax))
         ? Math.max(64, Math.floor(Number(opts.kktNeighborOperandCacheMax)))
         : 2048;
-      const kktNeighborOperandCache = new Map<string, number>();
+      const kktNeighborOperandCache = new Map<string, {point:string; sampling:unknown; value:number}>();
       const kktOperandPriorityScores = new Map<string, number>();
       let kktPriorityOperandKeys = new Set<string>();
       let kktForceFullOperandSweep = true;
@@ -10002,20 +10013,39 @@ export async function runOptimizationMVP(options = {}) {
           if (shouldStopKKT() && !taPool?.closed) taPool?.dispose('stop');
         }, 50);
       }
-      const spotGroups = Array.from(optimizerSpotGroups(residualItems, new Map()).values());
+      const spotRequests = Array.from(optimizerSpotGroups(residualItems, new Map()).values());
+      // Keep unsupported launches in the ordinary merit evaluator. A
+      // single angle or intermediate target must not close the pool for
+      // all eligible image-height conditions of that wavelength.
+      const singleTrain=targetConfigIds.length===1 && !multiScenario && groupsByConfigId[targetConfigIds[0]]?.length===1;
+      const spotGroups = (commonSpots || !singleTrain) ? spotRequests : spotRequests.map(group=>group.filter(({item})=>{
+        const cfgId=String(item.configId);
+        const data=groupsByConfigId[cfgId]?.[0]?.rows;
+        return window.meritFunctionEditor?.supportsLegacySpotBatch?.({...item.req,configId:cfgId},data);
+      })).filter(group=>group.length);
+      const deferredSpots=spotRequests.reduce((n,g)=>n+g.length,0)-spotGroups.reduce((n,g)=>n+g.length,0);
+      if (deferredSpots) bumpOptimizerProfileCount('spotCompatibilityRows',deferredSpots);
       const parallelOperands = new Set<string>([...primaryMetricKeys, ...Object.keys(dimensionOperations),
         'EFFL', 'PP1', 'PP2', 'DIST', 'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT',
         'TA_RMS_UM', 'TOT3_PETZ', 'TOT_LCA']);
       const fastSampling = (globalThis as any).__cooptMeritFastMode;
       const nativeSpotHost = hasOpticalHost();
-      if ((nativeSpotHost || (opticalWorkersEnabled() && navigator.hardwareConcurrency > 1))
-          && fastSampling?.enabled && targetConfigIds.length === 1 && !multiScenario
-          && groupsByConfigId[targetConfigIds[0]]?.length === 1
+      // For short Web runs the in-process surface kernel has the same AD
+      // but costs less than starting workers. Keep the native batch and
+      // the legacy angle solver (which requires a worker for AD).
+      const spotJobs = spotGroups.reduce((sum,g)=>sum+g.length,0);
+      const smallWebSweep = !nativeSpotHost && commonSpots && spotJobs>0
+        && spotJobs*activeSpotRayCount*maxIterations<=2048;
+      if (smallWebSweep) countKkt('singleThreadSpotSweeps');
+      if ((nativeSpotHost || (!smallWebSweep && opticalWorkersEnabled() && navigator.hardwareConcurrency > 1))
+          && fastSampling?.enabled && singleTrain
           && (groupsByConfigId[targetConfigIds[0]][0]?.rows?.every(row => String(row.surfType).toLowerCase() === 'spherical')
             || commonSpots)
           && !(window as any).__cooptDisableRequirementRustFirst
-          && spotGroups.length > 0 && spotGroups.every(g => g.length > 1)
-          && residualItems.every(it => !it.scenarioId && parallelOperands.has(it.req.operand))) {
+          // Only the optical jobs enter the pool. An unrelated row (or a
+          // single-field wavelength) must not disable the other pupils.
+          && spotGroups.length > 0 && (nativeSpotHost || !commonSpots || spotJobs>1)
+          && spotGroups.every(g=>g.every(({item})=>!item.scenarioId))) {
         openSpotPool(fastSampling.imageHeightAngleSeeds);
       }
       let checkReferences = false;
@@ -10089,6 +10119,7 @@ export async function runOptimizationMVP(options = {}) {
           forceFullOperandEval?: boolean;
           constraintsOnly?: boolean;
           nonSpotRows?: typeof residualItems;
+          formulaInputs?: ReadonlyMap<object,number>;
           glassCeiling?: number;
           priorityOperandKeys?: Set<string> | null;
           mtfOperandKeys?: Set<string> | null;
@@ -10162,9 +10193,16 @@ export async function runOptimizationMVP(options = {}) {
             else setDesignVariableValue(activeCfg, varId, newVal);
           }
 
+          // The low-priority tail must not carry a value from a different
+          // prescription. A rounded key erases small finite differences.
+          const cachePoint = kktNeighborOperandCacheEnabled && !evalPolicy?.nonSpotRows
+            ? withGlassKey(xClamped.join('|')) : null;
+          const sampling = (globalThis as any).__cooptMeritFastMode;
           const refs = hasArithmetic ? referencePass(expandedRequirements) : null;
-          const items = evalPolicy?.nonSpotRows ?? (evalPolicy?.constraintsOnly && !refs
-            ? residualItems.filter(it => isRequirementLimit(it.req)) : residualItems);
+          const items = evalPolicy?.nonSpotRows ?? (evalPolicy?.constraintsOnly ? limitInputs : residualItems);
+          if (evalPolicy?.constraintsOnly && hasArithmetic && limitInputs.length<residualItems.length) {
+            countKkt('kktSkippedFormulaProbeRows',residualItems.length-limitInputs.length);
+          }
           const totals = meritSweep(items.length);
           const operandValueCache = seededOperandValues instanceof Map
             ? new Map<string, number>(seededOperandValues)
@@ -10185,15 +10223,33 @@ export async function runOptimizationMVP(options = {}) {
               && ['MTFT', 'MTFS', 'MTFA'].includes(operand)
               && weight > 0);
           });
+          const prefetchSpots=async()=>{
+            // Legacy spherical launches may use different pupil retries.
+            // Use their slopes only after the nominal rows match. Retain
+            // the editor's ray selection for every candidate and check.
+            if (commonSpots && !evalPolicy?.constraintsOnly && !evalPolicy?.nonSpotRows && sqpSpotPool && !sqpSpotPool.closed
+                && spotGroups.every(g=>g.every(e=>!operandValueCache.has(e.cacheKey)))) {
+              const columns = await parallelSpots([undefined]);
+              columns?.[0].forEach((value, key) => operandValueCache.set(key, value));
+            }
+            await prefetchOptimizerSpotRequirementGroups(editor, items, operandValueCache, checkpoint);
+          };
+          // If the required pupil cannot be traced, the candidate cannot
+          // be accepted. Do not start expensive MTF, wavefront or fan work
+          // on it. Glass screening still gets its inexpensive bound first.
+          const checkPupilFirst=commonSpots && evalPolicy?.glassCeiling===undefined
+            && !evalPolicy?.nonSpotRows && !evalPolicy?.constraintsOnly && spotGroups.length>0;
+          const mtfSeeded=operandValueCache.size>0;
+          if (checkPupilFirst) await prefetchSpots();
           const prefetchMtf = async () => {
-            if (!hasMtfResidualItems || operandValueCache.size > 0) return;
+            if (!hasMtfResidualItems || mtfSeeded) return;
             const mtfPrefetchStartedAt = nowMs();
             try {
               const candidateRowsByConfig = buildNativeCandidateRows(xClamped);
               if (candidateRowsByConfig) {
                 const mtfSeededValues = await evalMtfOperandValuesNativeBatch(
                   [candidateRowsByConfig],
-                  mtfOperandKeys,
+                  evalPolicy?.constraintsOnly ? new Set(items.map(optimizerOperandCacheKey)) : mtfOperandKeys,
                 );
                 const mtfMap = Array.isArray(mtfSeededValues) ? mtfSeededValues[0] : null;
                 if (mtfMap instanceof Map && mtfMap.size > 0) {
@@ -10251,17 +10307,18 @@ export async function runOptimizationMVP(options = {}) {
             }
             // Other operands (e.g. DIST) may already have been prefetched.
             // Only a seeded spot column should bypass the worker batch.
-            if (!evalPolicy?.constraintsOnly && !evalPolicy?.nonSpotRows && sqpSpotPool && !sqpSpotPool.closed
-                && spotGroups.every(g=>g.every(e=>!operandValueCache.has(e.cacheKey)))) {
-              const columns = await parallelSpots([undefined]);
-              columns?.[0].forEach((value, key) => operandValueCache.set(key, value));
-            }
-            await prefetchOptimizerSpotRequirementGroups(editor, items, operandValueCache, checkpoint);
+            if (!checkPupilFirst) await prefetchSpots();
           } finally {
             // All work on this candidate must finish before restoring its tables.
             if (overlapSpot) await mtfDone;
           }
-          for (const [index, it] of items.entries()) {
+          // Only finite-difference probes may carry tangent values. Feed
+          // them to REQMATH in the original order, without counting their
+          // weighted residuals a second time or tracing their rays again.
+          const sources = refs && evalPolicy?.nonSpotRows && evalPolicy.formulaInputs;
+          const included = sources?.size ? new Set(items) : null;
+          const ordered = included ? residualItems.filter(it=>included.has(it) || sources!.has(it)) : items;
+          for (const [index, it] of ordered.entries()) {
             await checkpoint();
             const r = it?.req;
             if (!r || !r.enabled || !r.operand) continue;
@@ -10269,6 +10326,12 @@ export async function runOptimizationMVP(options = {}) {
             const w = Math.max(0, toFiniteNumber(r.weight, 1)) * Math.max(0, toFiniteNumber(it?.scenarioWeight, 1));
             if (!(w > 0)) continue;
 
+            if (sources && sources.has(it)) {
+              const raw=sources.get(it)!;
+              refs!.record(r,it.scenarioId,raw,Number.isFinite(raw) ? computeViolationAmount(r.op,raw,r.target,r.tol) : null);
+              countKkt('kktFormulaAdInputs');
+              continue;
+            }
             const cfgId = String(it?.configId ?? '');
             if (it?.scenarioId) overrideMap[cfgId] = String(it.scenarioId);
             else delete overrideMap[cfgId];
@@ -10282,23 +10345,25 @@ export async function runOptimizationMVP(options = {}) {
               param3: r.param3,
               param4: r.param4,
               param5: r.param5,
+              routeFieldIndex: r.routeFieldIndex,
+              routeSpectrumIndex: r.routeSpectrumIndex,
               target: r.target,
               weight: r.weight
             };
             refs?.bind(r, opObj, it.scenarioId);
 
             const opCacheKey = optimizerOperandCacheKey(it);
-            const canUseNeighborCache = kktNeighborOperandCacheEnabled
+            const prior = cachePoint===null ? undefined : kktNeighborOperandCache.get(opCacheKey);
+            const canUseNeighborCache = prior && prior.point===cachePoint && prior.sampling===sampling
               && !(enforceRequiredLimits && isRequirementLimit(r))
               && !forceFullOperandEval
               && priorityOperandKeys instanceof Set
               && !priorityOperandKeys.has(opCacheKey)
-              && kktNeighborOperandCache.has(opCacheKey)
               && !operandValueCache.has(opCacheKey);
             let currentRaw = operandValueCache.has(opCacheKey)
               ? operandValueCache.get(opCacheKey)
               : canUseNeighborCache
-                ? kktNeighborOperandCache.get(opCacheKey)
+                ? prior.value
                 : hasHeavyAsyncRequirementOperands && typeof editor.calculateOperandValueAsync === 'function'
                   ? await editor.calculateOperandValueAsync(opObj)
                   : editor.calculateOperandValue(opObj);
@@ -10309,7 +10374,7 @@ export async function runOptimizationMVP(options = {}) {
               if (evalPolicy?.constraintsOnly && !isRequirementLimit(r)) continue;
             }
             if (!s.ok) kktNeighborOperandCache.delete(opCacheKey);
-            else if (kktNeighborOperandCacheEnabled && !evalPolicy?.nonSpotRows) kktNeighborOperandCache.set(opCacheKey,s.current);
+            else if (cachePoint!==null) kktNeighborOperandCache.set(opCacheKey,{point:cachePoint,sampling,value:s.current});
             totals.add(index,r,cfgId,s.current,w,opCacheKey);
           }
           ({objective,requirementScore,residuals,constraints}=totals.finish(readings));
@@ -10394,7 +10459,6 @@ export async function runOptimizationMVP(options = {}) {
       const dimensionChecks = commonSpots && !multiScenario && targetConfigIds.length===1
         && !catVars.length && residualItems.some(({req}) => isRequirementLimit(req)
           && Object.prototype.hasOwnProperty.call(dimensionOperations,req.operand));
-      const directLimits = residualItems.filter(it=>isRequirementLimit(it.req));
       const spotLimits = commonSpots && !multiScenario && !hasFreeform && !autoRadii &&
         targetConfigIds.length===1 && !catVars.length && directLimits.some(({req})=>isRmsSpot(req));
       const allowLimits = (singlePassSpots || dimensionChecks || dynamicEdges || spotLimits || glassProjection)
@@ -12248,7 +12312,7 @@ export async function runOptimizationMVP(options = {}) {
         penaltyMu: number,
         maxViolContext: number,
       ): Promise<number[][] | null> => withKktFiniteDifferenceMtfSampling(async () => {
-        if (sqpSpotPool && !sqpSpotPool.closed && candidatePoints.length) {
+        if (commonSpots && sqpSpotPool && !sqpSpotPool.closed && candidatePoints.length) {
           const designs = candidatePoints.map(point => buildNativeCandidateRows(clampToBounds(point)));
           if (designs.every(Boolean)) {
             const columns = await parallelSpots(designs);
@@ -13452,8 +13516,10 @@ export async function runOptimizationMVP(options = {}) {
           } else {
             lastAnalytic = false;
             const surfaceAd = commonSpots && targetConfigIds.length===1 && !multiScenario && spotGroups.length>0;
-            if ((useKktSqp || projectedAl) && opts?.kktUseAutoDiff !== false && (powerObjectives || surfaceAd || (sqpSpotPool && !sqpSpotPool.closed))
-                && !kktHasMtfResidualItems) {
+            // Without signed limits AL-GN has exactly the same residual rows.
+            // No multiplier or penalty transform is needed in that case.
+            if ((useKktSqp || projectedAl || !currentConstraints.length) && opts?.kktUseAutoDiff !== false
+                && (powerObjectives || surfaceAd || (sqpSpotPool && !sqpSpotPool.closed))) {
               const t = nowMs();
               let reason = 'error';
               const pool = sqpSpotPool?.closed ? null : sqpSpotPool;
@@ -13473,8 +13539,8 @@ export async function runOptimizationMVP(options = {}) {
                     if (batch) bumpOptimizerProfileCount('kktScalarProbes',batch.filter(Boolean).length);
                     return batch;
                   },
-                  otherRows: surfaceAd && !hasArithmetic && !hasFreeform && residualItems.every(it=>parallelOperands.has(it.req.operand))
-                    ? async (point,rows,refine=false)=>{
+                  otherRows: targetConfigIds.length===1 && !multiScenario
+                    ? async (point,rows,refine=false,formulaInputs)=>{
                         // Reuse only the verified mapping of the same hard rows.
                         // Never reuse a value between two projected prescriptions.
                         if (trialLimits && rows.length===directLimits.length && rows.every((row,i)=>row===directLimits[i])) {
@@ -13500,10 +13566,14 @@ export async function runOptimizationMVP(options = {}) {
                           seeded=new Map(fans.map((it,i)=>[optimizerOperandCacheKey(it),values[i]]));
                           countKkt('kktTaRefinedColumns');
                         }
-                        const scalar=await evalSQPAtXUncached(point,seeded,{nonSpotRows:rows,forceFullOperandEval:true});
+                        const scalar=await evalSQPAtXUncached(point,seeded,{nonSpotRows:rows,formulaInputs,forceFullOperandEval:true});
                         return scalar.residuals.concat(scalar.constraints);
                       } : undefined,
                 });
+                if (!commonSpots && pool && (result.subsetReason ?? result.reason)==='nominal-mismatch') {
+                  pool.dispose();
+                  countKkt('spotLaunchMismatches');
+                }
                 if (result.jacobian) {
                   J = result.jacobian;
                   rayNormal = result.normal ?? null;
@@ -13516,9 +13586,11 @@ export async function runOptimizationMVP(options = {}) {
                       for(let j=0;j<n;j++) rayNormal[i][j]+=row[i]*row[j];
                   }
                   lastAnalytic = true;
-                  powerAd = !!result.adPowerRows;
+                  // A mixed scalar model still needs the ordinary damping
+                  // and lookahead. Reserve the power step for optical-only AD.
+                  powerAd = !!result.adPowerRows && !result.fdScalarRows;
                   if (!kktRejectStreak) center = result.center;
-                  if (powerAd) bumpOptimizerProfileCount('kktAdPowerRows',result.adPowerRows);
+                  if (result.adPowerRows) bumpOptimizerProfileCount('kktAdPowerRows',result.adPowerRows);
                   jacobianColumnSupports = buildSupportsFromJacobian(J, m, n, kktFdSupportThreshold);
                   bumpOptimizerProfileCount('kktAdJacobianCalls');
                   bumpOptimizerProfileCount('kktAdColumns', n);
@@ -13528,7 +13600,7 @@ export async function runOptimizationMVP(options = {}) {
                   if (result.fdScalarRows) bumpOptimizerProfileCount('kktScalarFdRows',result.fdScalarRows);
                   if (result.fdSpotRows || result.fdDistortionRows || result.fdScalarRows) bumpOptimizerProfileCount('kktMixedJacobianCalls');
                   if (surfaceAd) bumpOptimizerProfileCount('kktAdSurfaceRows', result.adSpotRows);
-                  else if (!pool?.native) bumpOptimizerProfileCount('kktAdWasmJobs', spotGroups.length);
+                  else if (result.adSpotRows && pool && !pool.native) bumpOptimizerProfileCount('kktAdWasmJobs', spotGroups.length);
                 } else {
                   reason = result.reason || 'unavailable';
                 }

@@ -33,6 +33,7 @@ const numericalCalls = new Set([
   'OptimizerLoop.recovery_probe',
   'OptimizerLoop.relinearize',
   'run_native_distortion_wasm_json',
+  'run_native_seidel_wasm_json',
   'solve_linear_system',
   'solve_spd_linear_system',
   'build_normal_equations',
@@ -121,6 +122,11 @@ function shortFan(name:string, args?:readonly any[]): boolean | undefined {
 
 export function shortPacket(name:string, input:Uint8Array, args?:readonly any[]) {
   if (typeof window==='undefined') return null;
+  // A Seidel evaluation returns totals and per-surface data. Keep the
+  // synchronous fast path for compact prescriptions only. For large
+  // constraint repairs, avoid a shared-buffer timeout and duplicate work.
+  if(name==='run_native_seidel_wasm_json' && input.byteLength>16384) return null;
+  if(name==='requirement_restore' && input.byteLength>4096 && args?.[9]?.length) return null;
   const fan=shortFan(name,args);
   if (!(fan ?? (shortCalls.test(name)||numericalCalls.has(name)))) return null;
   try{

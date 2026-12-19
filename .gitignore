@@ -67,5 +67,6 @@ co-opt-personal-glass*.json
 /.tmp/incoming/
 /.tmp/release/
 /.tmp/software-validation/
+/.tmp/requirement-pairs-*/
 
 /crates/*/target/

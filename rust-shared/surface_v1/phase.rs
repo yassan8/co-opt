@@ -36,6 +36,8 @@ struct Request {
     indices: Vec<Vec<f64>>,
     detector_mm: [f64; 2],
     weights: Vec<f64>,
+    #[serde(default)]
+    summary_only: bool,
 }
 struct Hit {
     camera: [D; 2],
@@ -284,7 +286,7 @@ pub fn api(input: &Value) -> Result<Value> {
             return Err(issue("INVALID_INPUT", "Invalid aperture or surface frame"));
         }
     }
-    let mut samples = Vec::with_capacity(n);
+    let mut samples = Vec::with_capacity(if q.summary_only { 0 } else { n });
     let mut phases = Vec::with_capacity(n);
     for (i, &nm) in q.wavelength_nm.iter().enumerate() {
         let wave = nm * 1e-6;
@@ -309,6 +311,11 @@ pub fn api(input: &Value) -> Result<Value> {
             return Err(issue("INVALID_INPUT", "Non-finite phase"));
         }
         phases.push(phase);
+        // A merit row only consumes the band reductions. Keep ray details
+        // for interactive inspection and CSV export.
+        if q.summary_only {
+            continue;
+        }
         samples.push(json!({"nm":nm,"phase":phase,"propagation":propagation,"grating":grating,
             "measurementMm":m.opl_mm,"referenceMm":r.opl_mm,"measurementGrating":m.grating,"referenceGrating":r.grating,
             "pupilM":u,"pupilR":v,"cameraM":m.camera.map(|v|v.x),"cameraR":r.camera.map(|v|v.x),"weight":q.weights[i]}));
@@ -364,6 +371,12 @@ mod tests {
             assert!((r[k].as_f64().unwrap() - expected).abs() < 1e-8);
         }
         assert_eq!(r["values"][0]["cameraM"], q["detectorMm"]);
+        q["summaryOnly"] = json!(true);
+        let reduced = api(&q).unwrap();
+        assert_eq!(reduced["values"], json!([]));
+        for name in ["pv", "mean", "rms", "difference"] {
+            assert_eq!(r[name], reduced[name]);
+        }
         q["arms"].as_array_mut().unwrap().swap(0, 1);
         assert!((api(&q).unwrap()["difference"].as_f64().unwrap() + 100.).abs() < 1e-8);
     }

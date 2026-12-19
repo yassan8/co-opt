@@ -166,6 +166,7 @@ export const nativeSignatures: Record<string,string> = {
   "requirement_arithmetic": "nnn",
   "requirement_weighted_mean": "d",
   "requirement_route": "dnn",
+  "requirement_route_series": "dd",
   "requirement_route_pair": "nnnn",
   "requirement_cardinal": "ddn",
   "requirement_connected_length": "d",

@@ -1,4 +1,4 @@
-import {measureRequirements} from './requirement-cases.mjs';
+import {measureRequirements,measureMixedRequirements} from './requirement-cases.mjs';
 import { workspaceCases,verifyAnalysis } from './workspace-cases.mjs';
 import { verifyDesktopPsf } from './psf-parity.mjs';
 import { invoke } from '@tauri-apps/api/core';
@@ -228,6 +228,15 @@ export async function verify({ model, conditions, waves, optimizer, spotRequests
     await stage('requirements');
     const requirements=await measureRequirements(workspace.interferometer);
     await stage('requirements',{done:true,elapsedMs:Math.round(requirements.elapsed)});
+    if (optimizer.iterations===10) {
+      await stage('mixed merit');
+      const check = (options={})=>measureMixedRequirements({
+        model:structuredClone(workspace.f2),cases:requirements.cases,...options,
+      });
+      requirements.mixed=await check();
+      requirements.formula=await check({pair:{names:['ZERN_COEFF','REQMATH'],hard:'REQMATH',op:'='}});
+      await stage('mixed merit',{done:true,...requirements.mixed});
+    }
     const desktopWorkspace=await verifyWorkspace(workspace,optimizer.mac);
     if (localStorage.getItem('ai_assistant_history') !== historyBefore) {
       throw new Error('Unrelated application events modified assistant history');

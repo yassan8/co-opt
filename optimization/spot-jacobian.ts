@@ -191,8 +191,34 @@ function projectSpot(r:Operand, plan:NonNullable<ReturnType<typeof surfaceColumn
   return {value:r.value,gradient,normal};
 }
 
-export function partitionJacobianRows(items:Item[],limit:(row:any)=>boolean) {
-  const select=items.map(it=>isRmsSpot(it.req));
+// A formula can depend on a scoped spot even when that spot is inside
+// its tolerance. Pass its raw *unweighted* differential to the ordinary
+// formula evaluator in row order. Never use this tangent for a trial or
+// for the acceptance test. A new journal is built at every probe.
+export function linkedOpticalRows(items:Item[],values:Map<Item,Operand>) {
+  const ids=new Set<string>();
+  for (const {req} of items) if (req.operand==='REQMATH') {
+    for (const key of [req.param1,req.param3]) {
+      const id=String(key??'').trim();
+      if (id) ids.add(id);
+    }
+  }
+  if (!ids.size) return null;
+  const sources=[...values].filter(([it])=>ids.has(String(it.req.id??'').trim()));
+  if (!sources.length) return null;
+  return (base:number[],point:number[])=>{
+    const out=new Map<Item,number>();
+    for (const [item,{value,gradient}] of sources) {
+      let v=value;
+      for (let j=0;j<base.length;j++) v+=gradient[j]*(point[j]-base[j]);
+      out.set(item,v);
+    }
+    return out;
+  };
+}
+
+export function partitionJacobianRows(items:Item[],limit:(row:any)=>boolean,selectRow:(it:Item)=>boolean=it=>isRmsSpot(it.req)) {
+  const select=items.map(selectRow);
   for (const [i,{req}] of items.entries()) if (limit(req)) {
     select.push(select[i]);
     if (req.op==='=') select.push(select[i]);
@@ -241,7 +267,7 @@ export async function differenceRows(x:number[],steps:number[],base:number[],mea
 // against the accepted merit evaluator before using *any* gradient row.
 export async function spotJacobian({vars,x,config,project,items,groups,pool,editor,r0,limit,steps,checkpoint,otherRows,otherBatch,refineFans=false}:{
   refineFans?:boolean;
-  otherRows?:(point:number[],items:Item[],refine?:boolean)=>Promise<number[]>;
+  otherRows?:(point:number[],items:Item[],refine?:boolean,refs?:ReadonlyMap<Item,number>)=>Promise<number[]>;
   otherBatch?:(points:number[][],items:Item[])=>ReturnType<import('./trial-series').ColumnBatch>;
   vars:Variable[]; x:number[]; config:string; project:(point:number[])=>Design|null;
   items:Item[]; groups:Group[]; pool:OptimizerSpotPool|null; editor:any; checkpoint?:()=>Promise<void>; r0:number[]; limit:(row:any)=>boolean; steps:()=>number[];
@@ -249,33 +275,54 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
   const used=items.filter(active);
   const powers=used.filter(it=>isZoneMetric(it.req.operand));
   const onlyPower=!!powers.length && powers.length===used.length;
-  if (!used.length || (!groups.length&&!onlyPower) || used.some(it=>it.scenarioId)) return {reason:'unsupported-operands'};
-  if (!used.every(it=>isRmsSpot(it.req)
-    || ((isZoneMetric(it.req.operand) || firstOrder.includes(it.req.operand) || it.req.operand==='DIST') && ['=','<=','>='].includes(it.req.op)))) {
-    if (!otherRows || powers.length || !groups.length || groups.some(g=>g.some(e=>!isRmsSpot(e.item.req)))) {
-      return {reason:'unsupported-operands'};
+  const grouped=new Set(groups.flatMap(g=>g.map(e=>e.item)));
+  const eligible=(it:Item)=>grouped.has(it)&&isRmsSpot(it.req);
+  const spots=used.filter(eligible);
+  const fullyOptical=onlyPower || (spots.length>0 && used.every(it=>eligible(it)
+    || ((isZoneMetric(it.req.operand) || firstOrder.includes(it.req.operand) || it.req.operand==='DIST')
+      && ['=','<=','>='].includes(it.req.op))));
+  if ((!powers.length && !spots.length) || used.some(it=>it.scenarioId)) return {reason:'unsupported-operands'};
+  if (!fullyOptical || (otherRows && spots.length && powers.length)) {
+    if (!otherRows) return {reason:'unsupported-operands'};
+    // Assemble the Jacobian in table order, including both signs of
+    // mandatory equalities. Only the selected observations enter AD.
+    const split=async (subset:Item[])=>{
+      const optical=new Set(subset);
+      const layout=partitionJacobianRows(used,limit,it=>optical.has(it));
+      if (r0.length!==layout.length || !layout.some(Boolean)) return null;
+      const rmsGroups=groups.map(g=>g.filter(e=>optical.has(e.item)&&eligible(e.item))).filter(g=>g.length);
+      const ad=await spotJacobian({vars,x,config,project,items:used.filter(it=>optical.has(it)),groups:rmsGroups,pool,editor,limit,steps,checkpoint,
+        r0:r0.filter((_,i)=>layout[i])});
+      return {layout,ad,optical};
+    };
+    let part=await split(fullyOptical?used:[...spots,...powers]);
+    const jointReason=part?.ad.reason;
+    if (!part?.ad.jacobian && spots.length && powers.length) {
+      // Unsupported zone variables need not discard a valid spot gradient.
+      // The reverse holds for a legacy launch that misses its nominal value.
+      for (const subset of jointReason?.startsWith('power') ? [spots,powers] : [powers,spots]) {
+        part=await split(subset);
+        if (part?.ad.jacobian) break;
+      }
     }
-    // Do not let one scalar operand force a complete pupil trace for every
-    // finite-difference column. Keep the order of both residuals and signed
-    // limits. In particular an equality contributes two distinct limit rows.
-    const mixed=partitionJacobianRows(used,limit);
-    if (r0.length!==mixed.length || !mixed.some(Boolean)) return {reason:'residual-layout'};
-    const spots=used.filter(it=>isRmsSpot(it.req));
-    const others=used.filter(it=>!isRmsSpot(it.req));
-    const ad=await spotJacobian({vars,x,config,project,items:spots,groups,pool,editor,limit,steps,checkpoint,
-      r0:r0.filter((_,i)=>mixed[i])});
-    if (!ad.jacobian) return {reason:ad.reason};
-    const fd=await differenceRows(x,steps(),r0.filter((_,i)=>!mixed[i]),point=>otherRows(point,others),
+    if (!part) return {reason:'residual-layout'};
+    const {layout,ad,optical}=part;
+    if (!ad.jacobian) return {reason:jointReason??ad.reason};
+    const others=used.filter(it=>!optical.has(it));
+    if (!others.length) return ad;
+    const links=linkedOpticalRows(others,ad.values);
+    const probe=(point:number[],refine=false)=>otherRows(point,others,refine,links?.(x,point));
+    const fd=await differenceRows(x,steps(),r0.filter((_,i)=>!layout[i]),probe,
       otherBatch ? points=>otherBatch(points,others) : undefined,
-      refineFans && others.some(it=>it.req.operand==='TA_RMS_UM') ? point=>otherRows(point,others,true) : undefined);
+      refineFans && others.some(it=>it.req.operand==='TA_RMS_UM') ? point=>probe(point,true) : undefined);
     if (!fd) return {reason:'scalar-mismatch'};
     let s=0, f=0;
-    const jacobian=mixed.map(spot=>spot ? ad.jacobian![s++] : fd[f++]);
-    // Preserve the scalar RMS model for mixed optical/geometry rows.
-    // Changing to signed ray coordinates changes the curvature and the
-    // initial damping even for a hard row whose residual is zero.
-    return {...ad,jacobian,normal:null,fdScalarRows:fd.length,
-      fdDistortionRows:others.filter(it=>it.req.operand==='DIST').length};
+    const jacobian=layout.map(useAd=>useAd ? ad.jacobian![s++] : fd[f++]);
+    // Keep the scalar RMS model for mixed objectives, even when the
+    // currently active violation of a bound is zero.
+    return {...ad,jacobian,normal:null,center:undefined,fdScalarRows:fd.length,
+      fdSpotRows:ad.fdSpotRows+others.filter(it=>isRmsSpot(it.req)).length,
+      subsetReason:jointReason,fdDistortionRows:others.filter(it=>it.req.operand==='DIST').length};
   }
   const rows=project(x)?.[config];
   if (!rows) return {reason:'surface'};
@@ -332,8 +379,14 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
     if (!powerPlan) return {reason:'power-variables'};
     for (const item of powers) {
       await checkpoint?.();
-      const p=editor.powerOperand({...item.req,configId:config},rows,powerPlan.names);
-      values.set(item,projectSpot(p,powerPlan));
+      try {
+        const p=editor.powerOperand({...item.req,configId:config},rows,powerPlan.names);
+        values.set(item,projectSpot(p,powerPlan));
+      } catch (error) {
+        if ((error as any)?.__cooptStop) throw error;
+        // The ordinary value evaluator still has to reproduce every row.
+        return {reason:'power-derivative'};
+      }
     }
   }
   if (common && !onlyPower) {
@@ -441,7 +494,7 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
   const jacobian=J.concat(C);
   if (!jacobian.every(row=>row.length===n && row.every(Number.isFinite))) return {reason:'invalid'};
   const normal=common ? spotNormalMatrix(used,values,J,limit) : null;
-  return {jacobian,center,adSpotRows:values.size-offTarget.size-powers.length,adPowerRows:powers.length,
+  return {jacobian,values,center,adSpotRows:values.size-offTarget.size-powers.length,adPowerRows:powers.length,
     fdSpotRows:offTarget.size,fdDistortionRows,normal};
 }
 

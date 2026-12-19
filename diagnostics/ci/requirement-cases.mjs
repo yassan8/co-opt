@@ -17,8 +17,21 @@ export async function measureRequirements(michelson) {
         operand, configId:config.id, param1:(operand==='ROUTE_OPD'||operand==='ROUTE_VIS')?'michelson-camera':'measurement',
         param2:operand==='ROUTE_MTF'?'10':'',param3:'A',param4:'25',param5:'1',
       }));
-      const values = await editor.calculatePortRouteOperandsBatchAsync(operands);
+      const mtf=operands[types.indexOf('ROUTE_MTF')];
+      const frequencies=[{...mtf,param2:'30',param3:'S'},{...mtf,param2:'60',param3:'T'},mtf];
+      const values=await editor.calculatePortRouteOperandsBatchAsync([...operands,...frequencies]);
       types.forEach((type,i)=>out[type]=values[i]);
+      if (counts.route!==2 || counts.routeSeries!==1) throw Error('A frequency change retraced a route');
+      for (const [i,row] of frequencies.entries()) {
+        const [alone]=await editor.calculatePortRouteOperandsBatchAsync([row]);
+        if (!Number.isFinite(alone)||alone<0||alone>1+1e-12||Math.abs(values[types.length+i]-alone)>1e-12) {
+          throw Error('Route MTF frequency or orientation was lost');
+        }
+      }
+      const calls=counts.route;
+      await editor.calculatePortRouteOperandsBatchAsync([mtf,{...mtf,routeFieldIndex:1},
+        {...mtf,routeSpectrumIndex:0},{...mtf,configId:2}]);
+      if (counts.route!==calls+4) throw Error('Route field, wavelength or configuration was merged');
 
       const make=(name,r)=>({id:name,source:'rows',name,visible:true, positionMm:[0,0,0],rotationDeg:[0,0,0],
         rows:[['Object','INF',0,'AIR'],['',r,0,'N-BK7'],['',-r,10,'AIR'],['Image','INF',0,'AIR']]
@@ -55,6 +68,24 @@ export async function measureRequirements(michelson) {
         const single=operand==='PHASE_DIFF';
         out[operand]=await editor.calculateOperandValueAsync({operand,configId:1,param1:'M',param2:500,param3:single?550:600,param4:single?0:3,param5:0});
       }
+      if (counts.phaseSpectrum!==2) throw Error('PV and RMS should share a spectrum');
+      const phase=(operand,y=0)=>editor.calculateOperandValueAsync({operand,configId:1,param1:'M',
+        param2:500,param3:600,param4:3,param5:y});
+      const power=(a,b,c)=>[a,b,c].map((powerWPerNm,i)=>({wavelengthNm:500+i*50,powerWPerNm}));
+      plate.importedSourceSpectrum=power(0,1,0);
+      // Reversing row order must preserve a weighted RMS of zero, while
+      // zero-weight end points still determine the peak-to-valley range.
+      const rms=await phase('PHASE_RMS'), pv=await phase('PHASE_PV');
+      if (counts.phaseSpectrum!==3 || rms!==0 || Math.abs(pv-out.PHASE_PV)>1e-10) {
+        throw Error('Source weights or phase reuse are incorrect');
+      }
+      await phase('PHASE_RMS',0.5);
+      if (counts.phaseSpectrum!==4) throw Error('Detector coordinate was ignored');
+      plate.importedSourceSpectrum=power(1,1,1).slice(1);
+      const unweighted=await phase('PHASE_PV');
+      let missing=false;
+      try { await phase('PHASE_RMS'); } catch (e) { missing=String(e).includes('Missing spectral weight'); }
+      if (!missing || Math.abs(unweighted-pv)>1e-10) throw Error('Invalid RMS weights contaminated PV');
       return {out,counts,native:!!api.native};
     } finally {
       window.__cooptSystemConfig=original;
@@ -210,6 +241,45 @@ export async function measureRequirements(michelson) {
       if(op===0)signed.push(Math.sqrt(weight)*r[5]);
     }
     const scores=api.requirement_sweep(new Float64Array(inputs),1000);
+    // Mix one required condition with one objective in both directions.
+    // A batch contains independent rows, including short final batches.
+    // These are measured values from several prescriptions, not a claim
+    // that a sequential lens can trace a second interferometer arm.
+    const slots = available.map((_,i)=>({
+      input:inputs.slice(7*i,7*i+5), scores:expected.slice(3*i,3*i+3),
+    }));
+    let offset=0;
+    for (const s of slots) {
+      const count=s.input[1]===0 ? 2 : 1;
+      s.limits=signed.slice(offset,offset+count);
+      offset+=count;
+    }
+    let pairs=0,packet=[],targetScores=[],limitsToCheck=[];
+    const checkPairs=()=>{
+      if (!packet.length) return;
+      const result=api.requirement_table_sweep(new Float64Array(packet),1000);
+      const expected=[0,0,...targetScores,...limitsToCheck];
+      for (let j=0;j<targetScores.length;j+=3) {
+        expected[0]+=targetScores[j+2]**2;
+        expected[1]+=targetScores[j+1];
+      }
+      if (result.length!==expected.length || expected.some((v,j)=>!Number.isFinite(v)
+          || !Number.isFinite(result[j]) || Math.abs(v-result[j])>1e-10+1e-10*Math.abs(v))) {
+        throw Error('Mixed constraint scores differ in batch ending at pair '+pairs);
+      }
+      packet=[]; targetScores=[]; limitsToCheck=[];
+    };
+    for (const [i,a] of slots.entries()) for (const b of slots.slice(i+1)) {
+      ++pairs;
+      for (const [s,required] of [[a,1],[b,0],[a,0],[b,1]]) {
+        const index=packet.length/9;
+        packet.push(...s.input,required,index,index,-1);
+        targetScores.push(...s.scores);
+        if (required) limitsToCheck.push(...s.limits);
+      }
+      if (pairs%32===0) checkPairs();
+    }
+    checkPairs();
     // A zero-target spot row pools its fields once. The independent
     // per-field limits still contribute their weighted excesses.
     const mixed=api.requirement_table_sweep(Float64Array.of(
@@ -219,12 +289,105 @@ export async function measureRequirements(michelson) {
       throw Error('Mixed RMS and limit scores differ from the requirements table');
     const check=[cost,total,...expected,...signed];
     const verified=scores.length===check.length && check.every((v,i)=>Number.isFinite(v)&&Math.abs(v-scores[i])<=1e-10+1e-10*Math.abs(v));
-    return {available,out:all,sweep:verified?available.length:0,native:extra.native, backend, wavefront,
+    return {available,pairs,cases,out:all,sweep:verified?available.length:0,native:extra.native, backend, wavefront,
       counts:{...counts,...extra.counts}, angles, spherical, penalties, defocus, invalid, finiteObject,
       violation:limits[12], contribution:limits[14], worst:missing[0], elapsed:performance.now()-started};
   } finally {
     window.__cooptRequirementKernels=previous;
   }
+}
+
+// One real solver step with all sequential operands or a selected pair. Argument data is
+// serializable so Playwright and the packaged WebView run the same test.
+export async function measureMixedRequirements({model,cases,method='kkt-sqp',pair=null}) {
+  const cfg=model.configurations.configurations[0];
+  const surfaces=cfg.opticalSubsystems[0].rows;
+  for (const [i,r] of surfaces.entries()) {
+    if (r.lensCellControls) r.lensCellControls=[1,3,7,10].includes(i) ? {radius:{mode:'V'}} : {};
+  }
+  const items=[];
+  function add(operand,params,weight=0.0001) {
+    const row={enabled:true,id:items.length+1,configId:String(cfg.id),operand,weight,
+      op:'=',target:0,tol:0,sqpRole:'objective',fieldScope:'DEFAULT',wavelengthScope:'PRIMARY'};
+    for (let i=0;i<5;i++) row['param'+(i+1)]=String(params[i]??'');
+    items.push(row);
+  }
+  const samples=256;
+  for (const field of [2,3,4]) add('SPOT_SIZE_ANNULAR',[2,field,'rms',samples],1);
+  for (const [name,params] of Object.entries(cases)) {
+    if (pair&&!pair.names.includes(name)) continue;
+    if (name==='REQMATH') {
+      if (pair) add('CTCT',[2]);
+      const ct=pair?items.at(-1):items.find(r=>r.operand==='CTCT');
+      add(name,[1,'-',ct.id]);
+    } else {
+      const args=params.slice();
+      if (name.startsWith('SPOT_')) {args[1]=5;args[3]=samples;}
+      if (name.startsWith('MTF')) args[4]=16;
+      add(name,args);
+    }
+  }
+  model.systemRequirements=items;
+  await window.__loadAllDataObjectIntoApp(model,{filename:'F2-mixed.json'});
+  let bound=-1, initial;
+  if (pair) {
+    const observed=await window.__cooptEvaluateCommittedRequirements(items);
+    bound=items.findIndex((r,i)=>i>=3&&r.operand===pair.hard);
+    const ref=observed[bound]?.current;
+    if (!Number.isFinite(ref)||Math.abs(ref)>=1e8) throw Error('Missing nominal bound for '+pair.hard);
+    const delta=Math.max(0.01,Math.abs(ref)*0.05);
+    const op=pair.op;
+    Object.assign(items[bound],{sqpRole:'constraint',weight:1,op,
+      target:ref+(op==='<='?delta:op==='>='?-delta:0),tol:op==='='?delta:0});
+    initial=items.reduce((s,r,i)=>s+(i===bound?0:r.weight*Math.abs(observed[i].current)),0);
+    await window.__cooptPairProgress?.({initial});
+  }
+  const engine=window.OptimizationMVP;
+  let last,expired=false;
+  const start=performance.now();
+  const timeout=setTimeout(()=>{expired=true;engine.stop();},290000);
+  let result;
+  try {
+    result=await engine.run({
+      method,systemRequirementsRows:items,profile:true,profileConsole:false,
+      maxIterations:1,spotRayCountFast:samples,kktStrictSpotRayCount:samples,
+      kktStrictRayGridSize:16,mtfSamplingSizeFast:16,kktStrictMtfSamplingSize:16,
+      kktUseAutoDiff:true,kktRequirementsAsConstraints:!!pair,
+      onProgress:e=>{
+        last=e?.score??e?.currentScore??e?.best??last;
+        if (pair && Number.isFinite(last)) void window.__cooptPairProgress?.({last,iteration:e?.iteration});
+      },
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+  const elapsed=Math.round(performance.now()-start);
+  const profile=engine.getLastProfile(), c=profile?.counts;
+  const score=result.strictValidation?.score;
+  const final=await window.__cooptEvaluateCommittedRequirements(items);
+  const currents=final.map(r=>r.current);
+  const measured=final.reduce((sum,row)=>sum+row._contribution,0);
+  const formula=items.findIndex(r=>r.operand==='REQMATH');
+  const formulaError=formula<0?0:Math.abs(currents[formula]-(currents[0]-currents[Number(items[formula].param3)-1]));
+  const pairResult=pair?{initial,bound:items[bound],status:final[bound].status,currents,
+    skipped:c?.kktSkippedFormulaProbeRows??0,formulaInputs:c?.kktFormulaAdInputs??0,
+    variables:result.variables,accepted:c?.kktAcceptedSteps??0,fullDifferences:c?.kktFiniteDiffJacobianCalls??0}:null;
+  const summary={method,operands:pair?pair.names.length:Object.keys(cases).length,elapsed,score,measured,last,pairResult,
+    formulaError,adSpots:c?.kktAdSpotRows,adPowers:c?.kktAdPowerRows,scalar:c?.kktScalarFdRows,
+    before:result.before,reason:result.reason,fallback:profile?.adFallbackReason};
+  const powers=items.filter(r=>r.operand.startsWith('ZONE_') || r.operand.endsWith('_DPTR')).length;
+  const verified=pair
+    ? result.variables===4 && Math.abs(initial-result.before)<1e-7 && final[bound].status==='OK'
+      && summary.adSpots>=3 && (summary.adPowers??0)>=powers
+    : score<result.before && summary.adSpots>=5 && summary.adPowers>=6 && summary.scalar>0;
+  if (expired || !result.ok || !Number.isFinite(score) || !verified
+      || !currents.every(v=>Number.isFinite(v)&&Math.abs(v)<1e8) || final.length!==items.length
+      || !(formulaError<1e-8) || Math.abs(measured-score)>1e-7+1e-9*Math.abs(score)
+      || !Number.isFinite(measured) || score>result.before+1e-7
+      || c?.kktFiniteDiffJacobianCalls>0) {
+    throw Error('Mixed merit failed: '+JSON.stringify(summary));
+  }
+  return summary;
 }
 
 // Regression anchors for one prescription, independent of external comparison.
@@ -326,6 +489,7 @@ export function compareRequirements(measured,native) {
   const keys=Object.keys(reference);
   if (measured.native!==native) throw Error('Wrong requirement engine');
   const mismatches=[];
+  if (measured.pairs!==keys.length*(keys.length-1)/2) mismatches.push({key:'operand pairs',count:measured.pairs});
   if(measured.sweep!==keys.length) mismatches.push({key:'batched merit',count:measured.sweep});
   if (measured.wavefront?.length!==2 || measured.wavefront.some(p=>p.sampling!=='entrance' ||
       p.grid!==17 || p.count!==197 || p.wl!==0.5875618 || !p.engine?.includes(native?'native-rust':'rust-wasm'))) {
@@ -367,5 +531,5 @@ export function compareRequirements(measured,native) {
     if (!backend.includes(native?'native-rust':'rust-wasm')) mismatches.push({key:k,backend});
   }
   if (mismatches.length) throw Error('Requirement failures: '+JSON.stringify(mismatches));
-  return {operands:keys.length,native,elapsedMs:Math.round(measured.elapsed),auxiliary:18};
+  return {operands:keys.length,pairs:measured.pairs,native,elapsedMs:Math.round(measured.elapsed),auxiliary:18};
 }

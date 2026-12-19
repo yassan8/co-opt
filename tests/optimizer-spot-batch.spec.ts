@@ -287,3 +287,59 @@ test('KKT-SQP recalculates row arithmetic for each candidate and verifies the fi
   expect(result.score).toBeCloseTo(Math.abs(result.delta-1),10);
   expect(result.checkpoints).toEqual([Math.sqrt(12.5),7,null,null]);
 });
+
+test('mixed angle and image-height rows keep their launch and independent power derivatives', async ({page}) => {
+  test.setTimeout(90_000);
+  await page.goto('./',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>{
+    const w=window as any;
+    return w.getWASMSystem?.()?.isWASMReady && !!w.__loadAllDataObjectIntoApp
+      && !!w.OptimizationMVP?.run && !!w.__cooptEvaluateCommittedRequirements;
+  });
+  const original=JSON.parse(readFileSync('Examples/Double Gauss F2 Reference Start.json','utf8'));
+  for (const stop of [false,true]) {
+    const result=await page.evaluate(async ({model,stop})=>{
+      const g=window as any;
+      const cfg=model.configurations.configurations[0];
+      const fields=cfg.object.map((f:any,i:number)=>i===2 ? {...f,position:'Angle',xHeightAngle:0,yHeightAngle:4} : f);
+      model.object=cfg.object=fields;
+      cfg.fieldSets?.forEach((set:any)=>{set.rows=fields;});
+      for (const [i,r] of cfg.opticalSubsystems[0].rows.entries()) {
+        if (r.lensCellControls) r.lensCellControls=[1,3,7,10].includes(i) ? {radius:{mode:'V'}} : {};
+        if (stop && String(r['object type']).toLowerCase()==='stop') r.rayAiming='stop';
+        else delete r.rayAiming;
+      }
+      const base={enabled:true,configId:String(cfg.id),op:'=',target:0,tol:0,weight:1,
+        fieldScope:'DEFAULT',wavelengthScope:'PRIMARY',sqpRole:'objective',param5:''};
+      const items=[
+        ...[2,3,4].map(n=>({...base,id:n-1,operand:'SPOT_SIZE_ANNULAR',param1:'2',param2:String(n),param3:'rms',param4:'256'})),
+        {...base,id:4,operand:'ZONE_POWER',weight:0.0001,param1:'2',param2:'surface',param3:'1',param4:'1',param5:'2'},
+        {...base,id:5,operand:'CTCT',weight:0.0001,param1:'1',param2:'',param3:'',param4:''},
+      ];
+      model.systemRequirements=items;
+      await g.__loadAllDataObjectIntoApp(model,{filename:'mixed-launch.json'});
+      const total=async()=> (await g.__cooptEvaluateCommittedRequirements(items))
+        .reduce((sum:number,r:any)=>sum+r._contribution,0);
+      const initial=await total();
+      const run=await g.OptimizationMVP.run({method:'kkt-sqp',maxIterations:2,kktUseAutoDiff:true,
+        systemRequirementsRows:items,profile:true,profileConsole:false,kktRequirementsAsConstraints:true,
+        spotRayCountFast:256,kktStrictSpotRayCount:256,kktStrictRayGridSize:16});
+      const profile=g.OptimizationMVP.getLastProfile();
+      const final=await total();
+      const field=g.loadSystemConfigurations().configurations[0].object[2];
+      return {initial,final,before:run.before,score:run.strictValidation?.score,ok:run.ok,
+        counts:profile.counts,err:profile.lastSpotBatchError,mode:field.position,angle:Number(field.yHeightAngle)};
+    },{model:original,stop});
+    expect(result.ok).toBe(true);
+    expect(result.err).toBeFalsy();
+    expect(result.mode).toBe('Angle');
+    expect(result.angle).toBe(4);
+    expect(result.initial).toBeCloseTo(stop ? 76.44141481 : 74.81804854,5);
+    expect(result.before).toBeCloseTo(result.initial,7);
+    expect(result.score).toBeCloseTo(result.final,7);
+    expect(result.score).toBeLessThan(result.before);
+    expect(result.counts.kktAdPowerRows).toBeGreaterThan(0);
+    if (stop) expect(result.counts.kktAdSpotRows).toBeGreaterThanOrEqual(3);
+    else expect(result.counts.spotCompatibilityRows).toBe(1);
+  }
+});

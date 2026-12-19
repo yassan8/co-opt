@@ -45,6 +45,18 @@ fn fitted_plane(hits: &[&[f64]]) -> [f64; 3] {
     [m[0][3], m[1][3], m[2][3]]
 }
 
+fn add_phase(hit: &[f64], freq: f64, axis: u32, re: &mut [f64; 2], im: &mut [f64; 2]) {
+    if freq > 0. {
+        for i in 0..2 {
+            if axis == 0 || axis == i as u32 + 1 {
+                let (sin, cos) = (TAU * freq * hit[i]).sin_cos();
+                re[i] += hit[2] * cos;
+                im[i] -= hit[2] * sin;
+            }
+        }
+    }
+}
+
 fn spectral_result(group: &[&[f64]], freq: f64, axis: u32) -> [f64; 5] {
     let power: f64 = group.iter().map(|s| s[2]).sum();
     if !(power > 0.) {
@@ -57,15 +69,7 @@ fn spectral_result(group: &[&[f64]], freq: f64, axis: u32) -> [f64; 5] {
     for hit in group {
         let r = hit[3] - p - a * hit[5] - b * hit[6];
         var += hit[2] * r * r;
-        if freq > 0. {
-            for i in 0..2 {
-                if axis == 0 || axis == i as u32 + 1 {
-                    let (sin, cos) = (TAU * freq * hit[i]).sin_cos();
-                    re[i] += hit[2] * cos;
-                    im[i] -= hit[2] * sin;
-                }
-            }
-        }
+        add_phase(hit, freq, axis, &mut re, &mut im);
     }
     var /= power;
     let waves = var.max(0.).sqrt() / (group[0][4] * 1e-6).max(1e-15);
@@ -79,9 +83,49 @@ fn spectral_result(group: &[&[f64]], freq: f64, axis: u32) -> [f64; 5] {
     ]
 }
 
+fn contrast(x: f64, y: f64, power: f64, freq: f64, axis: u32) -> f64 {
+    if freq <= 0. {
+        return 1.;
+    }
+    match axis {
+        1 => x / power,
+        2 => y / power,
+        _ => 0.5 * (x / power + y / power),
+    }
+}
+
+fn geometric_mtf(groups: &[Vec<&[f64]>], power: f64, freq: f64, axis: u32) -> f64 {
+    let mut sums = [0.; 2];
+    for group in groups {
+        let mut re = [0.; 2];
+        let mut im = [0.; 2];
+        for hit in group {
+            add_phase(hit, freq, axis, &mut re, &mut im);
+        }
+        for i in 0..2 {
+            sums[i] += re[i].hypot(im[i]);
+        }
+    }
+    contrast(sums[0], sums[1], power, freq, axis)
+}
+
 #[wasm_bindgen]
 pub fn requirement_route(data: &[f64], frequency: f64, axis: u32) -> Vec<f64> {
-    if data.is_empty() || data.len() % WIDTH != 0 || axis > 2 || !frequency.is_finite() {
+    requirement_route_series(data, &[frequency, axis as f64])
+}
+
+/// One detector hit list, followed by (lp/mm, axis) pairs. The first eight
+/// outputs are independent of spatial frequency and are computed once.
+#[wasm_bindgen]
+pub fn requirement_route_series(data: &[f64], queries: &[f64]) -> Vec<f64> {
+    if data.is_empty()
+        || data.len() % WIDTH != 0
+        || queries.is_empty()
+        || queries.len() % 2 != 0
+        || queries
+            .chunks_exact(2)
+            .any(|q| !q[0].is_finite() || !matches!(q[1], 0. | 1. | 2.))
+    {
         return vec![];
     }
     let mut groups: Vec<Vec<&[f64]>> = vec![];
@@ -125,7 +169,7 @@ pub fn requirement_route(data: &[f64], frequency: f64, axis: u32) -> Vec<f64> {
         usize::MAX
     };
     crate::parallel::records(&mut spectra, 1, min_groups, |i, chunk| {
-        chunk[0] = spectral_result(&groups[i], frequency, axis);
+        chunk[0] = spectral_result(&groups[i], queries[0], queries[1] as u32);
     });
     let mut sums = [0.; 5];
     for row in spectra {
@@ -134,18 +178,7 @@ pub fn requirement_route(data: &[f64], frequency: f64, axis: u32) -> Vec<f64> {
         }
     }
     let spec = if sums[0] > 0. { sums[0] } else { 1. };
-    let tx = sums[3] / spec;
-    let ty = sums[4] / spec;
-    let mtf = if frequency <= 0. {
-        1.
-    } else {
-        match axis {
-            1 => tx,
-            2 => ty,
-            _ => 0.5 * (tx + ty),
-        }
-    };
-    vec![
+    let mut out = vec![
         opl,
         x,
         y,
@@ -154,8 +187,24 @@ pub fn requirement_route(data: &[f64], frequency: f64, axis: u32) -> Vec<f64> {
         spot * 1000.,
         (sums[1] / spec).max(0.).sqrt() * 1000.,
         sums[2] / spec,
-        mtf,
-    ]
+        contrast(sums[3], sums[4], spec, queries[0], queries[1] as u32),
+    ];
+    out.resize(8 + queries.len() / 2, 0.);
+    if queries.len() == 2 {
+        return out;
+    }
+    let queries = &queries[2..];
+    // Split by frequency only when there are enough hits. Each column
+    // retains the same order of wavelength groups as a single request.
+    let minimum = if data.len() / WIDTH >= 2048 {
+        2
+    } else {
+        usize::MAX
+    };
+    crate::parallel::records(&mut out[9..], 1, minimum, |i, dst| {
+        dst[0] = geometric_mtf(&groups, spec, queries[2 * i], queries[2 * i + 1] as u32);
+    });
+    out
 }
 
 #[wasm_bindgen]
@@ -208,6 +257,18 @@ mod tests {
         assert!((requirement_route(&h, 10., 0)[8] - 0.5).abs() < 1e-14);
         // Two opposite phase ramps must not cancel across wavelengths.
         assert!((requirement_route(&h, 20., 1)[8] - 1.).abs() < 1e-14);
+        let q = [10., 0., 20., 1., 10., 2., 0., 2.];
+        let many = requirement_route_series(&h, &q);
+        assert_eq!(&many[..8], &v[..8]);
+        for (i, pair) in q.chunks_exact(2).enumerate() {
+            assert_eq!(
+                many[8 + i],
+                requirement_route(&h, pair[0], pair[1] as u32)[8]
+            );
+        }
+        for bad in [&[][..], &[0.], &[1., 0.5], &[2., 3.], &[f64::NAN, 0.]] {
+            assert!(requirement_route_series(&h, bad).is_empty());
+        }
         assert!(requirement_route(&h[1..], 0., 0).is_empty());
         h[7] = 100000000.;
         assert!(requirement_route(&h, 0., 0).is_empty());

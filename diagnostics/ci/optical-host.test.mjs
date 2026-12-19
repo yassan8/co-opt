@@ -187,5 +187,10 @@ test('Only stateless optimizer calls can retry on the WebView shared buffer',asy
   }
   assert.ok(counted>=20);
   assert.equal(shortPacket('run_native_distortion_wasm_json',packet),packet);
+  assert.equal(shortPacket('run_native_seidel_wasm_json',packet),packet);
+  assert.equal(shortPacket('run_native_seidel_wasm_json',new Uint8Array(16385)),null);
+  const restoration=new Uint8Array(4416);
+  assert.equal(shortPacket('requirement_restore',restoration,{9:[2]}),null);
+  assert.equal(shortPacket('requirement_restore',restoration,{9:[]}),restoration);
   assert.equal(shortPacket('release',packet),null);
 });

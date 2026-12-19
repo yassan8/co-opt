@@ -22,6 +22,7 @@ mkdirSync(dir, { recursive: true });
 const full = process.env.COOPT_DESKTOP_OPT_FULL === '1';
 execFileSync(process.execPath,['--import','tsx','diagnostics/web-commands-fixture.mjs',dir],{windowsHide:true});
 const workspaceCases = {
+  f2: JSON.parse(readFileSync('Examples/Double Gauss F2 Reference Start.json','utf8')),
   afocal: JSON.parse(readFileSync('Examples/Afocal Telescope.json','utf8')),
   singlet: JSON.parse(readFileSync(dir+'/singlet.json','utf8')),
   interferometer: JSON.parse(readFileSync('Examples/Michelson_Interferometer.json','utf8')),
@@ -106,6 +107,11 @@ assert.equal(surfaceResults.length,probe.surfaces.length);
 console.log(JSON.stringify({surfaces:probe.surfaces.map(({name},i)=>({
   name,...compareResults(surfaceResults[i],surfaceReference[i]),
 }))}));
+if (full) {
+  assert.equal(requirements.mixed?.operands,67);
+  assert.ok(requirements.formula?.pairResult?.skipped>0,'Unrelated probes were not skipped');
+  console.log(JSON.stringify({mixed:requirements.mixed,formula:requirements.formula}));
+}
 console.log(JSON.stringify({requirements:compareRequirements(requirements,true),optiland:compareMerit(requirements)}));
 assert.equal(profiles.length,full ? 81 : 6);
 assert.ok(profiles.every(p=>p.pass));

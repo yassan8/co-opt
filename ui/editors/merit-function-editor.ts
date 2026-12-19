@@ -63,7 +63,7 @@ import { generateInfiniteSystemCrossBeam } from '../../raytracing/generation/gen
 import { getTableOpticalSystem, getTableObject, getTableSource } from '../../core/app-config.ts';
 import { loadSystemConfigurations } from '../../data/table-configuration.ts';
 import type { Configuration } from '../../data/table-configuration.ts';
-import { runPortRoutedTrace, type PortRouteMetrics } from '../../analysis/port-routed-trace.ts';
+import { runPortRouteMerit, type RouteMtfQuery, type PortRouteMetrics } from '../../analysis/port-routed-trace.ts';
 import { tryLoadPersistedTableData as tryLoadPersistedOpticalSystemTableData } from '../../data/table-optical-system.ts';
 import { loadTableData as loadMeritFunctionTableData, saveTableData as saveMeritFunctionTableData } from '../../data/table-merit-function.ts';
 import { loadLastSpotSettings } from '../spot-diagram-settings-storage.ts';
@@ -3076,7 +3076,7 @@ class MeritFunctionEditor {
         return config;
     }
 
-    portRouteMetricValue(operand: any, metrics: PortRouteMetrics[], config: Configuration): number {
+    portRouteMetricValue(operand: any, metrics: PortRouteMetrics[], config: Configuration, query?:number): number {
         const type = String(operand?.operand ?? '').trim().toUpperCase();
         const selectedId = String(operand?.param1 ?? '').trim();
         if (type === 'ROUTE_OPD' || type === 'ROUTE_VIS') {
@@ -3107,72 +3107,80 @@ class MeritFunctionEditor {
         if (type === 'ROUTE_PSF_RMS') return metric.spotRmsUm ?? metric.spotRmsMm * 1000;
         if (type === 'ROUTE_WFE') return metric.wavefrontRmsUm;
         if (type === 'ROUTE_STREHL') return metric.strehl;
-        if (type === 'ROUTE_MTF') return metric.mtf;
+        if (type === 'ROUTE_MTF') return query==null?metric.mtf:metric.mtfSeries?.[query]??1e9;
         return 1e9;
     }
 
     async calculatePortRouteOperandsBatchAsync(operands: any[]): Promise<number[]> {
         const rows = Array.isArray(operands) ? operands : [];
-        if (rows.length === 0) return [];
-        const config = this.getPortRouteConfiguration(rows[0]?.configId);
-        if (!config) return rows.map(() => 1e9);
         const values = rows.map(() => 1e9);
-        const groups = new Map<string, Array<{ operand: any; index: number }>>();
-        rows.forEach((operand, index) => {
-            const type = String(operand?.operand ?? '').trim().toUpperCase();
-            const frequency = type === 'ROUTE_MTF' ? Math.max(0, Number(operand?.param2) || 0) : 0;
-            const axis = String(operand?.param3 ?? 'A').trim().toUpperCase();
-            const orientation = axis.startsWith('T') ? 'tangential' : axis.startsWith('S') ? 'sagittal' : 'average';
+        const configs = new Map<string,Configuration|null>();
+        // Keep launch geometry and source selection separate. Frequency and
+        // orientation act on the detector hits and do not require a new trace.
+        type Entry = { operand: any; index: number; query?: number };
+        const groups = new Map<string,{
+            config:Configuration; spatialSamples:number; spectralSamples:number;
+            fieldIndex:number; spectralLineIndex?:number; routeIds:Set<string>;
+            queries:Map<string,RouteMtfQuery[]>; entries:Entry[];
+        }>();
+        rows.forEach((operand,index)=>{
+            const id = String(operand?.configId??'').trim();
+            if (!configs.has(id)) configs.set(id,this.getPortRouteConfiguration(operand?.configId));
+            const config = configs.get(id);
+            if (!config) return;
             const spatialSamples = Math.max(1, Math.min(1024, Math.round(Number(operand?.param4) || 25)));
             const spectralSamples = Math.max(1, Math.min(129, Math.round(Number(operand?.param5) || 1)));
             const fieldIndex = Math.max(0, Math.round(Number(operand?.routeFieldIndex) || 0));
             const spectralLineIndex = String(operand?.routeSpectrumIndex ?? '').trim() === ''
-                ? undefined
-                : Math.max(0, Math.round(Number(operand?.routeSpectrumIndex) || 0));
-            const key = `${spatialSamples}|${spectralSamples}|${frequency}|${orientation}|${fieldIndex}|${spectralLineIndex ?? 'all'}`;
-            const group = groups.get(key) ?? [];
-            group.push({ operand, index });
-            groups.set(key, group);
+                ? undefined : Math.max(0, Math.round(Number(operand?.routeSpectrumIndex) || 0));
+            const key = JSON.stringify([id,spatialSamples,spectralSamples,fieldIndex,spectralLineIndex]);
+            let group = groups.get(key);
+            if (!group) {
+                group = {config,spatialSamples,spectralSamples,fieldIndex,spectralLineIndex,
+                    routeIds:new Set(),queries:new Map(),entries:[]};
+                groups.set(key,group);
+            }
+            const entry:Entry = {operand,index};
+            const type = String(operand?.operand ?? '').trim().toUpperCase();
+            const selected = String(operand?.param1 ?? '').trim();
+            if (type==='ROUTE_OPD'||type==='ROUTE_VIS') {
+                const set = (config.routeSets??[]).find(r=>String(r.id)===selected);
+                if (set?.measurementRouteId) group.routeIds.add(String(set.measurementRouteId));
+                if (set?.referenceRouteId) group.routeIds.add(String(set.referenceRouteId));
+            } else if (selected) {
+                if (type==='ROUTE_MTF') {
+                    const frequency = Math.max(0,Number(operand.param2)||0);
+                    if (!Number.isFinite(frequency)) return;
+                    const axis = String(operand.param3??'A').trim().toUpperCase();
+                    const orientation = axis.startsWith('T')?'tangential':axis.startsWith('S')?'sagittal':'average';
+                    const queries = group.queries.get(selected)??[];
+                    const k = queries.findIndex(q=>q.frequency===frequency && q.orientation===orientation);
+                    entry.query = k>=0?k:queries.push({frequency,orientation})-1;
+                    group.queries.set(selected,queries);
+                }
+                group.routeIds.add(selected);
+            }
+            group.entries.push(entry);
         });
         for (const group of groups.values()) {
-            const routeIds = new Set<string>();
-            for (const { operand } of group) {
-                const type = String(operand?.operand ?? '').trim().toUpperCase();
-                const selectedId = String(operand?.param1 ?? '').trim();
-                if (type === 'ROUTE_OPD' || type === 'ROUTE_VIS') {
-                    const set = (config.routeSets ?? []).find((entry) => String(entry.id) === selectedId);
-                    if (set?.measurementRouteId) routeIds.add(String(set.measurementRouteId));
-                    if (set?.referenceRouteId) routeIds.add(String(set.referenceRouteId));
-                } else if (selectedId) routeIds.add(selectedId);
-            }
-            if (routeIds.size === 0) continue;
-            const first = group[0].operand;
-            const type = String(first?.operand ?? '').trim().toUpperCase();
-            const axis = String(first?.param3 ?? 'A').trim().toUpperCase();
-            const objectRows = Array.isArray((config as any).object) ? (config as any).object : [];
-            const fieldIndex = Math.max(0, Math.min(Math.max(0, objectRows.length - 1), Math.round(Number(first?.routeFieldIndex) || 0)));
-            const spectralLineIndex = String(first?.routeSpectrumIndex ?? '').trim() === ''
-                ? undefined
-                : Math.max(0, Math.round(Number(first?.routeSpectrumIndex) || 0));
+            if (!group.routeIds.size) continue;
+            const {config,spatialSamples,spectralSamples,spectralLineIndex}=group;
+            const objectRows = Array.isArray(config.object)?config.object:[];
+            const field = objectRows[Math.min(objectRows.length-1,group.fieldIndex)];
             try {
-                const result = await runPortRoutedTrace(config, {
-                    routeIds: Array.from(routeIds),
-                    spatialSamples: Math.max(1, Math.min(1024, Math.round(Number(first?.param4) || 25))),
-                    spectralSamples: Math.max(1, Math.min(129, Math.round(Number(first?.param5) || 1))),
-                    fieldObjectRow: objectRows[fieldIndex] ? cloneJson(objectRows[fieldIndex]) : undefined,
-                    spectralLineIndex,
-                    renderRayLimit: 0,
-                    mtfFrequencyLpMm: type === 'ROUTE_MTF' ? Math.max(0, Number(first?.param2) || 0) : 0,
-                    mtfOrientation: axis.startsWith('T') ? 'tangential' : axis.startsWith('S') ? 'sagittal' : 'average',
-                });
-                for (const entry of group) values[entry.index] = this.portRouteMetricValue(entry.operand, result.routeMetrics, config);
+                const metrics = await runPortRouteMerit(config,{
+                    routeIds:Array.from(group.routeIds),spatialSamples,spectralSamples,spectralLineIndex,
+                    fieldObjectRow:field?cloneJson(field):undefined,
+                },group.queries);
+                for (const entry of group.entries) {
+                    values[entry.index]=this.portRouteMetricValue(entry.operand,metrics,config,entry.query);
+                }
             } catch (error) {
                 if (shouldEmitOptimizationWarning('port-route-operand')) console.warn('[Route Operand] Trace failed:', error);
             }
         }
         return values;
     }
-
     async calculatePortRouteOperandAsync(operand: any): Promise<number> {
         const [value] = await this.calculatePortRouteOperandsBatchAsync([operand]);
         return Number.isFinite(value) ? value : 1e9;
@@ -4261,6 +4269,16 @@ class MeritFunctionEditor {
             }
         }
         return { sourceRows, objectRow, wavelength, targetSurfaceIndex, surfaceNumber1, metric, pattern, rayCount, ringCount };
+    }
+
+    // The legacy packet describes an inverse image-height solve on the
+    // last plane. Never convert a requested angle or intermediate surface
+    // to that convention merely to join another row's batch.
+    supportsLegacySpotBatch(operand:any,data:any[]) {
+        if (!data?.length || detectConjugateType(data)!=='infinite') return false;
+        const conditions=this.spotConditions(operand,data,{useUiDefaults:false});
+        return conditions?.objectRow?.position==='ImageHeight'
+            && conditions.targetSurfaceIndex===data.length-1;
     }
 
     // Inputs and snapshots use the same kernel as the optimizer.

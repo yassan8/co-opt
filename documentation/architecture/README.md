@@ -75,7 +75,7 @@ Webの表への共通CSV保存は、入出力を共通化する段階で検討�
 | CLI | `tools/cli/`。設計確認、波面RMS、MTF、自由曲面、19計算器、一覧、24解析、最適化、連続操作。JSON・CSV。AI契約不要。 | オフライン画面での計算から直接APIに移す候補を、処理時間と使用頻度から選ぶ。 |
 | MCP | `tools/mcp/`。CLIと同じ9操作をstdioで提供。指定した設計ディレクトリ内のJSONだけ読み取る。 | 既存のクライアント設定を維持する。新サーバーの起動後に一覧を更新する。 |
 | [スマホ設計・数値制約](phone-design.md) | Webの表示設定、基本レンズ表、[変数の範囲](phone-design.md#lens-limits)、焦点距離。数値での制約指定と結像シミュレーションのSVG原図と拡大。中央のe-SFRを共通Rustで計算。 | Webのタッチ操作と保存後の再評価をCIで確認。実機の操作性も別途確認する。 |
-| [評価・制約の検証](requirement-validation.md) | 85項目を共通Rustで評価。WebとDesktopの操作に加え、61項目を含む80比較をOptilandの固定値で検査。 | 独立照合、内部回帰、定義の異なる参考値を分ける。OpTaliXの生データはローカルに限定する。 |
+| [評価・制約の検証](requirement-validation.md) | 85項目の全3,570組を共通Rustで集計。逐次系の67項目は併用時の微分と採択後の合計も検査。独立検算はOptilandの固定値で61項目を含む80比較。 | 独立照合、内部回帰、定義の異なる参考値を分ける。OpTaliXの生データはローカルに限定する。 |
 | [共通UIと計算経路](execution-ui.md) | 解析24種類、最適化、光学配置、光学諸量。処理別にNative Rust、Rust-WASM、JavaScript、Rayon、Web Workersを表示。 | 画面追加時は計算結果と表示の照合を同じ変更に含める。 |
 | GPU | Windowsで[球面系の照準・追跡・微分と複素FFT](native-validation.md)を選択可能。標準はCPU。GPUで採用した照準・追跡・微分の光線数と、完了したFFTを記録する。 | 初回と反復を分けてCPUとの組み合わせを検証する。MacのMetal、ブラウザーのWebGPUは別途確認する。 |
 
@@ -167,6 +167,8 @@ Web版はタブごとに編集中の設計を持つ。[保存先の制御](../..
 #### KKT-SQPの自動微分
 
 公開特許の処方から組み直した[50 mm F2の基準試験](optimization-benchmarks.md#公開処方で評価関数を確認する)では、RMS半径の改善と同時に通過本数、歪曲率、最小コバ厚を照合する。独立したOptiland環境で波長ごとに照合し、アプリからの依存は増やさない。
+
+[評価・制約を組み合わせたときの検査](requirement-validation.md#制約を組み合わせたときの検査)では、KKT-SQPとAL-GNで自動微分が使える行を維持する。LikeC4の `requirementPath` から `optimizerWorkflow` で採択時の再計算をたどれる。分岐や測定値を要する評価は専用の条件で確認する。
 
 [Optiland CUDAとの共通試験](native-validation.md#optiland-cudaとの共通試験)では、実像高8点、3波長と実絞りをそろえ、Adamの各回で通過本数、RMS、勾配、曲率を比較する。標準の角度指定と六角配置を使う試験は計時を分ける。
 

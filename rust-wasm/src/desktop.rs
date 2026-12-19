@@ -1310,6 +1310,10 @@ impl Session {
                 r.number()?,
                 r.number()? as u32,
             ))?,
+            "requirement_route_series" => out.put(super::requirements::requirement_route_series(
+                &r.floats()?,
+                &r.floats()?,
+            ))?,
             "requirement_route_pair" => out.put(super::requirements::requirement_route_pair(
                 r.number()?,
                 r.number()?,

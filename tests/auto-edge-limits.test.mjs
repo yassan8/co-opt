@@ -4,6 +4,23 @@ import {prepareTrialLimits} from '../optimization/trial-limits.ts';
 import {applyDistortionHorizontalOffset} from '../evaluation/aberrations/distortion-display.ts';
 import {edgeProjection,followsAperture,restoreTracedEdges} from '../optimization/auto-edge-limits.ts';
 import {spotJacobian,differenceRows} from '../optimization/spot-jacobian.ts';
+import {constraintInputs} from '../optimization/sqp-feasibility.ts';
+
+test('constraint probes follow nested row references without evaluating unrelated objectives',()=>{
+  const row=(id,operand,props={},scenarioId='a')=>({req:{id,operand,...props},scenarioId});
+  const hard=r=>r.sqpRole==='constraint';
+  const entries=[row(1,'SPOT_SIZE_ANNULAR'),row(1,'SPOT_SIZE_ANNULAR',{},'b'),
+    row(1,'SPOT_SIZE_ANNULAR'),row(2,'ZERN_COEFF'),row(3,'CTCT'),
+    row(4,'REQMATH',{param1:' 1 ',param3:'3'}),row(5,'MTFA'),
+    row(6,'REQMATH',{param1:'2',param3:'5'}),
+    row(7,'REQMATH',{param1:'4',param3:'1',sqpRole:'constraint'}),
+    row(8,'EFL',{sqpRole:'constraint'},'b')];
+  assert.deepEqual(constraintInputs(entries,hard),[0,2,4,5,8,9].map(i=>entries[i]));
+  assert.deepEqual(constraintInputs(entries,()=>false),[]);
+  const forward=[row(1,'REQMATH',{sqpRole:'constraint',param1:'2',param3:'9'}),row(2,'CTCT')];
+  assert.deepEqual(constraintInputs(forward,hard),[forward[0]]);
+});
+
 
 const edge={operand:'ALL_EDGE_ELEMENT',param1:'MIN',op:'>=',target:0.5};
 test('an underflowing aperture backtracks but a regular missing measurement still requests a full trace',async()=>{
@@ -114,6 +131,62 @@ test('spot AD and scalar differences retain interleaved residuals and both signs
   assert.equal((await spotJacobian({...options,r0:[3,9,0,3,-3,-3.5]})).reason,'nominal-mismatch');
   assert.equal(await differenceRows([4],[.1],[1],async()=>[3]),null);
   assert.equal(await differenceRows([4],[.1],[1],async([t])=>[t===4?1:NaN]),null);
+});
+
+test('a satisfied, weighted spot still supplies its unweighted value and derivative to a formula',async()=>{
+  const spot={req:{id:1,operand:'SPOT_SIZE_ANNULAR',enabled:true,weight:4,op:'<=',target:100}};
+  const zone={req:{id:2,operand:'ZONE_POWER',enabled:true,weight:1,op:'=',target:0}};
+  const formula={req:{id:3,operand:'REQMATH',enabled:true,param1:' 1 ',param2:'-',param3:'2',weight:1,op:'=',target:0}};
+  const probes=[];
+  const result=await spotJacobian({
+    vars:[{id:'surface.thickness',key:'thickness'}],x:[4],config:'1',
+    project:([t])=>({1:[{'object type':'Object'},{surfType:'Spherical',thickness:t},{'object type':'Image'}]}),
+    items:[spot,zone,formula],groups:[[{item:spot}]],pool:null,
+    editor:{usesSurfaceSpot:()=>true,surfaceSpotGradient:()=>({value:3,gradient:[7]}),
+      powerOperand:()=>({value:1,gradient:[2]})},
+    r0:[0,1,2],limit:()=>false,steps:()=>[0.125],
+    otherRows:async(_,items,refine,refs)=>{
+      assert.deepEqual(items,[formula]);
+      probes.push(refs);
+      return [refs.get(spot)-refs.get(zone)];
+    },
+  });
+  assert.deepEqual(result.jacobian,[[0],[2],[5]]);
+  assert.equal(result.adPowerRows,1);
+  assert.equal(result.adSpotRows,1);
+  assert.equal(result.fdScalarRows,1);
+  assert.deepEqual(probes.map(m=>[m.get(spot),m.get(zone)]),[[3,1],[3.875,1.25]]);
+  assert.notEqual(probes[0],probes[1]);
+});
+
+test('one unsupported optical derivative falls back locally and the scalar values must still match',async()=>{
+  const spot={req:{operand:'SPOT_SIZE_ANNULAR',enabled:true,weight:1,op:'=',target:0}};
+  const zone={req:{operand:'ZONE_POWER',enabled:true,weight:1,op:'=',target:0}};
+  const options={vars:[{id:'surface.thickness',key:'thickness'}],x:[4],config:'1',
+    project:([t])=>({1:[{'object type':'Object'},{surfType:'Spherical',thickness:t},{'object type':'Image'}]}),
+    items:[zone,spot],groups:[[{item:spot}]],pool:null,r0:[2,3],limit:()=>false,steps:()=>[0.125],
+    editor:{usesSurfaceSpot:()=>true,powerOperand:()=>({value:2,gradient:[5]}),
+      surfaceSpotGradient:()=>({value:3,gradient:[7]})},
+    otherRows:async([t],items)=>items.map(it=>it===spot?3+7*(t-4):2+5*(t-4))};
+  const joint=await spotJacobian(options);
+  assert.deepEqual(joint.jacobian,[[5],[7]]);
+  assert.equal(joint.adSpotRows,1);
+  assert.equal(joint.adPowerRows,1);
+  const zoneOnly=await spotJacobian({...options,
+    editor:{...options.editor,surfaceSpotGradient:()=>({value:3.1,gradient:[-20]})}});
+  assert.equal(zoneOnly.adSpotRows,0);
+  assert.equal(zoneOnly.adPowerRows,1);
+  assert.equal(zoneOnly.fdSpotRows,1);
+  assert.deepEqual(zoneOnly.jacobian,[[5],[7]]);
+  const unavailable={...options,editor:{...options.editor,powerOperand:()=>{throw Error('Missing power derivative');}}};
+  const spotOnly=await spotJacobian(unavailable);
+  assert.equal(spotOnly.adSpotRows,1);
+  assert.equal(spotOnly.adPowerRows,0);
+  assert.deepEqual(spotOnly.jacobian,[[5],[7]]);
+  const stale=await spotJacobian({...unavailable,otherRows:async()=>[10]});
+  assert.equal(stale.reason,'scalar-mismatch');
+  const stopped=Object.assign(Error('stop'),{__cooptStop:true});
+  await assert.rejects(spotJacobian({...options,editor:{...options.editor,powerOperand:()=>{throw stopped;}}}),stopped);
 });
 
 test('moving a circular stop on a plane screen has an analytic transverse RMS slope', async()=>{

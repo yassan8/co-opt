@@ -2161,6 +2161,24 @@ export function requirement_route_pair(opl_a, opl_b, a, b) {
 }
 
 /**
+ * One detector hit list, followed by (lp/mm, axis) pairs. The first eight
+ * outputs are independent of spatial frequency and are computed once.
+ * @param {Float64Array} data
+ * @param {Float64Array} queries
+ * @returns {Float64Array}
+ */
+export function requirement_route_series(data, queries) {
+    const ptr0 = passArrayF64ToWasm0(data, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(queries, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_route_series(ptr0, len0, ptr1, len1);
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
+}
+
+/**
  * @param {Float64Array} values
  * @returns {number}
  */

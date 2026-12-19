@@ -362,7 +362,7 @@ model {
       description '同軸系と特殊面の照準・遮光をRustで判定。球面・円錐面は交点なしを区間演算で証明できる場合だけ探索を省略。独立したWebの計算は光線数・像高の順に空いたWorkerへ配分。評価表の1行に最大2個、最適化中は最大6個。Desktopは最大24件を一括送信し、256本以上は128本単位でRayonに配分。遮光と微分を入力順で集計。x64のAVX2は実行時に判定。Windowsでは球面系の照準、追跡、微分にCUDAを選択可能。'
     }
     task rayStep 'KKT-SQP・AL + GNの更新量' {
-      description '対応する残差では自動微分。16変数までは光線ごとのX・Y偏差の感度を集計。単位や感度に応じて列ごとに減衰を調整。脱出項はRustで解析微分し、未対応項目を数値微分。KKT-SQPの更新棄却時には、同じ微分から拡張ラグランジュ法で別の方向を計算し、光線と必須制約を再検査。'
+      description '同じ評価表でスポット・屈折力の自動微分と残る行の差分を結合。16変数までは光線ごとのX・Y偏差の感度を集計。単位や感度に応じて列ごとに減衰を調整。脱出項はRustで解析微分し、未対応項目を数値微分。KKT-SQPの更新棄却時には、同じ微分から拡張ラグランジュ法で別の方向を計算し、光線と必須制約を再検査。'
     }
     task coefficients 'KKT-SQP（面係数の試算）' {
       description '拡張データのVと専用の試算条件を使用。視野と波長を表示。反復の停止理由、瞳積分の安定性、制約を個別に確認。適用までは元の設計を維持。'
@@ -637,7 +637,7 @@ model {
       description '処方、波長、視野、絞りと像面。要件ごとに単位と許容差を決める。'
     }
     task kernel '共通のRust計算' {
-      description '瞳の通過範囲と光線束を一括追跡。2経路は同一検出点を波長ごとに照準し、伝搬と格子の位相差、帯域P-V、分光重み付きRMSを評価。'
+      description '瞳と光線束を一括追跡。分岐は検出条件を固定してMTFの複数周波数を一括評価。2光路は同一座標を照準し、伝搬と格子による位相差から帯域P-Vと分光重み付きRMSを求める。'
     }
     task browser 'Web' {
       technology 'Rust-WASM'
@@ -648,7 +648,10 @@ model {
       description 'WindowsとMac arm64のWebViewから計算。光学WASMの読み込みを禁止。'
     }
     verified regression '85項目の回帰試験' {
-      description '個別計算と一括した寄与・残差・等式両側の符号を照合。ENPD × HFOVの行参照、構成や検出面を含む固定ケース。失敗や無効値をゼロ扱いしない。'
+      description '全3,570組で重み付き寄与・残差・等式の両側を個別計算と照合。分岐・接続・検出器は専用の処方。無効値をゼロにしない。'
+    }
+    task mixed '67項目を併用した最適化' {
+      description 'F2の単一処方でスポットと屈折力の自動微分、差分、行参照、採択後の合計を照合。Webでは2,211組をKKT-SQPとAL-GNで各1反復。'
     }
     source optiland 'Optiland 0.6.3' {
       description '実光線と近軸量から独立に再計算し、61項目を含む80比較の参照値を固定。'
@@ -665,6 +668,9 @@ model {
     kernel -> host
     browser -> regression
     host -> regression
+    browser -> mixed
+    host -> mixed
+    mixed -> decision
     regression -> decision
     optiland -> decision
     external -> decision
@@ -1546,12 +1552,13 @@ views {
     description '85項目をWebとNativeで検証。共通Rustで制約の判定と一括集計、同軸球面系で主光線の高速照準を行います。波面はOptilandの実光線から再構成し、半画角・屈折力・像面・分岐光路・位相・カメラ・式の24項目は個別に検査します。'
     autoLayout TopBottom 34 27
     rank same { browser, host }
-    rank same { regression, optiland, external }
+    rank same { regression, mixed, optiland, external }
     include *
-    style inputs, kernel, browser, host, regression, optiland, external, decision {
+    style inputs, kernel, browser, host, regression, mixed, optiland, external, decision {
       textSize lg
       padding sm
     }
+    include mixed with { navigateTo optimizerWorkflow }
     include decision with { navigateTo checks }
   }
   view nativeFft of current.gpu {

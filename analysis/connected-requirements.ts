@@ -1,5 +1,5 @@
 import {isPhaseOperand} from '../data/connected-operand-definitions';
-import {calculatePhase} from './phase-difference';
+import {phaseMerit} from './phase-difference';
 import { Vector3, type Matrix4 } from 'three';
 import type { Configuration } from '../data/table-configuration';
 import { connectedSubsystems, opticalSubsystems, scanInputSignature, type OpticalSubsystem } from '../data/optical-subsystems';
@@ -121,6 +121,7 @@ export interface ScanMetric { gapUm:number; fringeRmsDn:number; profileRmsUm:num
 export type ScanEvaluator=(request:MeridionalScanRequest)=>Promise<ScanMetric[]>;
 export type ConnectedOperand={operand:string;param1?:string;param2?:string|number;param3?:string|number;param4?:string|number;param5?:string|number};
 export function connectedEvaluation(config:Configuration,runScan:ScanEvaluator,selectedId?:string){
+  const phases=new Map<string,number>();
   const components=new Map<string,Configuration>(), scans=new Map<string,Promise<ScanMetric[]>>();
   return async (row:ConnectedOperand)=>{
     const anchor=String(row.param1??'').trim();
@@ -134,7 +135,7 @@ export function connectedEvaluation(config:Configuration,runScan:ScanEvaluator,s
     if(selectedId && !component.opticalSubsystems!.some(g=>g.id===selectedId)) throw Error('評価・制約が選択した接続系の外を参照しています。');
     if(isPhaseOperand(row.operand)){
       const kernel=requirementWasm()??await (await import('../rust-wasm/ts/raytracing/rust-raytracing-wasm')).preloadRustRayTracingWasm();
-      return calculatePhase(component,row,kernel).value;
+      return phaseMerit(component,row,kernel,phases);
     }
     if(row.operand==='CONNECTED_LENGTH'||row.operand==='CONNECTED_EFL') return geometryValue(component,row.operand,row.param2);
     if(row.operand!=='FRINGE_RMS_DN' && row.operand!=='PROFILE_RMS_UM') throw Error('未対応の接続系評価項目: '+row.operand);

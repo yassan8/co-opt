@@ -41,6 +41,9 @@ function yieldToHost(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+export type RouteMtfQuery = {frequency:number; orientation: 'tangential' | 'sagittal' | 'average'};
+type RouteQueries = ReadonlyMap<string,readonly RouteMtfQuery[]>;
+
 export interface PortRoutedTraceOptions {
   routeSetId?: string;
   routeIds?: string[];
@@ -104,6 +107,7 @@ export interface PortRouteMetrics {
   strehl: number;
   /** Ray-distribution MTF at options.mtfFrequencyLpMm. */
   mtf: number;
+  mtfSeries?: number[];
   receivedPowerW: number;
   spotRmsUm?: number;
   failureReason?: string;
@@ -969,8 +973,11 @@ interface DetectorHit {
 // Keep grouping identical to the ray tracer, including lines with coincident
 // wavelengths. The first 7 columns are physical quantities, the last is a
 // dense group index. No user prescription or ray identifiers cross the wire.
-export function reduceDetectorHits(hits: DetectorHit[], frequency:number, orientation: PortRoutedTraceOptions['mtfOrientation']) {
-  const reduce = requirementWasm()?.requirement_route;
+export function reduceDetectorHits(hits: DetectorHit[], frequency:number, orientation: PortRoutedTraceOptions['mtfOrientation'],
+  series:readonly RouteMtfQuery[] = []) {
+  const kernel = requirementWasm();
+  const reduce = kernel?.requirement_route;
+  const axis = (o:typeof orientation)=>o==='tangential'?1:o==='sagittal'?2:0;
   if (reduce && hits.length) {
     const groups = new Map<string,number>();
     const samples = new Float64Array(hits.length * 8);
@@ -980,11 +987,20 @@ export function reduceDetectorHits(hits: DetectorHit[], frequency:number, orient
       groups.set(key,group);
       samples.set([h.x,h.y,h.power,h.opl,h.wavelengthNm,h.pupilXmm,h.pupilYmm,group], 8*i);
     }
-    const result = reduce(samples, frequency, orientation === 'tangential' ? 1 : orientation === 'sagittal' ? 2 : 0);
-    if (result.length !== 9 || !result.every(Number.isFinite)) throw Error('Invalid detector samples in route analysis.');
+    const many=series.length>1 && kernel?.requirement_route_series;
+    const result=many
+      ? many(samples,Float64Array.from(series.flatMap(q=>[q.frequency,axis(q.orientation)])))
+      : reduce(samples, frequency, axis(orientation));
+    if (result.length !== 8+(many?series.length:1) || !result.every(Number.isFinite)) {
+      throw Error('Invalid detector samples in route analysis.');
+    }
+    if (many) usedRequirementKernel('routeSeries');
     const [oplMm,centroidXmm,centroidYmm,receivedPowerW,spotRmsMm,spotRmsUm,wavefrontRmsUm,strehl,mtf]=result;
     usedRequirementKernel('route');
-    return {oplMm,centroidXmm,centroidYmm,receivedPowerW,spotRmsMm,spotRmsUm,wavefrontRmsUm,strehl,mtf};
+    const mtfSeries=many?Array.from(result.slice(8))
+      : series.map((q,i)=>i===0?mtf:reduce(samples,q.frequency,axis(q.orientation))[8]);
+    return {oplMm,centroidXmm,centroidYmm,receivedPowerW,spotRmsMm,spotRmsUm,wavefrontRmsUm,strehl,mtf,
+      ...(series.length?{mtfSeries}:{})};
   }
   // The standalone geometry tools can be used without the optical runtime.
   const receivedPowerW = hits.reduce((sum, hit) => sum + hit.power, 0);
@@ -997,6 +1013,7 @@ export function reduceDetectorHits(hits: DetectorHit[], frequency:number, orient
     oplMm: hits.reduce((sum, hit) => sum + hit.opl * hit.power, 0) / weight,
     centroidXmm, centroidYmm, receivedPowerW, spotRmsMm, ...wavefront,
     mtf: routeMtf(hits,frequency,orientation),
+    ...(series.length?{mtfSeries:series.map(q=>routeMtf(hits,q.frequency,q.orientation))}:{}),
   };
 }
 
@@ -1062,7 +1079,19 @@ function routeMtf(hits: DetectorHit[], frequencyLpMm: number, orientation: PortR
   return 0.5 * (evaluate('x') + evaluate('y'));
 }
 
-export async function runPortRoutedTrace(config: Configuration, options: PortRoutedTraceOptions = {}): Promise<PortRoutedTraceResult> {
+export function runPortRoutedTrace(config:Configuration,options:PortRoutedTraceOptions={}):Promise<PortRoutedTraceResult> {
+  return traceRoutes(config,options);
+}
+
+// Merit evaluation retains detector admission and the original hit order,
+// without allocating interference images, beat spectra or render segments.
+export function runPortRouteMerit(config:Configuration,options:PortRoutedTraceOptions,queries:RouteQueries) {
+  return traceRoutes(config,{...options,renderRayLimit:0},queries);
+}
+
+function traceRoutes(config:Configuration,options:PortRoutedTraceOptions):Promise<PortRoutedTraceResult>;
+function traceRoutes(config:Configuration,options:PortRoutedTraceOptions,queries:RouteQueries):Promise<PortRouteMetrics[]>;
+async function traceRoutes(config:Configuration,options:PortRoutedTraceOptions,queries?:RouteQueries) {
   const automatic = assemblyRoutingMode(config) === 'automatic-scene'
     ? compileAutomaticAssemblyRouting(config)
     : null;
@@ -1195,7 +1224,7 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
     const isTimeDetector = detector.kind === 'time';
     const width = isTimeDetector ? 1 : Math.max(1, Math.round(finite(detector.pixelCountX, 1)));
     const height = isTimeDetector ? 1 : Math.max(1, Math.round(finite(detector.pixelCountY, 1)));
-    const densePixelCount = options.spectralFieldsOnly ? 0 : width * height;
+    const densePixelCount = queries || options.spectralFieldsOnly ? 0 : width * height;
     const denseComplexPixelCount = options.denseComplexFields === false ? 0 : densePixelCount;
     if (!detectorResults.has(detectorId)) detectorResults.set(detectorId, {
       detectorId,
@@ -1266,6 +1295,11 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
             ? (timeFrontAccepted ? { index: 0, pixelX: 0, pixelY: 0, xMm: 0, yMm: 0 } : null)
             : detectorPixel(ray, arrivalComponent, detector, ray.positionMm);
           if (!pixel) { failureReason = 'Detector was reached outside its active pixels or from the disabled side.'; continue; }
+          hits.push({
+            x: pixel.xMm, y: pixel.yMm, power: ray.powerW, opl: finite(ray.opticalPathLengthMm), wavelengthNm: ray.wavelengthNm,
+            pupilXmm: ray.pupilXmm, pupilYmm: ray.pupilYmm,
+          });
+          if (queries) continue;
           const modeKey = `${ray.coherenceGroupId ?? ''}:${ray.wavelengthNm.toPrecision(12)}`;
           const field = modes.get(modeKey) ?? {
             pixels: new Map<number, SparseComplexPixel>(),
@@ -1301,10 +1335,6 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
             wavelengthNm: ray.wavelengthNm,
             fieldRe,
             fieldIm,
-          });
-          hits.push({
-            x: pixel.xMm, y: pixel.yMm, power: ray.powerW, opl: finite(ray.opticalPathLengthMm), wavelengthNm: ray.wavelengthNm,
-            pupilXmm: ray.pupilXmm, pupilYmm: ray.pupilYmm,
           });
           detectorResult.hitCount += 1;
         }
@@ -1378,16 +1408,20 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
       }
     }
 
+    const series=queries?.get(resolved.route.id);
+    const frequency=series?.[0]?.frequency ?? Math.max(0,finite(options.mtfFrequencyLpMm,0));
+    const orientation=series?.[0]?.orientation ?? options.mtfOrientation ?? 'average';
     routeMetrics.push({
       routeId: resolved.route.id, routeLabel: resolved.route.label, detectorId,
       valid: hits.length > 0, reachedRays: hits.length, launchedRays: rays.length,
-      ...reduceDetectorHits(hits, Math.max(0, finite(options.mtfFrequencyLpMm, 0)), options.mtfOrientation ?? 'average'),
+      ...reduceDetectorHits(hits, frequency, orientation, series),
       failureReason: hits.length > 0 ? undefined : failureReason || 'No Detector hits.',
     });
     completedRouteSteps += Math.max(1, resolved.steps.length);
     reportProgress(completedRouteSteps / totalRouteSteps * 92, `${resolved.route.label} traced`, resolved);
   }
 
+  if (queries) return routeMetrics;
   reportProgress(94, 'Accumulating Detector fields');
   for (const [detectorId, detectorResult] of detectorResults) {
     const detector = detectors.get(detectorId);

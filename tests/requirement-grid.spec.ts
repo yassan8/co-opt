@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { expandedTriplet } from './expanded-triplet';
 import { exportProject } from './lens-sheet-helpers';
 
@@ -260,7 +260,7 @@ test('combine 24 requirements, change scope and check each condition after savin
   expect(failed.result.worst).toMatchObject({field:'1',wave:'1',violation:null});
 });
 
-for (const method of ['kkt-sqp','kkt']) test(method+' gives the same design for grouped and separate conditions',async({browser},info)=>{
+for (const method of ['kkt-sqp','kkt']) test(method+' ranks summed and pooled spot rows in their own units and preserves every ray measurement',async({browser},info)=>{
   test.setTimeout(320_000);
   const runs:any[]=[];
   for (const grouped of [false,true]) {
@@ -298,7 +298,8 @@ for (const method of ['kkt-sqp','kkt']) test(method+' gives the same design for 
       const bounds=after.rows.filter((r:any)=>r.sqpRole==='constraint');
       const prescription=saved.configurations.configurations[0].opticalSubsystems[0].rows
         .map((r:any)=>[r.radius,r.thickness,r.semidia]);
-      const run={tag,method,score,rms,values,heights:after.heights,prescription,bounds:bounds.map((r:any)=>r.current)};
+      const sumRadii=values.reduce((a:number,b:number)=>a+b,0);
+      const run={tag,method,score,rms,sumRadii,values,heights:after.heights,prescription,bounds:bounds.map((r:any)=>r.current)};
       writeFileSync(info.outputPath(tag+'-results.json'),JSON.stringify(run,null,2));
       console.log(method,tag,score,rms,Math.max(...values),run.bounds);
       const sum=after.rows.reduce((total:number,r:any)=>total+Number(r._contribution),0);
@@ -315,12 +316,23 @@ for (const method of ['kkt-sqp','kkt']) test(method+' gives the same design for 
         if (!await page.locator('.requirement-matrix').isVisible()) await page.getByRole('button',{name:/内訳/}).click();
         await page.locator('.win-mdi-window--requirements').screenshot({path:info.outputPath('optimized.png')});
       }
+      // Cross-evaluate the identical final lens under the other representation.
+      // The 24 spot measurements, order, and three limits must stay unchanged.
+      const alternate=grouped?model.systemRequirements:
+        JSON.parse(readFileSync('Examples/Cooke Triplet Start.json','utf8')).systemRequirements;
+      await load(page,{...saved,systemRequirements:alternate});
+      const check=await evaluate(page);
+      const other=grouped?check.rows.slice(2,26):check.result.cells;
+      expect(other.map((r:any)=>r.current)).toEqual(values);
+      expect(check.rows.filter((r:any)=>r.sqpRole==='constraint').map((r:any)=>r.current)).toEqual(run.bounds);
+      expect(check.rows.reduce((a:number,r:any)=>a+Number(r._contribution),0)).toBeCloseTo(grouped?sumRadii:rms,7);
       runs.push(run);
     } finally { await page.close(); }
   }
-  expect(runs[1].prescription).toEqual(runs[0].prescription);
-  expect(runs[1].values).toEqual(runs[0].values);
-  expect(runs[1].bounds).toEqual(runs[0].bounds);
+  // In this triplet each search does at least as well on its own criterion.
+  // A sum of radii and their RMS need not prefer the same prescription.
+  expect(runs[0].sumRadii).toBeLessThanOrEqual(runs[1].sumRadii+1e-6);
+  expect(runs[1].rms).toBeLessThanOrEqual(runs[0].rms+1e-6);
 });
 
 test('all conditions follow the loaded field and wavelength tables, with individual limits',async({page})=>{

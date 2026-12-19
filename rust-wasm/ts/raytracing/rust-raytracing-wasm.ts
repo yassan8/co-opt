@@ -47,6 +47,7 @@ export type RustRayTracingWasm = {
   requirement_arithmetic?: typeof import('../../pkg/surface_origins.js').requirement_arithmetic;
   requirement_weighted_mean?: typeof import('../../pkg/surface_origins.js').requirement_weighted_mean;
   requirement_route?: typeof import('../../pkg/surface_origins.js').requirement_route;
+  requirement_route_series?: typeof import('../../pkg/surface_origins.js').requirement_route_series;
   requirement_route_pair?: typeof import('../../pkg/surface_origins.js').requirement_route_pair;
   requirement_cardinal?: typeof import('../../pkg/surface_origins.js').requirement_cardinal;
   requirement_connected_length?: typeof import('../../pkg/surface_origins.js').requirement_connected_length;
@@ -633,6 +634,7 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           requirement_arithmetic: mod.requirement_arithmetic,
           requirement_weighted_mean: mod.requirement_weighted_mean,
           requirement_route: mod.requirement_route,
+          requirement_route_series: mod.requirement_route_series,
           requirement_route_pair: mod.requirement_route_pair,
           requirement_cardinal: mod.requirement_cardinal,
           requirement_connected_length: mod.requirement_connected_length,
