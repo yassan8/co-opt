@@ -8,6 +8,7 @@ import {termKeys} from '../src/analysis/surface-variables.mjs';
 import {commonXY,cookeXY} from './fixtures/cooke-xy.mjs';
 import {compareResults,transportCases} from '../diagnostics/surface-v1/transport-cases.mjs';
 
+const standardMethods=['kkt-sqp','kkt','global-search','global-sqp','global-al','global-lm','lm','cd'];
 const fixture=(name:string)=>JSON.parse(readFileSync(name,'utf8'));
 const cooke=()=>fixture('Examples/Cooke Triplet Start.json');
 const e1=()=>fixture('tests/fixtures/surface-e1.json');
@@ -716,7 +717,7 @@ test('XY retains the standard optimizer and all 24 annular spot measurements',as
   const select=frame.locator('[data-coopt-optimize-method]');
   await expect(select).toHaveValue('kkt-sqp');
   expect(await select.locator('option').evaluateAll(opts=>opts.map(o=>(o as HTMLOptionElement).value)))
-    .toEqual(['kkt-sqp','kkt','global-search','global-sqp','global-al','global-lm','lm','cd','shape-sqp']);
+    .toEqual([...standardMethods,'shape-sqp']);
   await expect(frame.getByRole('progressbar')).toBeVisible();
   await expect(frame.getByText(/光線追跡|変数ID|最低透過率|瞳の通過率の下限/)).toHaveCount(0);
   await select.selectOption('global-al');
@@ -780,7 +781,10 @@ test('A saved pupil alone keeps the conventional optimizer',async({page})=>{
   await begin(page,model);
   await page.getByRole('menubar').getByRole('button',{name:'最適化',exact:true}).click();
   const frame=page.locator('[data-mdi-window-id="optimize"] iframe').contentFrame();
-  await expect(frame.locator('[data-coopt-optimize-method] option')).toHaveCount(6);
+  const select=frame.locator('[data-coopt-optimize-method]');
+  await expect(select).toHaveValue('kkt-sqp');
+  expect(await select.locator('option').evaluateAll(opts=>opts.map(o=>(o as HTMLOptionElement).value)))
+    .toEqual(standardMethods);
   await expect(frame.getByRole('progressbar')).toBeVisible();
   await expect(frame.locator('[data-coopt-action=toggle-monitor]')).toBeVisible();
 });
