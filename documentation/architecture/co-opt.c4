@@ -221,7 +221,7 @@ model {
     }
     component rust 'Desktop計算経路' {
       technology 'Rust / Rayon / RustFFT'
-      description 'src-tauri/ からホスト向けにビルドした共通Rustを使用。光線・FFT・画像・視野等をRayonで並列化。'
+      description 'src-tauri/ からホスト向けにビルドした共通Rustを使用。光線・FFT・画像・視野等をRayonで並列化。Windowsの共有バッファは最適化中のみ常時受付を選択可。既定は自動。終了・中止・通知断で自動に戻す。休止回数と実際の計算経路を別々に検証。'
     }
     component gpu '04 Windows GPU（選択式）' {
       technology 'CubeCL / CUDA・cuFFT'

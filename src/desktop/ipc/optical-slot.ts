@@ -1,3 +1,5 @@
+import { installNativeWait } from './optical-wait';
+
 // A single same-origin event loop owns the WebView2 slot. Workers,
 // macOS and older runtimes continue to use the app-local protocol. Only
 // deterministic packets can retry on timeout. Stateful jobs never do.
@@ -89,7 +91,10 @@ function attach() {
       return data.slice(0,header[2]);
     };
     w.__cooptOpticalSlot=send;
+    const releaseWait=event.additionalData?.waitControl===1
+      ? installNativeWait(window,header,wake) : undefined;
     window.addEventListener('pagehide',()=>{
+      releaseWait?.();
       if(w.__cooptOpticalSlot===send) delete w.__cooptOpticalSlot;
       Atomics.store(header,0,4);
       webview.releaseBuffer(buffer);

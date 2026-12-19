@@ -18,6 +18,7 @@ import { astigmatismDefaults } from '../shared/field-sampling';
 import { AnalysisSamplingDefaults, useRayCount, useSamplingDefault } from './AnalysisSamplingDefaults';
 import { EditorTabs } from '../ui/components/EditorTabs';
 import { EditorRowHeightField, installEditorRowHeight } from './EditorRowHeight';
+import { readNativeWait, setNativeWait, startNativeWait, subscribeNativeWait, type WaitSummary } from '../desktop/ipc/optical-wait';
 import { readOpticalWorkerMode, setOpticalWorkerMode, subscribeOpticalWorkerMode, withOptimizerWorkerMode } from '../shared/optical-worker-mode';
 import { lensPreviewEvent, receiveLensPreview, type LensPreviewUpdate } from './optimizer-lens-preview';
 import { OptimizerCommandEndpoint, sendOptimizerCommand } from './optimizer-command-endpoint';
@@ -3994,6 +3995,21 @@ function readCurrentForceMode(): 'stop' | 'entrance' | '' {
   return readForceModeFromUrl();
 }
 
+function NativeWaitSetting() {
+  const active = useSyncExternalStore(subscribeNativeWait, readNativeWait);
+  if (active === undefined) return null;
+  return <>
+    <label className="settings-toggle-row">
+      <input type="checkbox" data-coopt-native-wait="" checked={active}
+        onChange={e => setNativeWait(e.target.checked)} aria-describedby="native-wait-help" />
+      {uiText('Keep the Rust request thread active during optimization')}
+    </label>
+    <div className="settings-section-help" id="native-wait-help">
+      {uiText('Applies from the next run. May reduce delays between short calculations and increase CPU usage, heat and power consumption.')}
+    </div>
+  </>;
+}
+
 function OpticalWorkerSetting() {
   const mode = useSyncExternalStore(subscribeOpticalWorkerMode, readOpticalWorkerMode);
   if (isTauriRuntime()) return null;
@@ -4262,6 +4278,7 @@ function DesktopSettingsPage() {
           <span>{uiText("Ray grid")}</span>
             <OptimizeRayGrid value={optimizeRayGridSize} onChange={n => handleOptimizeRayGridSizeChange(String(n))} />
         </label>
+        <NativeWaitSetting />
       </div>
 
       <div {...panel('wavefront')}>
@@ -5025,6 +5042,7 @@ export default function App() {
   const [optAutoDiff, setOptAutoDiff] = useState(runDefaults.autoDiff);
   // Machine-specific preference, excluded from the optical prescription.
   const [optGpuAiming, setOptGpuAiming] = useState<boolean>();
+  const [nativeWait, setNativeSummary] = useState<WaitSummary>();
   useEffect(() => {
     if (!isOptimizeWindowMode || !hasOpticalHost()) return;
     let mounted=true;
@@ -11034,6 +11052,8 @@ const collectLegacyCrossRays = async (
       // Keep the last measured score until the initial evaluation arrives.
       best: prev.requirementScoreTable, bestRequirementScore: prev.requirementScoreTable,
       }));
+      setNativeSummary(undefined);
+      const finishWait = startNativeWait();
       try {
         await clearOptimizerStop();
         if (!w.__cooptOptimizeStopRequested) await performOptimize(settings);
@@ -11041,6 +11061,8 @@ const collectLegacyCrossRays = async (
         computationFailed(error);
         setOptimizeState((prev: any) => ({ ...prev, status: 'error', phase: 'error', issue: String(error) }));
       } finally {
+        const summary = finishWait?.();
+        if (summary) setNativeSummary(summary);
         if (w.__cooptOptimizeStopRequested) {
           currentExecution()?.mark('cancelled');
           setOptimizeState((prev: any) => ({ ...prev, status: 'stopped', phase: 'stopped', issue: 'Stopped by user' }));
@@ -11343,6 +11365,17 @@ const collectLegacyCrossRays = async (
                   {uiText("Automatic differentiation")} {optCompute.adJacobianCalls - optCompute.mixedJacobians}
                   {' · '}{uiText("Mixed derivatives")} {optCompute.mixedJacobians}
                   {' · '}{uiText("Finite differences")} {optCompute.fdJacobianCalls}
+                </dd>
+              </div>}
+              {nativeWait && <div className="is-wide">
+                <dt>{uiText('Rust request thread')}</dt>
+                <dd data-coopt-wait-mode={nativeWait.active ? 'active' : 'auto'} data-coopt-wait-parks={nativeWait.parks}
+                    data-coopt-wait-active={nativeWait.activePackets} data-coopt-wait-packets={nativeWait.packets}
+                    data-coopt-wait-expired={nativeWait.expirations}>
+                  {uiText(nativeWait.active ? 'Keep active' : 'Auto')}
+                  {' · '}{uiText('Waits')} {nativeWait.parks.toLocaleString()}
+                  {nativeWait.active && <> · {uiText('Calls while active / total')} {nativeWait.activePackets.toLocaleString()} / {nativeWait.packets.toLocaleString()}</>}
+                  {nativeWait.expirations > 0 && <> · {uiText('Watchdog timeouts')} {nativeWait.expirations}</>}
                 </dd>
               </div>}
               {optGpuAiming !== undefined && optCompute && <div className="is-wide">

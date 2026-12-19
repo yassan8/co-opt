@@ -45,6 +45,7 @@ test('Through-Focus MTF uses Web Workers when Rayon is unavailable and preserves
   await page.getByRole('menubar').getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.frameLocator('iframe[data-coopt-window="settings"]');
   await settings.getByRole('tab', { name: 'Calculations' }).click();
+  await expect(settings.locator('[data-coopt-native-wait]')).toHaveCount(0);
   const workerMode = settings.getByRole('combobox', { name: 'MTF, PSF, spot and optimization' });
   await expect(workerMode).toHaveValue('auto');
   await workerMode.selectOption('off');

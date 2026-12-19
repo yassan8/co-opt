@@ -25,7 +25,9 @@ use windows::{
 };
 
 // One producer (top window and same-origin frames), one consumer. Header
-// words: state, kernel name length, payload length, then reserved words.
+// words 0..2: state, kernel name length, payload length. Word 3 is the
+// renderer heartbeat (zero = normal). Rust owns counters 4..7: packets,
+// packets with live lease, park calls and lost heartbeats. See optical-wait.ts.
 // 0 = IDLE, 1 = REQUEST, 2 = RESULT, 3 = RETRY, 4 = CLOSED.
 const SIZE: usize = 128 * 1024;
 const HEADER: usize = 32;
@@ -190,11 +192,22 @@ impl View {
     }
     fn serve(self, closed: Arc<AtomicBool>) {
         let mut session = Session::default();
-        let mut last = Instant::now();
-        let state = &self.header()[0];
+        let mut wait = super::optical_wait::WaitPolicy::new(Instant::now());
+        let header = self.header();
+        let state = &header[0];
         while !closed.load(Ordering::Relaxed) {
             match state.load(Ordering::Acquire) {
                 1 => {
+                    let signal = header[3].load(Ordering::Acquire);
+                    let expired = wait.expired;
+                    wait.spin(Instant::now(), signal);
+                    if wait.expired && !expired {
+                        header[7].fetch_add(1, Ordering::Relaxed);
+                    }
+                    header[4].fetch_add(1, Ordering::Relaxed);
+                    if signal != 0 && !wait.expired {
+                        header[5].fetch_add(1, Ordering::Relaxed);
+                    }
                     let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         self.execute(&mut session)
                     }));
@@ -202,15 +215,18 @@ impl View {
                         if matches!(ok, Ok(Some(()))) { 2 } else { 3 },
                         Ordering::Release,
                     );
-                    last = Instant::now();
+                    wait.completed(Instant::now());
                 }
                 4 => break,
                 _ => {
-                    // Avoid polling idle documents. After a short batch
-                    // the next caller wakes us with a Tauri notification.
-                    if last.elapsed() < Duration::from_micros(850) {
+                    let expired = wait.expired;
+                    if wait.spin(Instant::now(), header[3].load(Ordering::Acquire)) {
                         std::hint::spin_loop();
                     } else {
+                        if wait.expired && !expired {
+                            header[7].fetch_add(1, Ordering::Relaxed);
+                        }
+                        header[6].fetch_add(1, Ordering::Relaxed);
                         thread::park_timeout(Duration::from_millis(2));
                     }
                 }
@@ -329,11 +345,13 @@ fn post(webview: tauri::webview::PlatformWebview) -> windows::core::Result<Link>
             return Err(windows::core::Error::from_win32());
         }
         let view = View(addr);
-        view.header()[0].store(0, Ordering::Release);
+        for word in view.header() {
+            word.store(0, Ordering::Release);
+        }
         core.PostSharedBufferToScript(
             &buffer,
             COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_WRITE,
-            w!("{\"cooptOptics\":1}"),
+            w!("{\"cooptOptics\":1,\"waitControl\":1}"),
         )?;
         view
     };

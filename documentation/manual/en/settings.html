@@ -36,6 +36,10 @@
 <p>Applies to OPD, Zernike, sag, ghosts and interferograms. Select Pseudo color in PSF or multi-field PSF to apply the map. True color and UV/IR false color remain spectral. Restore spectral colours in the chromatic map with Wavelength colours, or use the white-field sRGB preview for illumination. Simulated photographs keep their colours.</p>
 <h3 id="opt-debug">Debug mode for optimization</h3>
 <p>Enable Debug mode at the bottom of View to show Debug below System Console in the navigator. Inspect <a href="optimization.html#debug">timings and history</a> from the next optimization onward. The switch is off by default. The device remembers it. Run history stays out of the lens file.</p>
+<h3 id="opt-wait">Keep the request thread active during optimization</h3>
+<p>On Windows x64 with the shared buffer available, open Settings → Calculations and select Keep the Rust request thread active during optimization. The default is off. The setting is stored on this machine and takes effect on the next run.</p>
+<p>When selected, the thread receiving short calculations keeps polling for requests. This may reduce the delay between calls. CPU use, heat and power consumption can increase. Some designs can take longer. The Windows power plan, display sleep, Rayon worker count and CUDA selection remain unchanged.</p>
+<p>After a run, open Optimize → Run details for the waiting mode and the number of waits. Active mode also shows how many packets arrived while polling and the total received by this shared buffer. The thread returns to automatic waiting on completion or cancellation. It also reverts after about two seconds without a signal from the optimization window.</p>
 <h3>The location where the settings are saved and the font used in this manual</h3>
 <p>The color scheme is saved in the browser being used. If you reopen the same website, the previous settings will be used. In this manual, Segoe UI is used for all English numbers and characters, while Japanese text uses Meio. Both are the font settings confirmed in the menu of the Windows version of Microsoft Edge.</p>
 <h2 id="s1-19">Environmental Settings and Wavefront Reference</h2>

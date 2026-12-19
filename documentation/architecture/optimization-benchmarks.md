@@ -110,6 +110,15 @@ KKT-SQPでは、箱制約に達した変数のうち、ラグランジュ乗数�
 
 絞り位置は採択した形状の面間隔に従う。光学配置では同じ逐次系を二重に描かず、光線の到達範囲で絞り寸法を変更しない。MDIの中間更新は既存の光学配置へ直接届け、最終値は保存データから再表示できる。[表示の検査](../../tests/optimizer-render-policy.spec.ts)で採択位置と上下の絞り記号を照合する。
 
+<a id="native-wait"></a>
+## Windowsの計算受付の待ち時間
+
+[計算の設定](../manual/ja/settings.html#opt-wait)はWindows WebView2の共有バッファを使う短い呼び出しに適用する。デスクトップアプリ内のRust受付スレッド1本が対象。既定は最終応答後850 µsまでポーリングし、以降は最長約2 msの [park_timeout](https://doc.rust-lang.org/std/thread/fn.park_timeout.html) と明示的な起床通知を併用する。休止回数から経過時間を単純に換算しない。
+
+- オンでは実行中のフレームが250 msおきに通知を更新し、[受付スレッド](../../src-tauri/src/optical_buffer.rs)は通知の継続中に待機命令を発行しない。停止・例外・画面終了で解除する。通知が2秒途切れると[監視処理](../../src-tauri/src/optical_wait.rs)が通常の待ち方へ戻す。共有バッファの先頭3ワードは既存の通信、3番は生存確認、4〜7番は受付数・常時受付中の件数・休止呼出数・自動復帰回数。対応を通知したホストでのみ利用する。
+- [自動試験](../../diagnostics/ci/optical-wait.test.mjs)は初期値、設定復元、複数実行、途中終了、カウンターの周回を検査する。実機では同じファイル、方式、反復数、瞳サンプリングでWeb、Native Rust＋RayonとCUDA併用を比較する。使用したRayonのワーカー数、GPU処理本数、採択された処方と評価値も確認する。
+- [Windowsの電源管理](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/configure-processor-power-management-options)は別の要因。電源プランとAC接続の有無を記録する。常時受付ではCPUの競合や発熱により遅くなる場合がある。
+
 ## 時間を区切って試す
 
 普段の設計では［設定］の［表示］の末尾で［デバッグモード］を有効にしてから、ナビゲーターの［デバッグ］を開く。実行中の内訳と直近500行の反復履歴を確認できる。CSVは採否と確定値、JSONは時間と回数を含む。所要時間には包含関係がある。例えばスポット一括計算は評価や微分に含まれる。画面表示と設計の保存は独立している。

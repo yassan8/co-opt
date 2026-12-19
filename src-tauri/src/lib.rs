@@ -2,6 +2,8 @@ pub mod commands;
 mod kernel_transport;
 #[cfg(windows)]
 mod optical_buffer;
+#[cfg(windows)]
+mod optical_wait;
 
 fn configure_native_rayon_pool() {
     // Optimizer MTF batches are CPU-bound and do not share the WebView's WASM
