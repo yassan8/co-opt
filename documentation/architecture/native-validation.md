@@ -144,6 +144,41 @@ cargo run --release --locked --manifest-path crates/co-opt-gpu/Cargo.toml --feat
 
 公開のF2と内部検証のF1.4の2処方、各2種類の視野指定と3種類の変数数で432条件を確認。GPUで165,507本を微分した。Rust-WASMに対するGPU併用時のRMS差は1.04×10⁻¹¹ µm未満、最大径差9.09×10⁻¹¹ µm未満。偏微分の要素差を 1＋参照値の絶対値で割った最大値は3.71×10⁻¹⁰未満。通過光線集合も一致した。
 
+## Optiland CUDAとの共通試験
+
+公開用の50 mm F2ダブルガウスで、絞り以外の10面の曲率 c（mm⁻¹）をAdamで10回更新する。各反復で同じ24条件を両側で別々に解いた。各条件の主光線基準のスポットRMS半径 R を求め、目的関数は √(Σ R² / 24)（µm）。径、ガラス、各面間隔、絞り半径、像面を初期値に固定する。最適化画面のKKT-SQPでは制約の補正や再合焦も行うため、この試験の倍率は画面操作全体には適用できない。
+
+- 実像高 0〜18.19851171331 mm の等間隔8点、F・d・C 線（486.1327、587.5618、656.2725 nm）。主光線を含めた10輪帯、1条件当たり1,024本または4,096本。実絞りへの照準、各面の開口、通過光線による評価を両方で実行する。
+- Optiland 0.6.3とPyTorch 2.12.0+cu130の独立環境で、3波長の屈折率表と24条件分の光線をまとめてCUDA上で計算した。主光線は絞りの中心と指定像高、他の光線は指定した絞り座標を満たすように解く。照準の反復を自動微分の計算履歴に残さず、収束した位置で2×2の陰関数微分を接続。局所ヤコビアンは中央差分で求めた。光学面での追跡と逆伝播には公開APIを使った。
+- co-optは[計測用の入口](../../crates/co-opt-gpu/examples/spot_oracle.rs)から共通Rustの評価・前進微分を使用。Rayon 16スレッドと、同じCPUにCubeCL・CUDAを加えた経路を比較した。未対応の光線はCPUで解く。CUDAで微分した光線数は各11評価で計196,050本と784,983本。いずれも倍精度。
+- 両側で同じPyTorch Adam（学習率2.5×10⁻⁶、初期モーメント0）を使用。初回準備と初期値の照合を分離し、光学計算、更新、co-optとのプロセス間の送受信、最終再評価までを実時間で測定。GPUの完了を同期し、実行順を入れ替えた3巡の中央値を記録した。
+
+| 光線数 / 条件 | co-opt Rayon | co-opt Rayon＋CUDA | Optiland CUDA | 初期 → 更新後のRMS |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 0.811 s | 0.268 s | 6.567 s | 70.516942 → 60.196516 µm |
+| 4,096 | 3.712 s | 1.096 s | 10.158 s | 70.339571 → 60.062389 µm |
+
+各巡の初期と10回の更新で、合計1,584組の視野・波長別通過本数が両方のco-opt経路とOptilandで一致した。RMS差は最大1.34×10⁻¹¹ µm、勾配差を (1＋|参照成分|) で割った値は最大2.33×10⁻¹¹、曲率差は6.94×10⁻¹⁸ mm⁻¹。試験の上限は順に10⁻⁶ µm、10⁻⁵、10⁻¹⁰ mm⁻¹。目標は同じ更新を行えるかの確認であり、光学設計の最終的な制約適合は別に確認する。
+
+Optiland標準のTorchAdamOptimizerは、学習率0.0001で10回の更新に152.124秒、最終再評価まで160.987秒。標準オペランドの重み付き二乗和は0.534179から0.365863に変化した。 8視野を0°から20°に等分した角度指定、3波長、六角配置1,027本、10面の半径変数を使用。最初の試行（学習率0.005）は6回目で非数となり中止した。標準機能の比較では瞳、変数、評価式が異なるため上表の速度比から除外した。
+
+### 再測定
+
+Windows x64、CUDA対応の独立したPython環境とRustのビルド環境を用意する。実行例はリポジトリのルートで、`$work` を空の測定用ディレクトリとして使う。既存の測定ファイルには上書きしない。各試行は299秒で打ち切り、最終の評価をJSON Linesに残す。
+
+```powershell
+node --import tsx diagnostics/optimizer/surface-batches.mjs "$work/standard.json" "Examples/Double Gauss F2 Reference Start.json"
+$env:RAYON_NUM_THREADS = '16'
+$env:CARGO_TARGET_DIR = "$work/cargo"
+cargo build --locked --release --manifest-path crates/co-opt-gpu/Cargo.toml --features cubecl-cuda --example spot_oracle
+$exe = "$env:CARGO_TARGET_DIR/release/examples/spot_oracle.exe"
+python diagnostics/optimizer/compare_cuda.py "$work/standard.json" $exe "$work/adam1024.jsonl"
+python diagnostics/optimizer/compare_cuda.py "$work/standard.json" $exe "$work/adam4096.jsonl" --rays 4096
+python diagnostics/optimizer/compare_cuda.py "$work/standard.json" $exe "$work/native-adam.jsonl" --builtin --repeats 1
+```
+
+[Optilandの微分可能な最適化](https://docs.optiland.org/examples/Tutorial_7b_Differentiable_Lens_Optimization.html)、[Optilandの最適化ガイド](https://docs.optiland.org/optimization_guide.html)、[PyTorchのCUDA同期](https://docs.pytorch.org/docs/stable/notes/cuda.html#asynchronous-execution)を参照。製品本体の依存関係にOptilandとPyTorchは含めない。
+
 ## ガラス変数と横収差
 
 ガラスに付けた V はカタログの選択変数。現材を含めて最大12種を1面ずつ比較する。同じ光学特性の別名は重複して試さない。各変数の候補が12種でも、6面を1巡する試行数は最大66回。数値の反復中と、交換に合わせて可変半径を補正する最終比較を区別する。［設定］→［表示］→［デバッグモード］を有効にし、［デバッグ］で候補数・採択・制約での除外・横収差での除外・全評価の回数を確認できる。補正時間はガラス評価時間の内数。
