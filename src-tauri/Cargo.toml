@@ -1,6 +1,6 @@
 [package]
 name = "co-opt-pro"
-version = "0.1.0"
+version = "0.1.1"
 description = "co-opt-pro desktop backend"
 authors = ["co-opt-pro"]
 edition = "2021"
