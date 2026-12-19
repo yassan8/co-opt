@@ -179,7 +179,7 @@ impl Problem for Spot {
         // Split their independent rays as well as the outer field batch.
         // All reductions and the first failure remain in original ray order.
         #[cfg(feature = "native-rayon")]
-        let (seeds, device) = (&self.seeds, &self.device);
+        let (seeds, device, offset) = (&self.seeds, &self.device, tape.gradient_offset);
         let mut hits = vec![
             Hit {
                 id: 0,
@@ -216,7 +216,10 @@ impl Problem for Spot {
                     None
                 } else {
                     #[cfg(feature = "native-rayon")]
-                    if let Some(p) = device.as_ref().and_then(|v| v.read::<N>(id, uv, solver)) {
+                    if let Some(p) = device
+                        .as_ref()
+                        .and_then(|v| v.read::<N>(id, uv, solver, offset))
+                    {
                         hit.xy = p;
                         continue;
                     }
@@ -471,6 +474,61 @@ mod tests {
             let (got, _, used) = spot_batch(&input, Some(callback));
             assert_eq!(got, want);
             assert_eq!(used, 0);
+        }
+    }
+    #[test]
+    #[cfg(feature = "native-rayon")]
+    fn device_tangents_span_multiple_replays_and_retry_a_bad_last_column() {
+        use super::device::{spot_batch, spot_batch_with_trace};
+        let mut q = plate();
+        q["rayCount"] = json!(512);
+        q["returnRays"] = json!(false);
+        q["field"] = json!({"kind":"parallel","direction":[0.,0.,1.]});
+        let mut surfaces = Vec::new();
+        for i in 1..=32 {
+            let mut face = q["surfaces"][0].clone();
+            face["surfaceId"] = json!(format!("S{i}"));
+            face["gapMm"] = json!(1.);
+            if i > 1 {
+                face["aperture"]["outerRadiusMm"] = json!(6.);
+            }
+            surfaces.push(face);
+        }
+        q["surfaces"] = Value::Array(surfaces);
+        for n in [17, 21, 32] {
+            // Only the last column is nonzero, including the single-wide tail.
+            let mut keys: Vec<_> = (1..n).map(|i| format!("S{i}.gap")).collect();
+            keys.push("pupil.radius".into());
+            q["gradient"] = json!({"mode":"adRequired","variables":keys});
+            let input = vec![q.clone(); 8];
+            let (want, _, _) = spot_batch(&input, None);
+            assert_eq!(want[0]["ok"], true, "{:?}", want[0]["error"]);
+            let (out, used) = spot_batch_with_trace(
+                &input,
+                None,
+                Some(|_, uv, faces, stop, cols| {
+                    assert_eq!((faces, stop), (32, 0));
+                    let rays = 4096;
+                    let mut a = vec![0.; rays * (6 + 2 * cols)];
+                    for i in 0..rays {
+                        a[i] = 1.;
+                        a[4 * rays + i] = 1.;
+                        for j in 0..2 {
+                            let v = uv[(i % 512) * 2 + j];
+                            a[(1 + j) * rays + i] = v;
+                            a[(4 + 2 * cols + j) * rays + i] = v / 4.;
+                        }
+                    }
+                    a[(5 + 2 * cols) * rays + 7] = f64::NAN;
+                    Ok(a)
+                }),
+            );
+            // One invalid derivative means all passes for this ray run on CPU.
+            assert_eq!(used.traced, 8 * 511 - 1);
+            assert_eq!(used.differentiated, used.traced);
+            for (actual, reference) in out.iter().zip(want) {
+                assert_eq!(actual["result"]["rows"], reference["result"]["rows"]);
+            }
         }
     }
     #[test]

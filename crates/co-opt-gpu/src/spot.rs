@@ -426,7 +426,7 @@ pub(super) fn check(
 ) -> Result<usize, String> {
     if !(1..=64).contains(&faces)
         || stop >= faces
-        || cols > 16
+        || cols > 32
         || !uv.len().is_multiple_of(2)
         || !(1..=524288).contains(&(uv.len() / 2))
     {
@@ -527,6 +527,27 @@ mod tests {
         assert!(super::check(&[0.; 10], &[0.], 1, 0, 0).is_err());
         assert!(super::check(&[], &[], usize::MAX, 0, 0).is_err());
         assert!(super::check(&[], &[], 3, 3, 1).is_err());
+    }
+
+    #[test]
+    fn plane_spot_preserves_each_of_32_tangents() {
+        let mut train = vec![-2., 0., 0., 1., 4., 3., 0., 0., 1., 3.];
+        for i in 1..=33 {
+            train.extend([0., 0., 0., 0., 0., i as f64, 0., 0., 0., 0.]);
+        }
+        let uv = vec![1.5, 0.75];
+        assert!(super::check(&train, &uv, 1, 0, 33).is_err());
+        train.truncate(330);
+        assert_eq!(super::check(&train, &uv, 1, 0, 32).unwrap(), 1);
+        if std::env::var_os("COOPT_TEST_CUDA").is_none() {
+            return;
+        }
+        let result = crate::trace_spot_bundle(train, uv, 1, 0, 32).unwrap();
+        for i in 0..32 {
+            let n = (i + 1) as f64;
+            assert!((result[6 + 2 * i] - 0.5 * n).abs() < 1e-12);
+            assert!((result[7 + 2 * i] - 0.25 * n).abs() < 1e-12);
+        }
     }
 
     #[test]

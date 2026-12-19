@@ -120,6 +120,10 @@ pub struct Tape {
     // owns the joint chief solve; replay never consumes a neighbouring ray.
     #[cfg(feature = "native-rayon")]
     spot_lanes: Vec<Tape>,
+    // GPU spot tangents are stored for the whole train. The CPU reduction
+    // still replays derivatives in blocks of up to 16 independent columns.
+    #[cfg(feature = "native-rayon")]
+    pub(super) gradient_offset: usize,
     // Spot replay differentiates the fixed transmitted set. A strictly
     // clipped ray contributes no hit, and consumes no root on replay.
     pub(super) clipped_spots: Vec<usize>,
@@ -286,6 +290,10 @@ fn block<const N: usize, P: Problem>(
         }
     }
     tape.rewind();
+    #[cfg(feature = "native-rayon")]
+    {
+        tape.gradient_offset = offset;
+    }
     let r = problem.run(&x, tape)?;
     if r.active != out.active || r.rows.len() != out.rows.len() || !tape.replayed() {
         return Err(issue(

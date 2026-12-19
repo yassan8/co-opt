@@ -62,6 +62,30 @@ test('retrace both limiting elements before accepting, including switching minim
   assert.ok(thickness(result).every(v=>v>=0.5));
 });
 
+test('a stale edge batch is discarded before the gradient calculation',async()=>{
+  let batches=0;
+  const solve=async(mode)=>{
+    const thickness=([t,u])=>[t+0.1*u,u];
+    const evaluate=async x=>[0.5-Math.min(...thickness(x))];
+    if (mode!=='direct') evaluate.edgeBatch=async points=>{
+      batches++;
+      if(mode==='missing') return null;
+      const rows=points.map(x=>thickness(x).map(t=>0.5-t));
+      if (mode==='stale') {rows[0][1]+=0.001;rows[1][0]=57;}
+      return rows;
+    };
+    return restoreTracedEdges([0,0.1],[{index:0,scale:1,req:edge}],[1,1],[{},{}],
+      new Set(),evaluate,()=>true,thickness);
+  };
+  const expected=await solve('direct');
+  assert.ok(expected);
+  for (const mode of ['batch','stale','missing']) {
+    batches=0;
+    assert.deepEqual(await solve(mode),expected);
+    assert.ok(batches>0);
+  }
+});
+
 test('an infeasible box or failed trace cannot produce an accepted edge',async()=>{
   const solve=(max,trace)=>restoreTracedEdges([0],[{index:0,scale:1,req:edge}],[1],[{max}],
     new Set(),async x=>[0.5-x[0]],trace,x=>x);
@@ -90,6 +114,42 @@ test('spot AD and scalar differences retain interleaved residuals and both signs
   assert.equal((await spotJacobian({...options,r0:[3,9,0,3,-3,-3.5]})).reason,'nominal-mismatch');
   assert.equal(await differenceRows([4],[.1],[1],async()=>[3]),null);
   assert.equal(await differenceRows([4],[.1],[1],async([t])=>[t===4?1:NaN]),null);
+});
+
+test('moving a circular stop on a plane screen has an analytic transverse RMS slope', async()=>{
+  const {preloadRustRayTracingWasm}=await import('../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts');
+  const wasm=await preloadRustRayTracingWasm();
+  const meta=Int32Array.of(1,2,0,0, 0,2,0,0, 0,10,0,0);
+  const p=new Float64Array(72), origins=Float64Array.of(0,0,0, 0,0,0, 0,0,20);
+  const rot=Float64Array.from(Array(3).fill([1,0,0,0,1,0,0,0,1]).flat());
+  for(const j of [0,24,48]) {
+    p[j]=Infinity;
+    p[j+12]=p[j+17]=4;
+    p[j+20]=1;
+  }
+  // The five offsets on each axis are (-1, -.5, 0, .5, 1) * stop radius.
+  const rms=(radius,steps)=>{
+    p[24+12]=p[24+17]=radius;
+    const h=wasm.transverse_rms_fans_with_meta(Float64Array.of(0),1,-5,2,5,steps,meta,p,origins,rot,rot,3);
+    assert.equal(h[1]+h[3],10);
+    return Math.sqrt((h[0]+h[2])/10);
+  };
+  const radius=.93714, step=1e-5;
+  const coarse=rms(radius,12);
+  assert.equal(rms(radius+step,12),coarse);
+  const slope=(rms(radius+step,32)-rms(radius,32))/step;
+  assert.ok(Math.abs(slope-Math.SQRT1_2)<1e-5);
+  assert.equal(rms(radius,12),coarse);
+});
+
+test('fan differences use one rim precision per Jacobian and preserve the measured score',async()=>{
+  const value=async ([x,y])=>[x+2*y];
+  const fine=async ([x,y])=>[8*x+3*y+19];
+  const args=[[3,5],[-.125,.5],[13],value,undefined];
+  assert.deepEqual(await differenceRows(...args,fine),[[8,3]]);
+  // A missing field even in the very last column invalidates ALL fine slopes.
+  assert.deepEqual(await differenceRows(...args,p=>p[1]>5?[]:fine(p)),[[1,2]]);
+  assert.equal(await differenceRows([3,5],[-.125,.5],[12],value,undefined,fine),null);
 });
 
 test('bounded differential batches preserve column order and only retry missing slots',async()=>{
@@ -164,6 +224,29 @@ test('verified Rust constraint probes track replacement automatic apertures and 
   assert.deepEqual(await attempt(60,12),[60,2]);
   assert.equal(run.restore(...correction(81)),undefined);
   assert.equal(run.restore(...correction(1e-14)),undefined);
+  // A second element must appear after the remaining inequalities. Compare
+  // the accelerated expansion against independently selected single edges.
+  const both=surfaces=>{
+    const {data}=dimensions(surfaces);
+    data[32]|=4;
+    return {data,elements:[1,2],select:req=>({
+      op:req.operand==='EDGE'?3:8,start:req.operand==='EDGE'?Number(req.param1)-1:0,
+      end:0,maximum:req.param1==='MAX',height:0,
+    })};
+  };
+  const lower=config.limits[0].req;
+  const upper={...lower,param1:'MAX',op:'<=',target:6,weight:9,tol:0.02};
+  const other={...lower,param1:'MAX',op:'>='};
+  const limit=req=>({req});
+  const each=(q,n)=>({...q,operand:'EDGE',param1:String(n)});
+  const split=prepareTrialLimits([50,2],{...config,dimensions:both,
+    limits:[each(lower,2),other,each(upper,2),each(lower,3),each(upper,3)].map(limit)});
+  const combined=prepareTrialLimits([50,2],{...config,dimensions:both,series,
+    limits:[lower,other,upper].map(limit)});
+  assert.equal(combined.batch(probes,false,true),null);
+  await combined([50,2]);
+  for (const all of [true,false])
+    assert.deepEqual(combined.batch(probes,all,true),await Promise.all(probes.map(p=>split(p,all))));
   active[1].id=100;
   assert.equal(run.restore(...correction()),undefined);
   assert.equal(run.batch(probes),null);

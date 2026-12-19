@@ -98,8 +98,31 @@ function attach() {
 }
 attach();
 
-export function shortPacket(name:string, input:Uint8Array) {
-  if(typeof window==='undefined'||(!shortCalls.test(name)&&!numericalCalls.has(name)))return null;
+// A timeout on the Windows shared buffer retries via the app-local protocol.
+// These three functions are stateless. Pass long loops straight to that
+// protocol so that an oversized response or a long trace won't run twice.
+function shortFan(name:string, args?:readonly any[]): boolean | undefined {
+  if (name!=='transverse_rms_fans_with_meta' && name!=='scan_aperture_spokes_with_meta'
+      && name!=='solve_image_height_fans_with_meta') return;
+  if (!args || !Number.isInteger(args[0]?.length) || args[0].length<1) return false;
+  const size=args[0].length, rows=args[args.length-1];
+  if (!Number.isInteger(rows) || rows<3 || rows>64) return false;
+  if (name==='scan_aperture_spokes_with_meta') {
+    // Eight inputs per spoke, two doubles per surface in the result.
+    // Reserve half of the 128 KiB buffer and bound the bisection work.
+    return args.length===9 && size%8===0 && (size/8)*rows<=4096;
+  }
+  if (size>201) return false;
+  if (name==='solve_image_height_fans_with_meta') return args.length===9 && size*rows<=2048;
+  const count=args[4], steps=args[5];
+  return args.length===12 && Number.isInteger(count) && count>=3 && count<=1025
+    && (steps===12 || steps===32) && size*rows*(2*(count|1)+4*(steps+1)+8)<=131072;
+}
+
+export function shortPacket(name:string, input:Uint8Array, args?:readonly any[]) {
+  if (typeof window==='undefined') return null;
+  const fan=shortFan(name,args);
+  if (!(fan ?? (shortCalls.test(name)||numericalCalls.has(name)))) return null;
   try{
     const send:Slot|undefined=(window.top as any)?.__cooptOpticalSlot;
     return send?.(name,input)??null;

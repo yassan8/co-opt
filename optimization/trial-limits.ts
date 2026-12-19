@@ -102,9 +102,12 @@ export function prepareTrialLimits(x: number[], {variables,config,project,limits
     usedRequirementKernel('probes');
     return Array.from(includeResiduals ? result : result.subarray(inputs.length));
   };
-  const mapping=series && useProjection ? paraxialLimitKeys(variables,x,source,config,project) : null;
+  const mapping=series && useProjection ? paraxialLimitKeys(variables,x,source,config,project)
+    : series?.includePowerOnly ? keys : null;
   const dims=mapping && dimensions?.(source);
   let batch=series && mapping && dims && prepareSeries(series,source,dims,mapping,focus,inputs,limitCode);
+  if (series && !mapping) series.count('trialMissVariableMap');
+  else if (series && !dims) series.count('trialMissShapes');
   let checked=false;
   const evaluate=async (values:number[],all=false)=>{
     if (!batch) return direct(values,all);
@@ -112,6 +115,7 @@ export function prepareTrialLimits(x: number[], {variables,config,project,limits
       // Gate the batch with both residuals and signed limits from the
       // ordinary path. The caller checks the latter against a full trace.
       const observed=await direct(values,true);
+      if (observed?.length===0) return [];
       const proposed=batch([values],true)?.[0];
       if(!proposed || !observed || observed.length!==proposed.length ||
           observed.some((v,i)=>!Number.isFinite(v) || Math.abs(v-proposed[i])>1e-10+1e-12*Math.abs(v))) {
@@ -124,7 +128,7 @@ export function prepareTrialLimits(x: number[], {variables,config,project,limits
     const fast=batch([values],all)?.[0];
     return fast ?? direct(values,all);
   };
-  evaluate.batch=(points:number[][],all=false)=>checked && batch ? batch(points,all) : null;
+  evaluate.batch=(points:number[][],all=false,edges=false)=>checked && batch ? batch(points,all,edges) : null;
   evaluate.restore=(...args:Parameters<import('./trial-series').Restoration>)=>
     checked && batch ? batch.restore(...args) : undefined;
   return evaluate;

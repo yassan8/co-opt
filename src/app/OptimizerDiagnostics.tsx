@@ -39,6 +39,10 @@ function Timings({r,t}:{r:RunReport;t:Label}) {
     [t('転送・応答待ち','Transfer and wait'), c.nativeSpotTimed, c.nativeSpotWaitMs],
     [t('主光線の事前検査','Chief-ray prechecks'), c.kktChiefChecks, c.kktChiefCheckMs],
     [t('MTF 一括計算','MTF batches'), c.kktMtfBatchCalls, c.kktMtfBatchMs],
+    [t('横収差 一括計算','Transverse batches'), c.kktTaBatchPrefetchCalls, c.kktTaBatchPrefetchMs],
+    [t('自動開口の追跡','Clear aperture tracing'), c.autoApertureChecks, c.autoApertureMs],
+    [t('ガラス候補の評価','Glass trials'), c.glassCandidateTrials, c.glassEvaluationMs],
+    [t('ガラス変更時の制約補正','Glass constraint corrections'), c.glassProjectionCalls, c.glassProjectionMs],
     [t('進捗通知','Progress reporting'), c.onProgressCalls, c.onProgressMs],
     [t('画面更新待ち','Frame waits'), c.nextFrameCalls, c.nextFrameMs],
   ];
@@ -62,6 +66,32 @@ function Timings({r,t}:{r:RunReport;t:Label}) {
       <dt>{t('微分の再利用','Reused derivatives')}</dt><dd>{c.kktJacobianReuseCalls+c.kktAdRetryReuses}</dd>
       <dt>{t('差分へ切替','AD fallbacks')}</dt><dd>{c.kktAdFallbacks}</dd>
       <dt>{t('ステップ縮小','Backtracks')}</dt><dd>{c.kktLineSearchBacktracks}</dd>
+      {c.kktApertureBacktracks>0 && <>
+        <dt>{t('自動開口 再試行／採択','Aperture retries/accepted')}</dt>
+        <dd>{c.kktApertureBacktracks} / {c.kktApertureRecovered}</dd>
+      </>}
+      {c.nativeSpotSerialCalls>0 && <>
+        <dt>{t('スポット計算 Rayon／直列','Spot batches Rayon/serial')}</dt>
+        <dd>{c.nativeSpotRayonCalls} / {c.nativeSpotSerialCalls}</dd>
+      </>}
+      {c.glassCandidateTrials>0 && <>
+        <dt>{t('ガラス候補 試行／採択','Glass trials/changes')}</dt>
+        <dd>{c.glassCandidateTrials} / {c.glassAcceptedChanges}</dd>
+        {c.kktGlassEvaluations>0 && <>
+          <dt>{t('制約で除外（うち近軸）','Limit skips (paraxial)')}</dt>
+          <dd>{c.kktGlassLimitRejections} ({c.glassPowerRejections})</dd>
+          <dt>{t('横収差で除外／全評価','Fan skips/full checks')}</dt>
+          <dd>{c.glassFanRejections} / {c.glassFullEvaluations}</dd>
+        </>}
+        {c.glassUntraceableSeeds>0 && <>
+          <dt>{t('交換時の追跡失敗／半径補正で回復','Seed failures/recovered by radius changes')}</dt>
+          <dd>{c.glassUntraceableSeeds} / {c.glassSeedRecoveries}</dd>
+        </>}
+        {c.untraceableGlassTrials>0 && <>
+          <dt>{t('追跡不可のガラス候補','Untraceable glasses')}</dt>
+          <dd>{c.untraceableGlassTrials}</dd>
+        </>}
+      </>}
       {c.rustTrialPoints>0 && <><dt>{t('制約の一括計算 点数／回数','Constraint points/batches')}</dt>
         <dd>{c.rustTrialPoints.toLocaleString()} / {c.rustTrialBatches.toLocaleString()}</dd></>}
       {(c.rustTrialRestores>0 || c.rustRestoreFallbacks>0) && <>

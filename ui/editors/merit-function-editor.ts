@@ -55,6 +55,7 @@ import { isTauriRuntime } from '../../src/desktop/runtime.ts';
 import { asphericSurfaceZ, toricSurfaceZ } from '../../optical/surface-math.ts';
 import { calculateLongitudinalAberration } from '../../evaluation/aberrations/longitudinal-aberration.ts';
 import { calculateTransverseAberration } from '../../evaluation/aberrations/transverse-aberration.ts';
+import { centeredTransverseRms } from '../../evaluation/aberrations/transverse-rms.ts';
 import { calculateChiefRayNewton } from '../../evaluation/aberrations/transverse-aberration.ts';
 import { applyDistortionHorizontalOffset } from '../../evaluation/aberrations/distortion-display.ts';
 import { generateCrossBeam } from '../../raytracing/generation/gen-ray-cross-finite.ts';
@@ -4070,24 +4071,32 @@ class MeritFunctionEditor {
     }
 
     async calculateTransverseAberrationRmsBatchViaNativeAsync(operands: any[],
-        pool?: import('../../optimization/optimizer-spot-pool').OptimizerSpotPool, checkpoint?: () => Promise<void>
+        pool?: import('../../optimization/optimizer-spot-pool').OptimizerSpotPool, checkpoint?: () => Promise<void>,
+        gradientRows?: any[]
     ): Promise<Array<number | null>> {
         const rows = Array.isArray(operands) ? operands : [];
         if (rows.length === 0) return [];
         try {
             const ipcMod = await import('../../src/desktop/ipc/client.ts');
             if (!ipcMod || typeof ipcMod.runNativeTransverseRmsBatch !== 'function') {
+                if (gradientRows) return rows.map(()=>null);
                 return Promise.all(rows.map((operand) => this.calculateTransverseAberrationRmsUmViaNativeAsync(operand, this.getOpticalSystemDataByConfigId(operand?.configId) || [])));
             }
 
             const requests = [] as any[];
+            const configs = new Map<any,{opticalSystemData:any[]; source:any[]; object:any[]}>();
             for (const operand of rows) {
-                const opticalSystemData = this.getOpticalSystemDataByConfigId(operand?.configId);
+                const id = operand?.configId;
+                let config = configs.get(id);
+                if (!config) {
+                    config = {opticalSystemData:gradientRows ?? this.getOpticalSystemDataByConfigId(id), ...this.getConfigTablesByConfigId(id)};
+                    configs.set(id,config);
+                }
+                const {opticalSystemData, source:sourceRows, object:objectRows} = config;
                 if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) {
                     requests.push(null);
                     continue;
                 }
-                const { source: sourceRows, object: objectRows } = this.getConfigTablesByConfigId(operand.configId);
                 const param1Raw = (operand.param1 !== undefined && operand.param1 !== null) ? String(operand.param1).trim() : '';
                 const wavelength = (param1Raw === '')
                     ? this.getPrimaryWavelengthFromSourceRows(sourceRows)
@@ -4133,6 +4142,13 @@ class MeritFunctionEditor {
                 });
             }
 
+            if (gradientRows) {
+                // Never combine a refined baseline and an ordinary probe. The
+                // optimizer retries the whole derivative at normal resolution.
+                if (requests.some(r=>!r)) return rows.map(()=>null);
+                const values = centeredTransverseRms(requests, 32);
+                return requests.map((_,i)=>values[i]?.rmsUm ?? null);
+            }
             const validRequests = requests.filter((request) => request && typeof request === 'object');
             if (validRequests.length === 0) return rows.map(() => null);
             if (pool && !pool.closed && validRequests.length === requests.length) {
@@ -4403,12 +4419,15 @@ class MeritFunctionEditor {
             const max=Math.max(...object.map((r:any)=>Math.abs(Number(r.yHeightAngle))));
             for(let i=0;i<fields.length;i++) fields[i]=Number((max*i/(fields.length-1)).toFixed(6));
         }
-        return {stop,media,fields,wavelength};
+        return {stop,media,fields,wavelength,
+            resolveWavelength:(req:any)=>this.getSystemWavelengthFromOperandOrPrimary(req,source)};
     }
 
     trialDimensions(rows:any[]) {
         const {data,shapes,supportsEdges}=packRequirementDimensions(rows);
-        return supportsEdges && !shapes ? {data,select:(req:any)=>geometrySelection(req,rows)} : null;
+        if (!supportsEdges || shapes) return null;
+        const elements=rows.flatMap((_,i)=>data[i*dimensionStride]&elementFlag ? [i] : []);
+        return {data,elements,select:(req:any)=>geometrySelection(req,rows)};
     }
 
     surfaceFirstOrder(operand: any, data: any[]) {
@@ -4902,7 +4921,7 @@ class MeritFunctionEditor {
             });
         } catch (error) {
             // Preserve the structured optical failure for trial rejection.
-            if ((error as any)?.diagnostic) throw error;
+            if ((error as any)?.diagnostic || options.spotPool?.native) throw error;
             return rows.map(() => null);
         }
     }
@@ -5110,6 +5129,11 @@ class MeritFunctionEditor {
             return Math.max(0, opticalSystemData.length - 1);
         })();
 
+        if (String(objRow?.position).toLowerCase() === 'imageheight') {
+            const scalar = centeredTransverseRms([{opticalSystemRows:opticalSystemData, objectRows:[objRow],
+                surfaceIndex:imageSurfaceIndex, wavelength, rayCount, component}])[0];
+            if (scalar) return scalar.rmsUm;
+        }
         const fieldSetting = toFieldSettingFromObjectRow(objRow, objectIndex0, opticalSystemData, wavelength);
         const fieldKey = fieldSettingCacheKey(fieldSetting);
 

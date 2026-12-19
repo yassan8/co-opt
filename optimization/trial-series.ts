@@ -1,11 +1,16 @@
-import { primaryMetricKeys, requirementWasm, usedRequirementKernel } from '../rust-wasm/ts/requirement-kernels.ts';
+import { dimensionOperations, limitCode, primaryMetricKeys, requirementWasm, usedRequirementKernel } from '../rust-wasm/ts/requirement-kernels.ts';
 
 type Selection = {op:number;start:number;end:number;maximum:boolean;height:number};
-export type Dimensions = {data:Float64Array;select:(req:any)=>Selection|null};
+export type Dimensions = {data:Float64Array;elements?:number[];select:(req:any)=>Selection|null};
 export type TrialContext = {
+  /** Repeated catalog projections can also batch EFL, F-number and pupil-only checks. */
+  includePowerOnly?:boolean;
   live:()=>any[]|undefined;
   bounds:({min?:number|null;max?:number|null}|undefined)[];
-  train:(rows:any[],distortion:boolean)=>{stop:number;media:Float64Array;fields:Float64Array;wavelength:number}|null;
+  train:(rows:any[],distortion:boolean)=>{
+    stop:number;media:Float64Array;fields:Float64Array;wavelength:number;
+    resolveWavelength?:(request:any)=>number;
+  }|null;
   count:(name:string,n?:number)=>void;
 };
 export type Restoration = (
@@ -14,11 +19,33 @@ export type Restoration = (
 )=>{point:number[]|null}|undefined;
 export type ColumnBatch = (points:number[][])=>Promise<(number[]|null)[]|null>;
 
+// Replace a minimum/maximum by the individual edge constraints in exactly
+// the order used by edgeProjection: the first replaces the extremum and
+// the remaining elements are appended after all original inequalities.
+function elementInputs(items:Float64Array, elements?:number[]) {
+  if (!elements?.length) return null;
+  const data=Array.from(items);
+  for (let i=0;i<items.length;i+=10) {
+    const row=items.slice(i,i+10);
+    if (row[0]!==dimensionOperations.ALL_EDGE_ELEMENT || row[9]>0 || row[2]!== (row[1] ? limitCode('<=') : limitCode('>='))) continue;
+    if (data.length + 10*(elements.length-1)>2560) return null;
+    row[0]=dimensionOperations.EDGE;
+    row[1]=0;
+    for (const [k,surface] of elements.entries()) {
+      row[7]=surface;
+      if (k) data.push(...row);
+      else data.splice(i,10,...row);
+    }
+  }
+  return data.length>items.length ? Float64Array.from(data) : null;
+}
+
 // The host still owns configuration and catalog lookup. Only independent
 // coordinates on a sequential, centered train are sent as a numerical batch.
 export function prepareSeries(ctx:TrialContext, source:any[], dimensions:Dimensions, keys:number[], focus:number,
     inputs:{req:any;geometry:boolean;wl:string;target:number;tol:number;weight:number}[],
     code:(op:string)=>number) {
+  const skip=(reason:string)=>{ctx.count('trialMiss'+reason);return null;};
   const run=requirementWasm()?.requirement_trials;
   const n=source.length;
   if (!run || n<4 || n>128 || !keys.length || keys.length>128 || inputs.length>256
@@ -30,14 +57,14 @@ export function prepareSeries(ctx:TrialContext, source:any[], dimensions:Dimensi
         || (i>0 && i<n-1 && (!(Math.abs(Number(r.thickness))>1e-12)
           || (Number(r.aperture)>0 && Number(r.aperture)<2*Number(r.semidia))
           || (r.__cooptActualSemidia!=null && Number(r.__cooptActualSemidia)!==Number(r.semidia))))
-        || dimensions.data.subarray(i*16+5,i*16+16).some(v=>v!==0))) return null;
+        || dimensions.data.subarray(i*16+5,i*16+16).some(v=>v!==0))) return skip('Geometry');
   const rows=dimensions.data.slice(), items=new Float64Array(inputs.length*10);
   const auto=source.flatMap((r,i)=>r.lensCellControls?.semidia?.mode==='A'?[i]:[]);
   let dist=false, stride=2*inputs.length;
-  for(const [i,{req,geometry,wl,weight,target,tol}] of inputs.entries()) {
+  for(const [i,{req,geometry,weight,target,tol}] of inputs.entries()) {
     const selected=geometry ? dimensions.select(req) : null;
     const metric=primaryMetricKeys.indexOf(req.operand);
-    if (geometry ? !selected : wl.trim() || (req.operand!=='DIST' && ![0,1,2,3,9,14].includes(metric))) return null;
+    if (geometry ? !selected : req.operand!=='DIST' && ![0,1,2,3,9,14].includes(metric)) return skip('Operand');
     const op=selected?.op ?? (req.operand==='DIST' ? -3 : -2);
     if (op===-3) dist=true;
     if (req.op==='=') stride++;
@@ -45,10 +72,14 @@ export function prepareSeries(ctx:TrialContext, source:any[], dimensions:Dimensi
       selected?.start??0,selected?.end??0,selected?.height??0],10*i);
   }
   const model=ctx.train(source,dist);
-  if(!model || !items.every(Number.isFinite)) return null;
+  if(!model || !items.every(Number.isFinite)) return skip('Train');
+  // Expansion can spell the primary line as an index or a wavelength. A
+  // single train can serve both spellings, but never another colour.
+  if (inputs.some(({geometry,wl,req})=>!geometry && wl.trim()
+      && model.resolveWavelength?.(req)!==model.wavelength)) return skip('Wavelength');
   const {stop,media,fields}=model;
   const map=Uint32Array.of(stop,Number(focus>=0),...keys);
-  if (keys.some(k=>k%3===2 && k!==stop*3+2)) return null;
+  if (keys.some(k=>k%3===2 && k!==stop*3+2)) return skip('Aperture');
   const pack=(points:number[][]) => {
     if(!points.length || points.length>128) return null;
     if(auto.length) {
@@ -75,15 +106,20 @@ export function prepareSeries(ctx:TrialContext, source:any[], dimensions:Dimensi
     }
     return flat;
   };
-  const batch=(points:number[][],all:boolean)=>{
+  const edges=auto.length ? elementInputs(items,dimensions.elements) : null;
+  const batch=(points:number[][],all:boolean,expandEdges=false)=>{
+    const input=expandEdges ? edges : items;
+    if (!input) return null;
     const flat=pack(points);
     if (!flat) return null;
-    const out=run(rows,media,fields,items,map,flat,model.wavelength);
-    if(out.length!==stride*points.length) return null;
+    const out=run(rows,media,fields,input,map,flat,model.wavelength);
+    const count=input.length/10;
+    const width=stride+2*(count-inputs.length);
+    if(out.length!==width*points.length) return null;
     usedRequirementKernel('trials');
-    const offset=all ? 0 : inputs.length;
+    const offset=all ? 0 : count;
     const values=points.map((_,i)=>{
-      const value=out.subarray(stride*i+offset,stride*(i+1));
+      const value=out.subarray(width*i+offset,width*(i+1));
       return value.every(Number.isFinite) ? Array.from(value) : null;
     });
     const success=values.filter(Boolean).length;

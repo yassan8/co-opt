@@ -201,7 +201,8 @@ export function partitionJacobianRows(items:Item[],limit:(row:any)=>boolean) {
 }
 
 export async function differenceRows(x:number[],steps:number[],base:number[],measure:(point:number[])=>Promise<number[]>,
-    batch?:import('./trial-series').ColumnBatch) {
+    batch?:import('./trial-series').ColumnBatch,
+    refine?:(point:number[])=>Promise<number[]>) {
   if (!base.length || x.length!==steps.length || !steps.every(Number.isFinite)) return null;
   const initial=await measure(x);
   const valid=(v:number[])=>v.length===base.length && v.every(z=>Number.isFinite(z) && Math.abs(z)<1e8);
@@ -213,13 +214,23 @@ export async function differenceRows(x:number[],steps:number[],base:number[],mea
     y[i]+=steps[i];
     return y;
   });
-  const samples=await batch?.(probes);
+  // When a clipped fan is present, resolve its moving edge below the
+  // step size on BOTH sides of the subtraction. Always validate r0 above
+  // at report resolution. A failed refined probe falls back as a unit.
+  const refined:number[][]=[];
+  if (refine) for (const point of [x,...probes]) {
+    const values=await refine(point);
+    if (!valid(values)) { refined.length=0; break; }
+    refined.push(values);
+  }
+  const origin=refined[0] ?? initial;
+  const samples=refined.length ? refined.slice(1) : await batch?.(probes);
   for (const [index,col] of columns.entries()) {
     const y=probes[index];
     const sample=samples?.[index] ?? await measure(y);
     if (!valid(sample)) return null;
     for (let i=0;i<J.length;i++) {
-      J[i][col]=(sample[i]-initial[i])/(y[col]-x[col]);
+      J[i][col]=(sample[i]-origin[i])/(y[col]-x[col]);
       if (!Number.isFinite(J[i][col])) return null;
     }
   }
@@ -228,8 +239,9 @@ export async function differenceRows(x:number[],steps:number[],base:number[],mea
 
 // Assemble the same weighted residuals as SQP. Verify the nominal result
 // against the accepted merit evaluator before using *any* gradient row.
-export async function spotJacobian({vars,x,config,project,items,groups,pool,editor,r0,limit,steps,checkpoint,otherRows,otherBatch}:{
-  otherRows?:(point:number[],items:Item[])=>Promise<number[]>;
+export async function spotJacobian({vars,x,config,project,items,groups,pool,editor,r0,limit,steps,checkpoint,otherRows,otherBatch,refineFans=false}:{
+  refineFans?:boolean;
+  otherRows?:(point:number[],items:Item[],refine?:boolean)=>Promise<number[]>;
   otherBatch?:(points:number[][],items:Item[])=>ReturnType<import('./trial-series').ColumnBatch>;
   vars:Variable[]; x:number[]; config:string; project:(point:number[])=>Design|null;
   items:Item[]; groups:Group[]; pool:OptimizerSpotPool|null; editor:any; checkpoint?:()=>Promise<void>; r0:number[]; limit:(row:any)=>boolean; steps:()=>number[];
@@ -254,7 +266,8 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
       r0:r0.filter((_,i)=>mixed[i])});
     if (!ad.jacobian) return {reason:ad.reason};
     const fd=await differenceRows(x,steps(),r0.filter((_,i)=>!mixed[i]),point=>otherRows(point,others),
-      otherBatch ? points=>otherBatch(points,others) : undefined);
+      otherBatch ? points=>otherBatch(points,others) : undefined,
+      refineFans && others.some(it=>it.req.operand==='TA_RMS_UM') ? point=>otherRows(point,others,true) : undefined);
     if (!fd) return {reason:'scalar-mismatch'};
     let s=0, f=0;
     const jacobian=mixed.map(spot=>spot ? ad.jacobian![s++] : fd[f++]);

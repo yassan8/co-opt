@@ -13,10 +13,10 @@ use crate::surface_v1::{
 pub type SpotTrace =
     fn(Vec<f64>, Vec<f64>, usize, usize, usize) -> std::result::Result<Vec<f64>, String>;
 
-fn centered(x: D<16>) -> bool {
+fn centered<const N: usize>(x: D<N>) -> bool {
     x.x == 0. && x.d.iter().all(|a| *a == 0.)
 }
-fn axial(f: &Frame<16>) -> bool {
+fn axial<const N: usize>(f: &Frame<N>) -> bool {
     f.aligned && centered(f.origin[0]) && centered(f.origin[1])
 }
 
@@ -30,6 +30,17 @@ struct Plan {
 }
 
 fn encode(job: &Job, q: &Value) -> Option<Plan> {
+    if q["gradient"]["variables"]
+        .as_array()
+        .is_some_and(|v| v.len() > 16)
+    {
+        encode_plan::<32>(job, q)
+    } else {
+        encode_plan::<16>(job, q)
+    }
+}
+
+fn encode_plan<const N: usize>(job: &Job, q: &Value) -> Option<Plan> {
     let (book, spot) = job.as_ref().ok()?;
     let sys = &spot.sys;
     let stop = sys.stop.as_ref()?;
@@ -43,7 +54,7 @@ fn encode(job: &Job, q: &Value) -> Option<Plan> {
         return None;
     }
     let gradient = &q["gradient"];
-    let mut x = book.values::<16>();
+    let mut x = book.values::<N>();
     let mut columns = 0;
     if !gradient.is_null() {
         if !matches!(gradient["mode"].as_str(), Some("adRequired" | "auto"))
@@ -53,7 +64,7 @@ fn encode(job: &Job, q: &Value) -> Option<Plan> {
         }
         let names = gradient["variables"].as_array()?;
         columns = names.len();
-        if !(1..=16).contains(&columns) {
+        if !(1..=N).contains(&columns) {
             return None;
         }
         for (j, name) in names.iter().enumerate() {
@@ -187,8 +198,9 @@ impl Samples {
         id: usize,
         uv: &[f64],
         solver: &mut Solver<'_>,
+        offset: usize,
     ) -> Option<Option<[D<N>; 2]>> {
-        if id == 0 || (N > 0 && N < self.columns) {
+        if id == 0 || (N > 0 && (offset >= self.columns || N < (self.columns - offset).min(16))) {
             return None;
         }
         let v = |p| self.value(id, p);
@@ -212,14 +224,17 @@ impl Samples {
             if !p.iter().all(|x| x.x.is_finite()) {
                 return None;
             }
+            // Check the complete tangent vector on every pass. Otherwise a
+            // bad tail could send the nominal ray to the CPU while an earlier
+            // block used the device, changing the replay tape for that ray.
             for k in 0..self.columns {
                 let (a, b) = (v(6 + 2 * k), v(7 + 2 * k));
                 if !(a.abs() < 1e60 && b.abs() < 1e60) {
                     return None;
                 }
-                if N > 0 {
-                    p[0].d[k] = a;
-                    p[1].d[k] = b;
+                if (offset..offset + N).contains(&k) {
+                    p[0].d[k - offset] = a;
+                    p[1].d[k - offset] = b;
                 }
             }
             hit = Some(p);

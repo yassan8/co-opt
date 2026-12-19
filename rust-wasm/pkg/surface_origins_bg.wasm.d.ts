@@ -143,6 +143,7 @@ export const run_native_paraxial_metrics_wasm_json: (a: number, b: number) => [n
 export const run_native_psf_from_opd_wasm_json: (a: number, b: number) => [number, number, number];
 export const run_native_seidel_wasm_json: (a: number, b: number) => [number, number, number];
 export const run_nonsequential_trace_wasm_json: (a: number, b: number) => [number, number, number];
+export const scan_aperture_spokes_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
 export const sensitivity_rss: (a: number, b: number) => [number, number];
 export const solve_image_height_component_with_rows: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number];
 export const solve_image_height_fans_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
@@ -180,6 +181,7 @@ export const trace_single_ray_hit_point_with_meta: (a: number, b: number, c: num
 export const trace_spot_metric_jobs_cached: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number) => [number, number];
 export const transform_point_to_global_batch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
 export const transform_ray_to_local_batch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
+export const transverse_rms_fans_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => [number, number];
 export const transverse_zero: (a: number, b: number) => number;
 export const update_trust_region_radius: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
 export const vector_add_scaled: (a: number, b: number, c: number, d: number, e: number) => [number, number];

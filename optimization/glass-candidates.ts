@@ -1,8 +1,50 @@
+import { requirementConstraintResiduals } from './sqp-feasibility.ts';
 import { insideGlassRange, type GlassRange } from '../data/glass-range';
 import { findCatalogGlass, findSimilarGlassesByNdVd, getGlassDataWithSellmeier } from '../data/glass';
 import { lensValue } from '../data/configuration-lens-values';
 import type { RowSubsystem } from '../data/optical-subsystems';
 import type { Configuration } from '../data/table-configuration';
+
+// One violated hard limit can exclude a glass only against a feasible
+// incumbent. Use the actual primary metrics at the requested wavelength,
+// not an nd/Vd estimate. Ambiguous cases go through the full evaluator.
+export function violatesGlassPower(limits:{req:any; scenarioWeight?:number}[], config:string,
+  measure:(req:any)=>Record<string,number>|null) {
+  const cache=new Map<string,Record<string,number>>();
+  for (const {req:r,scenarioWeight} of limits) {
+    if (!r.enabled || !(Number(r.weight??1)>0 && Number(scenarioWeight??1)>0)
+        || !['EFL','ENPD','FNO_IMG'].includes(r.operand) || !['=','<=','>='].includes(r.op)
+        || (r.configId && String(r.configId)!==config)
+        || [r.param2,r.param3,r.param4,r.param5].some(p=>String(p??'').trim())) continue;
+    const line=String(r.param1??'').trim();
+    if (line && !(Number(line)>0)) continue;
+    let metrics:Record<string,number>|null;
+    try { metrics=cache.get(line) ?? measure({...r,configId:config}); }
+    catch { continue; }
+    if (!metrics) continue;
+    cache.set(line,metrics);
+    const value=metrics[r.operand], target=Number(r.target??0), tol=Math.max(0,Number(r.tol??0));
+    if (![value,target,tol].every(Number.isFinite) || Math.abs(value)>=1e8) continue;
+    const margin=1e-9*Math.max(1,Math.abs(value),Math.abs(target));
+    if (requirementConstraintResiduals(r.op,value,target,tol).some(r=>r>margin)) return true;
+  }
+  return false;
+}
+
+// A power-preserving change can eliminate the off-axis chief ray. A failure
+// penalty has no useful derivative. Backtrack the lens radii, keeping the new
+// glass in place, before forming any Jacobian. Null requests the ordinary
+// evaluation at the incumbent geometry, not an automatic glass rejection.
+export async function traceableGlassSeed(seed:number[], current:number[],
+    traceable:(point:number[])=>Promise<boolean>) {
+  if (await traceable(seed)) return seed;
+  if (seed.every((v,i)=>v===current[i])) return null;
+  for (const factor of [0.5,0.25,0]) {
+    const point=factor ? current.map((v,i)=>v+factor*(seed[i]-v)) : current;
+    if (await traceable(point)) return point;
+  }
+  return null;
+}
 
 // Preserve the paraxial surface power (nAfter - nBefore) / R at the d-line as
 // a starting point. Only radii present in the optimizer vector can move.

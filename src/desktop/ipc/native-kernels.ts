@@ -90,7 +90,7 @@ function unpack(bytes:Uint8Array) {
 function invokeKernel(name:string,args:any[]) {
   const schema=nativeSignatures[name];
   const input=pack(schema,args);
-  let reply=shortPacket(name,input);
+  let reply=shortPacket(name,input,args);
   if(!reply){
     const request=new XMLHttpRequest();
     request.open('POST',root+id+'/'+name,false);

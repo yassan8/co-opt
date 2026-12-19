@@ -1,7 +1,7 @@
 import {setLensLimits} from '../data/lens-constraints';
 import {expect,test} from '@playwright/test';
 import {restoreSqpFeasibility} from '../optimization/sqp-feasibility';
-import {glassCandidates,glassRadiusSeed} from '../optimization/glass-candidates';
+import {glassCandidates,glassRadiusSeed,traceableGlassSeed,violatesGlassPower} from '../optimization/glass-candidates';
 import {calculateGlassRefractiveIndex, findCatalogGlass} from '../data/glass';
 import {lensSurface, sequentialTraceRows} from '../data/optical-subsystems';
 import {designVariableOptions,findPrescriptionParameter,listDesignVariables,prescriptionRowOwner,setDesignVariableValue} from '../optimization/design-variables';
@@ -67,6 +67,41 @@ test('glass radius seed preserves d-line power only on variable radii',()=>{
   const fixed=glassRadiusSeed(group,1,'N-BK7','N-F2',x,r=>r===front ? 0 : -1);
   expect(fixed).toEqual([seed[0],5,-45]);
   expect(x).toEqual([45,5,-45]);
+});
+
+test('glass radius backtracking only corrects the seed and never certifies an invalid trial',async()=>{
+  const seed=[15,5,-30], current=[55,5,-50], visited:number[][]=[];
+  const result=await traceableGlassSeed(seed,current,async point=>{
+    visited.push(point);
+    return point[0]>=40;
+  });
+  expect(visited).toEqual([[15,5,-30],[35,5,-40],[45,5,-45]]);
+  expect(result).toEqual([45,5,-45]);
+  expect(await traceableGlassSeed(seed,current,async()=>false)).toBeNull();
+  expect(await traceableGlassSeed(seed,current,async p=>p===current)).toBe(current);
+  expect(await traceableGlassSeed(seed,current,async()=>true)).toBe(seed);
+  await expect(traceableGlassSeed(seed,current,async()=>{throw Error('stop')})).rejects.toThrow('stop');
+  expect(seed).toEqual([15,5,-30]);
+  expect(current).toEqual([55,5,-50]);
+});
+
+test('glass power screening respects tolerance, colours and unsupported cells',()=>{
+  const efl={enabled:true,operand:'EFL',op:'<=',target:50,tol:.05,param1:2};
+  const reject=(req:any,actual=51)=>violatesGlassPower([{req}],'1',()=>({EFL:actual}));
+  expect(reject(efl)).toBe(true);
+  expect(reject(efl,50.05)).toBe(false);
+  expect(reject(efl,50.05+1e-11)).toBe(false);
+  expect(reject(efl,NaN)).toBe(false);
+  expect(reject({...efl,op:'=',target:51},50)).toBe(true);
+  for (const change of [{configId:'2'},{weight:0},{enabled:false},{operand:'DIST'},
+      {param1:'ALL_WEIGHTED'},{param2:'x'}]) expect(reject({...efl,...change})).toBe(false);
+  const seen:number[]=[];
+  const limits=[2,2,1].map(param1=>({req:{...efl,param1}}));
+  expect(violatesGlassPower(limits,'1',req=>{
+    seen.push(req.param1);return {EFL:req.param1===1?52:50};
+  })).toBe(true);
+  expect(seen).toEqual([2,1]);
+  expect(violatesGlassPower(limits,'1',()=>null)).toBe(false);
 });
 
 test('catalog glass constraint recovery estimates new slopes and respects variable limits',async()=>{

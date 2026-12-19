@@ -79,7 +79,8 @@ export function prewarmTransverseAberrationNormalization() {
     if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) return Promise.resolve(null);
 
     return preloadTransverseAberrationModules().then(async ({ getPrimaryWavelengthForAberration, normalizeTransverseObjectRowsForImageHeight }) => {
-        const normalizationWavelength = Number(getPrimaryWavelengthForAberration()) || 0.5876;
+        const normalizationWavelength = sourceRows?.length ? getPrimaryWavelengthFromSourceRows(sourceRows)
+            : Number(getPrimaryWavelengthForAberration()) || 0.5876;
         const key = buildTransverseNormalizationWarmKey(opticalSystemRows, sourceRows, objectRows, normalizationWavelength);
         if (key && transverseNormalizationWarmKey === key && transverseNormalizationWarmPromise) {
             return transverseNormalizationWarmPromise;
@@ -90,6 +91,7 @@ export function prewarmTransverseAberrationNormalization() {
                 Array.isArray(sourceRows) ? sourceRows : [],
                 Array.isArray(objectRows) ? objectRows : [],
                 normalizationWavelength,
+                { transversePlot: true },
             )
         ).then((rows: any[]) => rows).catch(() => null);
         transverseNormalizationWarmKey = key;
@@ -2698,13 +2700,16 @@ async function computeTransverseFans(opticalSystemRows:any[],sourceRows:any[],ob
         return [getPrimaryWavelengthForAberration()];
     })();
 
-    const normalizationWavelength = Number(getPrimaryWavelengthForAberration()) || Number(wavelengths[0]) || 0.5876;
+    // Preserve a single object direction across colours, with the real
+    // chief at the requested reference image height on the primary line.
+    const normalizationWavelength = sourceRows?.length ? getPrimaryWavelengthFromSourceRows(sourceRows)
+        : Number(getPrimaryWavelengthForAberration()) || Number(wavelengths[0]) || 0.5876;
     const normalizedObjectRows = await normalizeTransverseObjectRowsForImageHeight(
         opticalSystemRows,
         Array.isArray(sourceRows) ? sourceRows : [],
         Array.isArray(objectRows) ? objectRows : [],
         normalizationWavelength,
-        { preferParaxialImageHeight: true },
+        { transversePlot: true },
     );
 
     console.log(`📊 Wavelengths: ${wavelengths.map((wl: number) => `${wl} μm`).join(', ')}`);

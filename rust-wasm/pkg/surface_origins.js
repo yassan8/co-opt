@@ -2502,6 +2502,37 @@ export function run_nonsequential_trace_wasm_json(request_json) {
 }
 
 /**
+ * @param {Float64Array} spokes
+ * @param {number} stop
+ * @param {number} radius
+ * @param {Int32Array} row_meta
+ * @param {Float64Array} row_params
+ * @param {Float64Array} row_origins
+ * @param {Float64Array} row_inv_rots
+ * @param {Float64Array} row_rots
+ * @param {number} row_count
+ * @returns {Float64Array}
+ */
+export function scan_aperture_spokes_with_meta(spokes, stop, radius, row_meta, row_params, row_origins, row_inv_rots, row_rots, row_count) {
+    const ptr0 = passArrayF64ToWasm0(spokes, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArray32ToWasm0(row_meta, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayF64ToWasm0(row_params, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayF64ToWasm0(row_origins, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ptr4 = passArrayF64ToWasm0(row_inv_rots, wasm.__wbindgen_malloc);
+    const len4 = WASM_VECTOR_LEN;
+    const ptr5 = passArrayF64ToWasm0(row_rots, wasm.__wbindgen_malloc);
+    const len5 = WASM_VECTOR_LEN;
+    const ret = wasm.scan_aperture_spokes_with_meta(ptr0, len0, stop, radius, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, row_count);
+    var v7 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v7;
+}
+
+/**
  * @param {Float64Array} impacts
  * @returns {Float64Array}
  */
@@ -3353,6 +3384,40 @@ export function transform_ray_to_local_batch(pos, dir, origin, inv_mat, count) {
     var v5 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
     return v5;
+}
+
+/**
+ * @param {Float64Array} heights
+ * @param {number} stop
+ * @param {number} launch_z
+ * @param {number} radius
+ * @param {number} ray_count
+ * @param {number} edge_steps
+ * @param {Int32Array} row_meta
+ * @param {Float64Array} row_params
+ * @param {Float64Array} row_origins
+ * @param {Float64Array} row_inv_rots
+ * @param {Float64Array} row_rots
+ * @param {number} row_count
+ * @returns {Float64Array}
+ */
+export function transverse_rms_fans_with_meta(heights, stop, launch_z, radius, ray_count, edge_steps, row_meta, row_params, row_origins, row_inv_rots, row_rots, row_count) {
+    const ptr0 = passArrayF64ToWasm0(heights, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArray32ToWasm0(row_meta, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayF64ToWasm0(row_params, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayF64ToWasm0(row_origins, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ptr4 = passArrayF64ToWasm0(row_inv_rots, wasm.__wbindgen_malloc);
+    const len4 = WASM_VECTOR_LEN;
+    const ptr5 = passArrayF64ToWasm0(row_rots, wasm.__wbindgen_malloc);
+    const len5 = WASM_VECTOR_LEN;
+    const ret = wasm.transverse_rms_fans_with_meta(ptr0, len0, stop, launch_z, radius, ray_count, edge_steps, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, row_count);
+    var v7 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v7;
 }
 
 /**

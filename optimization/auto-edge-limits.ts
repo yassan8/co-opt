@@ -37,7 +37,7 @@ export function edgeProjection(signed:number[], bands:ApertureLimit[],
  * No lens is resized by this routine; only bounded design variables move.
  * The caller restores the first aperture snapshot on *any* rejection. */
 export async function restoreTracedEdges(point:number[], bands:ApertureLimit[], scales:number[],
-  bounds:Bounds[], equality:ReadonlySet<number>, evaluate:(x:number[])=>Promise<number[]>,
+  bounds:Bounds[], equality:ReadonlySet<number>, evaluate:((x:number[])=>Promise<number[]>) & {edgeBatch?:import('./trial-series').ColumnBatch},
   retrace:(x:number[])=>boolean,
   elements:(x:number[],req:Record<string,any>)=>number[], restore=restoreSqpFeasibility):Promise<number[]|null> {
   let x=point;
@@ -51,15 +51,27 @@ export async function restoreTracedEdges(point:number[], bands:ApertureLimit[], 
     // A crossed pair of profiles can itself limit the transmitted fan.
     // Aim inside the bound to move past that boundary. The margin is a
     // search aid only; try the exact bound too when box limits are tight.
-    const guarded=async(y:number[])=>{
-      const {values:probe}=await expanded(y);
-      if (probe.length!==limits.length) return [];
-      for(const {index,scale} of violated)
-        probe[index]+=Math.min(0.5*scale,Math.max(0.002*scale,limits[index]*(1+pass)));
-      return probe;
+    const measurements=(guard:boolean)=>{
+      const adjust=(probe:number[])=>{
+        if (probe.length!==limits.length) return [];
+        if (guard) for(const {index,scale} of violated)
+          probe[index]+=Math.min(0.5*scale,Math.max(0.002*scale,limits[index]*(1+pass)));
+        return probe;
+      };
+      const measure=async(y:number[])=>adjust((await expanded(y)).values);
+      if (evaluate.edgeBatch) measure.batch=async(points:number[][])=>{
+        // Verify each new radius snapshot against the full edge evaluator.
+        // Even a single mismatched reference cancels the entire batch.
+        const data=await evaluate.edgeBatch!([x,...points]);
+        const base=data?.[0];
+        if (!data || data.length!==points.length+1 || base?.length!==limits.length ||
+            limits.some((v,i)=>base[i]!==v)) return null;
+        return data.slice(1).map(row=>row?.length===limits.length ? adjust(row) : null);
+      };
+      return measure;
     };
-    const next=await restore(x,null,scales,bounds,guarded,equality)
-      ?? await restore(x,null,scales,bounds,async y=>(await expanded(y)).values,equality);
+    const next=await restore(x,null,scales,bounds,measurements(true),equality)
+      ?? await restore(x,null,scales,bounds,measurements(false),equality);
     if (!next || next.every((v,i)=>v===x[i]) || !retrace(next)) return null;
     x=next;
   }

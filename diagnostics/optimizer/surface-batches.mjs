@@ -10,7 +10,8 @@ import {preloadRustRayTracingWasm} from '../../rust-wasm/ts/raytracing/rust-rayt
 
 const [file,...args]=process.argv.slice(2);
 const mixed=args.includes('--mixed');
-const models=args.filter(a=>a!=='--mixed');
+const wide=args.includes('--wide');
+const models=args.filter(a=>a!=='--mixed' && a!=='--wide');
 assert.ok(file,'Provide a new JSON file');
 if(!models.length)models.push('Examples/Double Gauss F2 Reference Start.json','Examples/Cooke Triplet Start.json');
 const kernel=await preloadRustRayTracingWasm();
@@ -25,7 +26,11 @@ for(const model of models) {
   // perpendicular to a symmetry plane. They exercise cancelling terms of
   // the normal matrix as well as index and spacing derivatives.
   const cases=[];
-  if(mixed) {
+  if(wide) {
+    // Use the double Gauss or another model with at least 32 coordinates.
+    for(const parallel of [false,true])for(const columns of [17,21,32])
+      cases.push({pattern:'annular',rayCount:515,ad:true,columns,parallel});
+  } else if(mixed) {
     for(const parallel of [false,true])for(const columns of [1,2,4,10,16])
       cases.push({pattern:'annular',rayCount:515,ad:true,columns,parallel});
   } else {
@@ -48,7 +53,7 @@ for(const model of models) {
           curves[0],field,...indices,...gaps,...curves].filter(Boolean))].slice(0,columns);
         assert.equal(variables.length,columns);
         q.gradient={mode:'adRequired',variables};
-        q.rayNormal=true;
+        if(columns<=16)q.rayNormal=true;
       } else if(ad) {
         const variables=q.surfaces.flatMap(s=>s.surfaceId===q.stopSurfaceId?['pupil.radius']:
           s.shape.base.c?[s.surfaceId+'.base.c']:[]);
@@ -61,7 +66,8 @@ for(const model of models) {
         const values=r.result.rows[0].derivatives;
         assert.equal(values.length,columns);
         assert.ok(values.every(Number.isFinite));
-        assert.equal(r.result.rayNormal.length,columns*(columns+1)/2);
+        if(columns<=16)assert.equal(r.result.rayNormal.length,columns*(columns+1)/2);
+        else assert.equal(r.result.rayNormal,undefined);
       }
       requests.push(q);
       expected.push(r);

@@ -107,6 +107,8 @@ export type RustRayTracingWasm = {
     rowCount: number
   ) => Float64Array | number[];
   solve_image_height_fans_with_meta?: typeof import('../../pkg/surface_origins.js').solve_image_height_fans_with_meta;
+  scan_aperture_spokes_with_meta?: typeof import('../../pkg/surface_origins.js').scan_aperture_spokes_with_meta;
+  transverse_rms_fans_with_meta?: typeof import('../../pkg/surface_origins.js').transverse_rms_fans_with_meta;
   trace_astigmatism_fans_with_meta?: typeof import('../../pkg/surface_origins.js').trace_astigmatism_fans_with_meta;
   trace_fan_bounds_with_meta?: (
     launch: Float64Array, stop: number, iterations: number, rowMeta: Int32Array,
@@ -661,6 +663,8 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           trace_ray_batch_hit_point_with_meta: mod.trace_ray_batch_hit_point_with_meta,
           trace_ray_batch_paths_with_meta: mod.trace_ray_batch_paths_with_meta,
           solve_image_height_fans_with_meta: mod.solve_image_height_fans_with_meta,
+          scan_aperture_spokes_with_meta: mod.scan_aperture_spokes_with_meta,
+          transverse_rms_fans_with_meta: mod.transverse_rms_fans_with_meta,
           trace_astigmatism_fans_with_meta: mod.trace_astigmatism_fans_with_meta,
           trace_fan_bounds_with_meta: mod.trace_fan_bounds_with_meta,
           trace_ray_batch_hit_point_cached: mod.trace_ray_batch_hit_point_cached,

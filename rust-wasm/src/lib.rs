@@ -50,6 +50,8 @@ mod aberration_analysis;
 mod analysis_kernels;
 mod focus_analysis;
 mod astigmatism;
+mod transverse;
+mod aperture_scan;
 mod distortion_fan;
 mod fan_aperture;
 mod pupil_geometry;

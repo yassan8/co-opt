@@ -1,4 +1,4 @@
-import { calculateSurfaceOrigins, solveImageHeightFans, traceAimedFanPaths } from './ray-tracing';
+import { calculateSurfaceOrigins, solveImageHeightFans, traceAimedFanPaths, scanApertureSpokes } from './ray-tracing';
 import { getRefractiveIndex } from './ray-paraxial';
 import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm';
 import { defaultRule, isStopRow, stopRadius } from '../../src/analysis/surface-contract.mjs';
@@ -134,6 +134,35 @@ export function traceClearRadii(rows:Rows, objects:Configuration['object'], wave
     }
   };
   const scan=(spokes:Spoke[])=>{
+    // Centred parallel pencils share a vertex frame. Keep the full-path
+    // implementation below for finite objects, poses and unsupported rows.
+    if (symmetric && spokes.length && spokes.length<=4096 && !spokes.some(s=>s.fan.finite)) {
+      const rays = new Float64Array(spokes.length*8);
+      for (const [k,{fan,angle}] of spokes.entries()) {
+        const {pos,dir} = fan.chief;
+        rays.set([pos.x,pos.y,pos.z,dir.x,dir.y,dir.z,Math.sin(angle),Math.cos(angle)],8*k);
+      }
+      const hits = scanApertureSpokes(work,spokes[0].fan.chief.wavelength,rays,stop,radius);
+      if (hits) {
+        // The original search visits every azimuth at each bisection.
+        // On ties preserve that order for the next angular refinement.
+        const order = new Map<number,number>();
+        for (const [k,spoke] of spokes.entries()) {
+          const p=k*image*2;
+          report.traced+=hits[p];
+          report.transmitted+=hits[p+1];
+          report.maxStopHeightMm=Math.max(report.maxStopHeightMm,hits[p+2*stop]);
+          for (const i of auto) {
+            const mm=hits[p+2*i], sample=hits[p+2*i+1], previous=peaks.get(i)?.mm??0;
+            if (mm>previous || (mm===previous && sample<(order.get(i)??-1))) {
+              peaks.set(i,{mm,spoke});
+              order.set(i,sample);
+            }
+          }
+        }
+        return;
+      }
+    }
     let outside=spokes;
     for(let grow=0;outside.length && grow<16;grow++){
       const more:Spoke[]=[];

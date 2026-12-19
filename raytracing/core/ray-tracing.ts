@@ -5670,6 +5670,28 @@ export function traceFanBounds(rows, target, wavelength, origin, direction, radi
     values.every(v => Number.isFinite(v) && v > 0 && v <= radius) ? values : null;
 }
 
+/** Return one record per entrance azimuth. A missing batch calls for the full paths. */
+export function scanApertureSpokes(rows, wavelength, rays:Float64Array, stop, radius) {
+    const target=rows.length-1;
+    const active=sequentialFanRows(rows, target);
+    if (!active || stop<1 || stop>=target || !(wavelength>0) || rays.length%8 || !rays.length || rays.length>4096*8) return null;
+    const values=__traceRayEvalBatch_rustMeta(rows, [{wavelength}], 1, target, {
+        __effectiveSystemRows:active, __apertureSpokes:{rays,stop,radius},
+    });
+    return values instanceof Float64Array && values.length===rays.length/8*2*target ? values : null;
+}
+
+/** Vignetted entrance fan and transverse statistics at specified image heights. */
+export function traceTransverseRmsFans(rows, wavelength, heights, stop, launchZ, radius, count, edgeSteps = 12) {
+    const target = rows.length-1;
+    const active = sequentialFanRows(rows, target);
+    if (!active || stop < 1 || stop >= target || !(wavelength>0) || !heights.length || heights.length>201) return null;
+    const values = __traceRayEvalBatch_rustMeta(rows, [{wavelength}], 1, target, {
+        __effectiveSystemRows: active, __transverseFans: {heights, stop, launchZ, radius, count, edgeSteps},
+    });
+    return (Array.isArray(values) || ArrayBuffer.isView(values)) && values.length === heights.length * 4 ? values : null;
+}
+
 /** Trace centred meridional chiefs at a set of requested detector heights. */
 export function solveImageHeightFans(rows, wavelength, heights, stop, launchZ) {
   const target = rows.length - 1;
@@ -5735,7 +5757,9 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
     const wavelengthRef = Number(list[0]?.wavelength) || 0.55;
     const systemHash = __computeWasmTraceBatchSystemHash(effectiveSystemRows, surfaceData, wavelengthRef);
     const metadataCacheKey = rowCount + ":" + systemHash + ":" + shapeRevision(effectiveSystemRows);
-    const cachedMetadataCandidate = __rustTraceMetadataCache.get(metadataCacheKey) || null;
+    // Glass swaps, catalog edits and small differentiation steps require
+    // the current indices and shape, even for a coincident metadata hash.
+    const cachedMetadataCandidate = (options?.__transverseFans || options?.__apertureSpokes) ? null : __rustTraceMetadataCache.get(metadataCacheKey) || null;
     const cachedMetadata = (
       cachedMetadataCandidate
       && cachedMetadataCandidate.rust === rust
@@ -5888,6 +5912,16 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
     }
 
     if (!cachedMetadata) rowParams = packShapes(effectiveSystemRows, rowMeta, rowParams);
+    if (options?.__apertureSpokes) {
+        const { rays, stop, radius } = options.__apertureSpokes;
+        return rust.scan_aperture_spokes_with_meta?.(rays, stop, radius,
+            rowMeta, rowParams, rowOrigins, rowInvRots, rowRots, rowCount) ?? null;
+    }
+    if (options?.__transverseFans) {
+        const { heights, stop, launchZ, radius, count, edgeSteps } = options.__transverseFans;
+        return rust.transverse_rms_fans_with_meta?.(heights, stop, launchZ, radius, count, edgeSteps,
+            rowMeta, rowParams, rowOrigins, rowInvRots, rowRots, rowCount) ?? null;
+    }
     let metadataHandle = Number(cachedMetadata?.handle) || 0;
     const inline = options?.__fanBounds || options?.__heightFans || options?.__astigmatismFans || options?.__collectFanPaths ||
       (desktopKernels() && rayCount <= 64 && rowCount <= 64);

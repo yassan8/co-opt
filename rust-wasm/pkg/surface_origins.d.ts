@@ -497,6 +497,8 @@ export function run_native_seidel_wasm_json(req_json: string): any;
 
 export function run_nonsequential_trace_wasm_json(request_json: string): any;
 
+export function scan_aperture_spokes_with_meta(spokes: Float64Array, stop: number, radius: number, row_meta: Int32Array, row_params: Float64Array, row_origins: Float64Array, row_inv_rots: Float64Array, row_rots: Float64Array, row_count: number): Float64Array;
+
 export function sensitivity_rss(impacts: Float64Array): Float64Array;
 
 export function solve_image_height_component_with_rows(optical_system_rows: any, image_surface_index: number, wavelength_um: number, conjugate_mode: number, component_index: number, target_value: number, initial_guess: number, fixed_value: number, initial_step: number, max_step: number): Float64Array;
@@ -640,6 +642,8 @@ export function trace_spot_metric_jobs_cached(rays: Float64Array, ray_offsets: U
 export function transform_point_to_global_batch(points: Float64Array, origin: Float64Array, rot_mat: Float64Array, count: number): Float64Array;
 
 export function transform_ray_to_local_batch(pos: Float64Array, dir: Float64Array, origin: Float64Array, inv_mat: Float64Array, count: number): Float64Array;
+
+export function transverse_rms_fans_with_meta(heights: Float64Array, stop: number, launch_z: number, radius: number, ray_count: number, edge_steps: number, row_meta: Int32Array, row_params: Float64Array, row_origins: Float64Array, row_inv_rots: Float64Array, row_rots: Float64Array, row_count: number): Float64Array;
 
 export function transverse_zero(pairs: Float64Array): number;
 
@@ -822,6 +826,7 @@ export interface InitOutput {
     readonly run_native_psf_from_opd_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_native_seidel_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_nonsequential_trace_wasm_json: (a: number, b: number) => [number, number, number];
+    readonly scan_aperture_spokes_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
     readonly sensitivity_rss: (a: number, b: number) => [number, number];
     readonly solve_image_height_component_with_rows: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number];
     readonly solve_image_height_fans_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
@@ -859,6 +864,7 @@ export interface InitOutput {
     readonly trace_spot_metric_jobs_cached: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number) => [number, number];
     readonly transform_point_to_global_batch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly transform_ray_to_local_batch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
+    readonly transverse_rms_fans_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => [number, number];
     readonly transverse_zero: (a: number, b: number) => number;
     readonly update_trust_region_radius: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly vector_add_scaled: (a: number, b: number, c: number, d: number, e: number) => [number, number];

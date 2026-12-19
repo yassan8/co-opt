@@ -825,6 +825,7 @@ export async function normalizeTransverseObjectRowsForImageHeight(
     progressEnd?: number;
     progressLabel?: string;
     preferParaxialImageHeight?: boolean;
+    transversePlot?: boolean;
     independentField?: boolean;
     executionOwner?: Execution;
   },
@@ -885,6 +886,16 @@ export async function normalizeTransverseObjectRowsForImageHeight(
     ? Number(explicitWavelength)
     : getPrimaryWavelengthFromSourceRows(sourceRows);
 
+  if (options?.transversePlot && conjugateType==='infinite') {
+    const [{centeredTransverseFields}]=await Promise.all([
+      import('../../../evaluation/aberrations/transverse-rms.ts'), prepareRayKernels(),
+    ]);
+    const aimed=centeredTransverseFields(opticalSystemRows,normalizedRows,wavelength);
+    if (aimed) {
+      emitProgress(progressEnd, `${progressLabel}: done`);
+      return aimed;
+    }
+  }
   const normalizationCacheKey = (() => {
     try {
       return JSON.stringify({
@@ -2970,7 +2981,7 @@ export async function runNativeTransverseAberration(
     sourceRows,
     Array.isArray(payload?.objectRows) ? payload.objectRows : [],
     Number(payload?.wavelength),
-    { preferParaxialImageHeight: !opticalSystemRows.some(newShape) },
+    { transversePlot: true },
   );
 
   if (!hasOpticalHost() || needsSharedTrace(payload)) {
@@ -3048,11 +3059,22 @@ export async function runNativeTransverseAberration(
   }
 }
 
+async function measureTransverseFans(items: NativeTransverseRmsRequest[]) {
+  const [{centeredTransverseRms}]=await Promise.all([
+    import('../../../evaluation/aberrations/transverse-rms.ts'), prepareRayKernels(),
+  ]);
+  return centeredTransverseRms(items).map(value => value && ({
+    ...value, backend:kernelBackend(), message:`Computed via ${opticalRuntimeLabel()} image-height fans`,
+  }));
+}
+
 export async function runNativeTransverseRmsUm(
   payload: NativeTransverseRmsRequest,
   inline = false,
 ): Promise<NativeTransverseRmsResponse> {
   await prepareVersionedTrace(payload);
+  const scalar = (await measureTransverseFans([payload]))[0];
+  if (scalar) return scalar;
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
   const normalizedObjectRows = await normalizeTransverseObjectRowsForImageHeight(
@@ -3156,13 +3178,15 @@ export async function runNativeTransverseRmsBatch(
     return { backend: "native-rust-transverse-rms-batch", results: [], message: "No transverse RMS items" };
   }
 
-  if (!hasOpticalHost() || items.some(needsSharedTrace)) {
-    // Keep each wavelength's field order deterministic. The chief-ray solve uses
-    // neighbouring fields as seeds, so concurrent module loads can change a gradient.
+  await checkpoint?.();
+  const fans = await measureTransverseFans(items);
+  if (!hasOpticalHost() || items.some(needsSharedTrace) || fans.some(Boolean)) {
+    // Preserve the original order for unhandled fields: the general chief-ray
+    // solver can use its neighbours as seeds.
     const results: NativeTransverseRmsResponse[] = [];
-    for (const item of items) {
-      await checkpoint?.();
-      results.push(await runNativeTransverseRmsUm(item, !!checkpoint || typeof document === 'undefined'));
+    for (let i=0; i<items.length; ++i) {
+      if (!fans[i]) await checkpoint?.();
+      results.push(fans[i] ?? await runNativeTransverseRmsUm(items[i], !!checkpoint || typeof document === 'undefined'));
     }
     return {
       backend: kernelBackend('-native-api'),

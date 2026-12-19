@@ -36,8 +36,12 @@ export function nativeSurfaceSpots(closed:()=>boolean, observed:(workers:number,
         const {backend,answers,rayonWorkersObserved:workers} = result;
         // One wide field can run on multiple Rayon workers.
         const totalRays=items.reduce((n,{job})=>n+(Number(job.surfaceRequest.rayCount)||0),0);
+        // Rayon can execute a single small item on the caller. A one-ray
+        // chief check then has an answer but no pool participant. Wide jobs
+        // split at 256 rays. Never count the calling thread as a worker.
+        const serial=items.length===1 && totalRays>0 && totalRays<256 && !result.gpuAimedRays;
         if (backend!=='native-rust-surface-spot-rayon' || !Array.isArray(answers)
-            || answers.length!==items.length || !Number.isInteger(workers) || workers<1 || workers>Math.max(items.length,totalRays))
+            || answers.length!==items.length || !Number.isInteger(workers) || workers<(serial?0:1) || workers>Math.max(items.length,totalRays))
           throw new Error('Invalid native surface spot batch');
         const gpuAimedRays=result.gpuAimedRays??0;
         if (!Number.isSafeInteger(gpuAimedRays) || gpuAimedRays<0 || gpuAimedRays>totalRays ||

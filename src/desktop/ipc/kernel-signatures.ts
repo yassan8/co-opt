@@ -53,6 +53,8 @@ export const nativeSignatures: Record<string,string> = {
   "trace_ray_batch_hit_point_with_meta": "dnnniddddn",
   "trace_ray_batch_paths_with_meta": "dnnniddddn",
   "solve_image_height_fans_with_meta": "dnniddddn",
+  "scan_aperture_spokes_with_meta": "dnniddddn",
+  "transverse_rms_fans_with_meta": "dnnnnniddddn",
   "trace_astigmatism_fans_with_meta": "ddniddddn",
   "trace_fan_bounds_with_meta": "dnniddddn",
   "trace_ray_batch_hit_point_with_rows_json": "sdnnnn",

@@ -64,7 +64,7 @@ model {
     }
     component desktop 'Desktop' {
       technology 'Tauri IPC'
-      description 'Windows x64・Apple Silicon。Tauriコマンドと同期バインディングでNative Rustへ。MCP中継は不要。'
+      description 'Windows x64・Apple Silicon。TauriからNative Rustを直接呼び出す。Windowsの小さい像高・横収差・開口の反復はWebView2共有バッファを使い、大きい要求や非対応の環境では通常の受け渡しを使う。'
     }
     component cli 'CLI（AI契約不要）' {
       technology 'Node.js 24'
@@ -239,7 +239,7 @@ model {
         description 'プラン・転送領域を再利用して6.96 ms。初回は初期化時間が加わる。'
       }
       verified aim '最適化の追跡と微分' {
-        description '主光線をCPUで解き、GPUで照準・開口判定・像面追跡と最大16変数の微分。収束した交点をGPU内で再利用。周辺視野や難しい光線はRayonが分担。RTX 5060 Laptop、50 mm F1.665、10反復の再実行でCPU 3.137秒、GPU併用 2.433秒。'
+        description '主光線をCPUで解き、GPUで照準・開口判定・像面追跡と最大32変数の微分。収束した交点をGPU内で再利用。周辺視野や難しい光線はRayonが分担。RTX 5060 Laptop、50 mm F1.665、10反復の再実行でCPU 3.137秒、GPU併用 2.433秒。'
       }
       task output '実行結果' {
         description '視野と波長の順に返す。対応外や失敗時はCPUで計算。画面描画は計算に含めない。'
@@ -385,7 +385,12 @@ model {
     task bounds '初期候補と差分の再試行' {
       description '範囲内に移した候補の照準失敗時は内点を試す。差分点では方向と幅を変更。評価条件は固定し、再試行でも失敗すれば診断を返す。'
     }
-    standard -> aperture '数値・ガラスの採択候補'
+    task exchange 'ガラス交換' {
+      description '面ごとに候補を比較し、近軸量と横収差から改善の可能性を確認。最後に変数と実際の硝材を合わせて検査。'
+    }
+    standard -> exchange 'ガラス変数 V'
+    exchange -> aperture '採択候補'
+    standard -> aperture '数値の採択候補'
     aperture -> proof 'LDE・光学配置・評価値を照合'
     standard -> bounds
     bounds -> spot
@@ -1063,6 +1068,38 @@ model {
     coverage -> quality
   }
 
+  component glassAudit '02・08　ガラス変数の評価' {
+    source selection '面ごとの候補' {
+      description '現材を保持。ガラスマップの範囲・メーカーを反映し、分散式の重複を除く。現材を含め最大12種。面ごとに調べるため全組合せの最良は保証しない。'
+    }
+    task radius '可変の半径を補正' {
+      description 'KKT-SQPの最終比較で屈折率差と曲率から屈折力を保つ半径を試す。固定面は維持。軸外の主光線が失われれば変更幅を減らす。'
+    }
+    task constraint '屈折率と制約を更新' {
+      description '新しい硝材の波長別屈折率で再構築し、通常計算と照合。対応する近軸量・歪曲・コバ厚をRustで一括補正。適合済みの解に対し必須条件を外れる候補を除外。'
+    }
+    task fan '横収差の寄与を計算' {
+      description '対応する像高の主光線と通過瞳をRustで求め、二乗和と本数からRMSを計算。非負の評価項目だけを合計し、その時点で最良値を上回った場合だけ残りを省略。'
+    }
+    task measure '全項目と自動開口を再評価' {
+      description '残ったガラスを実際の波長・視野で評価。自動開口を再追跡し、変化したら再計算。通常評価が必要な場合もここで確認。'
+    }
+    verified decision '採択または復元' {
+      description '採択したガラス・数値・開口・評価を同時に反映。棄却した変更は戻す。探索終了時には保存条件で照合する。'
+    }
+    review counters '時間と候補数' {
+      description '候補数、近軸で除外した数、横収差で省いた回数、全評価、採択を区別。制約補正の時間はガラス評価時間に含まれる。'
+    }
+    selection -> radius '最良解からの再探索'
+    selection -> constraint '反復中は半径を維持'
+    radius -> constraint
+    constraint -> fan '対象の評価がある場合'
+    constraint -> measure '通常評価'
+    fan -> measure '改善の可能性あり'
+    measure -> decision
+    decision -> counters
+    fan -> counters '省略数'
+  }
   component edgeAudit '02・08　自動開口とコバ厚' {
     description 'KKT-SQPで全レンズの最小コバ厚を必須としたときの処理。'
     source design 'A・V・必須制約' {
@@ -1253,6 +1290,22 @@ views {
     include performance with { navigateTo priorities }
     include quality with { navigateTo autoEdgeChecks }
   }
+  view glassSearch of glassAudit {
+    title '02・08｜ガラスの交換と速度の検証'
+    description 'KKT-SQPのガラス変数を例に、評価を省略できる条件と採択前の再計算を示します。'
+    autoLayout TopBottom 58 48
+    rank same { selection, radius }
+    rank same { constraint, fan }
+    rank same { measure, decision, counters }
+    include *
+    style selection, radius, constraint, fan, measure, decision, counters {
+      textSize lg
+      padding sm
+    }
+    include selection with { navigateTo optimizerWorkflow }
+    include measure with { navigateTo autoEdgeChecks }
+    include counters with { navigateTo checks }
+  }
   view autoEdgeChecks of edgeAudit {
     title '02・08｜自動開口と全レンズのコバ厚'
     description 'KKT-SQPの採択前に開口半径を更新し、処方に対応するコバ厚を確かめます。'
@@ -1396,15 +1449,16 @@ views {
     autoLayout TopBottom 34 25
     rank same { variables, objectives }
     rank same { panel, monitor }
-    rank same { standard, aperture, coefficients }
+    rank same { standard, exchange, aperture, coefficients }
     rank same { bounds, trialLimits, spot, rayStep }
     rank same { proof, timed }
     include *
-    style variables, objectives, panel, multistart, standard, spot, rayStep, coefficients, monitor, proof, timed, aperture, bounds, trialLimits {
+    style variables, objectives, panel, multistart, standard, spot, rayStep, coefficients, monitor, proof, timed, exchange, aperture, bounds, trialLimits {
       textSize lg
       padding sm
     }
     include aperture with { navigateTo autoEdgeChecks }
+    include exchange with { navigateTo glassSearch }
     include objectives with { navigateTo requirementPath }
     include panel with { navigateTo surfaceEditing }
     include coefficients with { navigateTo surfaceCalculation }

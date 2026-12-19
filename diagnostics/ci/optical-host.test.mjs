@@ -129,6 +129,47 @@ test('Desktop spot batches preserve field order, derivatives, failed aims and ca
   assert.equal(settled[2].value[0],18);
   assert.equal(events.at(-1).n,12);
   await assert.rejects(batch(job(19,{workers:33,rayCount:32})),/Invalid native surface spot batch/);
+  const chief=await batch(job(20,{workers:0,rayCount:1}));
+  assert.equal(chief[0],20);
+  assert.equal(events.at(-1).n,0);
+  await assert.rejects(batch(job(21,{workers:0,rayCount:1,failed:true})),e=>e.diagnostic?.code==='AIM_FAILED');
+  await assert.rejects(batch(job(22,{workers:0,rayCount:256})),/Invalid native surface spot batch/);
+  await assert.rejects(Promise.all([batch(job(23,{workers:0,rayCount:1})),batch(job(24,{rayCount:1}))]),
+    /Invalid native surface spot batch/);
+  assert.equal((await batch(job(25,{workers:6,rayCount:1024})))[0],25);
+  assert.equal(events.at(-1).n,6);
+});
+
+test('small stateless fan queries use the optical buffer and long traces bypass it',async t=>{
+  const {shortPacket}=await tsImport('../../src/desktop/ipc/optical-slot.ts',import.meta.url);
+  const {nativeSignatures}=await tsImport('../../src/desktop/ipc/kernel-signatures.ts',import.meta.url);
+  const packet=new Uint8Array([3]);
+  const calls=[];
+  globalThis.window={top:{__cooptOpticalSlot:(name,p)=>{calls.push(name);return p;}}};
+  t.after(()=>{delete globalThis.window});
+  const aperture='scan_aperture_spokes_with_meta', chief='solve_image_height_fans_with_meta';
+  const rms='transverse_rms_fans_with_meta';
+  const send=(key,n,rows,count=51,steps=12)=>{
+    const args=[new Float64Array(n),3,8];
+    if (key===rms) args.push(17,count,steps);
+    args.push(new Int32Array(rows*4),new Float64Array(rows*24),new Float64Array(rows*3),
+      new Float64Array(rows*9),new Float64Array(rows*9),rows);
+    assert.equal(args.length,nativeSignatures[key].length);
+    return shortPacket(key,packet,args);
+  };
+  assert.equal(send(aperture,8*200,13),packet);
+  assert.equal(send(chief,8,13),packet);
+  assert.equal(send(rms,8,13),packet);
+  assert.equal(send(rms,8,13,51,32),packet);
+  assert.equal(send(aperture,8*420,25),null);
+  assert.equal(send(aperture,9,13),null);
+  assert.equal(send(chief,201,64),null);
+  assert.equal(send(rms,50,42,1025),null);
+  assert.equal(send(rms,1,13,51,31),null);
+  assert.equal(shortPacket(chief,packet),null);
+  assert.deepEqual(calls,[aperture,chief,rms,rms]);
+  globalThis.window.top.__cooptOpticalSlot=()=>null;
+  assert.equal(send(rms,8,13),null);
 });
 
 test('Only stateless optimizer calls can retry on the WebView shared buffer',async t=>{
