@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 
 test.use({locale:'ja-JP'});
 
-test('Double Gauss A switch, fixed stop, bulk update, undo and reopening', async ({page})=>{
+test('Double Gauss v0.1.1 A switch, fixed stop, bulk update, undo and reopening', async ({page})=>{
   const filename='Double Gauss Optimization Start.json';
-  const model=JSON.parse(readFileSync('Examples/'+filename,'utf8'));
+  const model=JSON.parse(readFileSync('tests/fixtures/double-gauss-v011.json','utf8'));
   page.on('dialog',d=>d.accept());
   await page.goto('./',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp==='function');

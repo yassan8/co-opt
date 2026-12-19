@@ -1,3 +1,4 @@
+import { lensLimits } from '../data/lens-constraints';
 import { prepareSeries, type TrialContext, type Dimensions } from './trial-series.ts';
 import { paraxialLimitKeys, focusGapIndex } from './spot-jacobian';
 import { dimensionOperations, limitCode, primaryMetricKeys, requirementWasm, usedRequirementKernel } from '../rust-wasm/ts/requirement-kernels';
@@ -13,6 +14,26 @@ type Request = {
   dimensions?:(rows:any[])=>Dimensions|null;
   series?: TrialContext;
 };
+
+/** Local first-order diagnostic, not a lower bound on a redesigned train.
+ * At fixed geometry and glass the paraxial entrance pupil scales with
+ * stop radius. Suppress this advice for ambiguous stops and pupils. */
+export function stopRadiusHint(rows:any[]|undefined, measured:number, target:number) {
+  if (!rows || !/^inf(inity)?$/i.test(String(rows[0]?.thickness))
+      || !(measured>0 && target>0) || !Number.isFinite(measured+target)
+      || rows.some(r=>r.shape || !['','circle','circular'].includes(String(r.apertureShape??'').toLowerCase()))
+      || rows.filter(r=>r['object type']==='Stop').length!==1) return;
+  const surface=rows.findIndex(r=>r['object type']==='Stop');
+  const stop=rows[surface], control=stop.lensCellControls?.semidia?.mode??'F';
+  if (control!=='V' && control!=='F') return;
+  const current=Number(stop.semidia);
+  const radius=current*measured/target;
+  if (!(radius>0) || !Number.isFinite(radius) || Math.abs(radius-current)<1e-8) return;
+  const limits=lensLimits(stop,'semidia');
+  if (control==='F') return {surface,target,radius,kind:'fixed',value:current};
+  if (limits?.max!=null && radius>limits.max) return {surface,target,radius,kind:'max',value:limits.max};
+  if (limits?.min!=null && radius<limits.min) return {surface,target,radius,kind:'min',value:limits.min};
+}
 
 // Feasibility restoration can try dozens of small displacements per step.
 // A fixed, direct set of cells needs only one private prescription and one
@@ -131,5 +152,7 @@ export function prepareTrialLimits(x: number[], {variables,config,project,limits
   evaluate.batch=(points:number[][],all=false,edges=false)=>checked && batch ? batch(points,all,edges) : null;
   evaluate.restore=(...args:Parameters<import('./trial-series').Restoration>)=>
     checked && batch ? batch.restore(...args) : undefined;
+  evaluate.stopSeed=(point:number[],scales:number[],margin?:number)=>
+    checked && batch ? batch.stopSeed(point,scales,margin) : undefined;
   return evaluate;
 }

@@ -126,6 +126,7 @@ export const requirement_route_series: (a: number, b: number, c: number, d: numb
 export const requirement_seidel_sum: (a: number, b: number) => number;
 export const requirement_spot: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const requirement_statistics: (a: number, b: number, c: number) => [number, number];
+export const requirement_stop_seed: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => [number, number];
 export const requirement_sweep: (a: number, b: number, c: number) => [number, number];
 export const requirement_table_sweep: (a: number, b: number, c: number) => [number, number];
 export const requirement_transfer: (a: number, b: number, c: number, d: number) => [number, number];

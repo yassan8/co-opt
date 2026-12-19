@@ -128,6 +128,30 @@ export function prepareSeries(ctx:TrialContext, source:any[], dimensions:Dimensi
     if(success<points.length)ctx.count('rustTrialRetries',points.length-success);
     return values;
   };
+  function variableBox(bounds:TrialContext['bounds']) {
+    const box=new Float64Array(2*bounds.length);
+    for (let i=0;i<bounds.length;i++) {
+      box[2*i]=bounds[i]?.min??-Infinity;
+      box[2*i+1]=bounds[i]?.max??Infinity;
+    }
+    return box;
+  }
+  // Only after the regular projections fail. The stop solve is a proposal,
+  // never an accepted step. A second pass can use each newly traced edge.
+  const stopSeed=(point:number[],scales:number[],margin?:number)=>{
+    const solve=requirementWasm()?.requirement_stop_seed;
+    const input=margin===undefined ? items : edges;
+    if (!solve || !input || !auto.length || !keys.includes(3*stop+2)
+        || !inputs.some(({req})=>req.operand==='FNO_IMG' && req.op==='=')) return;
+    const flat=pack([point]);
+    if (!flat) return;
+    ctx.count('rustStopSeedTrials');
+    const candidate=solve(rows,media,fields,input,map,flat,model.wavelength,
+      variableBox(ctx.bounds),Float64Array.from(scales),margin??0);
+    if (candidate.length!==keys.length || !candidate.every(Number.isFinite)) return;
+    usedRequirementKernel('trials');
+    return Array.from(candidate);
+  };
   // Empty output means the general evaluator must retry. An exhausted
   // projection is a real rejection and must not start a second search.
   const restore:Restoration=(trial,jacobian,scales,bounds,pairs,passes)=>{
@@ -137,11 +161,7 @@ export function prepareSeries(ctx:TrialContext, source:any[], dimensions:Dimensi
         || (jacobian && (jacobian.length!==stride-inputs.length || jacobian.some(row=>row.length!==trial.length)))) return;
     const flat=pack([trial]);
     if (!flat) return;
-    const box=new Float64Array(2*trial.length);
-    for (let i=0;i<trial.length;i++) {
-      box[2*i]=bounds[i]?.min??-Infinity;
-      box[2*i+1]=bounds[i]?.max??Infinity;
-    }
+    const box=variableBox(bounds);
     const out=solve(rows,media,fields,items,map,flat,model.wavelength,box,Float64Array.from(scales),
       Float64Array.from(jacobian?.flat()??[]),Uint32Array.from(pairs),passes);
     if ((out[0]!==0 && out[0]!==1) || out.length!==(out[0] ? 3+trial.length : 3) || !out.every(Number.isFinite)) {
@@ -156,5 +176,5 @@ export function prepareSeries(ctx:TrialContext, source:any[], dimensions:Dimensi
     if (out[1]) ctx.count('rustProjectedSteps',out[1]);
     return {point:out[0] ? Array.from(out.subarray(3)) : null};
   };
-  return Object.assign(batch,{restore});
+  return Object.assign(batch,{restore,stopSeed});
 }

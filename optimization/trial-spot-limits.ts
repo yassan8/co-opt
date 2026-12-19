@@ -79,5 +79,5 @@ export function prepareSpotLimits(x:number[], request:Request, ctx:SpotContext):
     ctx.count('kktSpotLimitLinearizations');
     return rows.slice(limits.length);
   };
-  return Object.assign(evaluate,{batch:()=>null,restore:()=>undefined,linearize});
+  return Object.assign(evaluate,{batch:()=>null,restore:()=>undefined,stopSeed:()=>undefined,linearize});
 }

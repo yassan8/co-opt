@@ -17,6 +17,9 @@ pub use group::*;
 
 mod projection;
 mod restoration;
+mod stop_seed;
+#[cfg(not(target_arch = "wasm32"))]
+pub use stop_seed::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use projection::*;
 #[cfg(not(target_arch = "wasm32"))]

@@ -63,10 +63,17 @@ test('published samples load sequentially, retain eight image heights and round-
     if (name === 'Double Gauss Optimization Start.json') {
       const c = await page.evaluate(()=>window.loadSystemConfigurations().configurations[0]);
       expect(c.name).toBe('Double Gauss Optimization Start');
-      expect(c.opticalSubsystems[0].name).toBe('Double Gauss 50 mm F/2.8');
+      expect(c.opticalSubsystems[0].name).toBe('Double Gauss · 50 mm F/1.7 target');
+      const surfaces=c.opticalSubsystems[0].rows;
+      expect([1,3,4,7,8,10].map(i=>surfaces[i].material)).toEqual(
+        ['LAL59','S-TIH23','PBM4','S-FPL55','LAL61','L-BSL7']);
+      expect([1,3,4,7,8,10].map(i=>surfaces[i].lensCellControls?.material?.mode==='V')).toEqual(
+        [true,true,true,true,true,false]);
+      expect(surfaces[6].lensCellControls.semidia.mode).toBe('V');
+      expect(surfaces[6].lensConstraints.semidia.max).toBe(4.493298);
       const last=c.opticalSubsystems[0].rows[11];
       expect(last.lensCellControls.thickness).toEqual({mode:'S',kind:'focus'});
-      expect(Number(last.thickness)).toBeCloseTo(18.620600699315595,9);
+      expect(Number(last.thickness)).toBeCloseTo(26.094596023903016,9);
     }
     const fields=await page.evaluate(()=>{
       const w=window as any;

@@ -10905,6 +10905,12 @@ const collectLegacyCrossRays = async (
         const limitsUnmet = !aborted && tsResult?.termination === 'no-feasible-step';
         const limitsLabel = limitsUnmet && Array.isArray(tsResult.unmetOperands)
           ? tsResult.unmetOperands.join(', ') : '';
+        const hint = limitsUnmet && tsResult.stopRadiusHint;
+        const stopHelp = hint && uiText('At this geometry, F{f} requires a stop radius of about {radius} mm at S{surface} ({bound} {value} mm).')
+          .replace('{f}', String(hint.target)).replace('{surface}', String(hint.surface))
+          .replace('{radius}', String(+hint.radius.toFixed(6)))
+          .replace('{bound}', uiText(hint.kind==='fixed' ? 'fixed at' : hint.kind==='min' ? 'lower limit' : 'upper limit'))
+          .replace('{value}', String(+hint.value.toFixed(6)));
         diagnostics?.finish(aborted ? 'stopped' : 'done', finalScore, {
           engine: (completedCompute as OptimizerCompute | null)?.engines.join(' + '),
           variables: tsResult?.variables, iterations: tsIterations,
@@ -10924,7 +10930,10 @@ const collectLegacyCrossRays = async (
           phase: aborted ? 'stopped' : 'done',
           limitsUnmet,
           issue: aborted ? 'Stopped by user' : limitsUnmet
-            ? [limitsLabel, uiText('No trial met all constraints. Check the limits and variable bounds.')].filter(Boolean).join(' · ')
+            ? [limitsLabel, stopHelp, hint
+              ? uiText(hint.kind==='fixed' ? 'Check the stop setting in the lens editor.'
+                : 'Check Requirements → Variable limits.')
+              : uiText('No trial met all constraints. Check the limits and variable bounds.')].filter(Boolean).join(' · ')
             : '-',
           modeUsed: optMethod, rounds: tsResult?.rounds, winningRound: tsResult?.winningRound,
           iterations: Number.isFinite(tsIterations) ? tsIterations : prev.iterations,

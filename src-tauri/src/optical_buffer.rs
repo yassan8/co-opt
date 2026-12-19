@@ -143,6 +143,7 @@ impl View {
                 | "update_trust_region_radius"
                 | "requirement_trials"
                 | "requirement_restore"
+                | "requirement_stop_seed"
                 | "requirement_probes"
                 | "requirement_distortion_shift"
                 | "requirement_limits"

@@ -62,7 +62,7 @@ import { hasOpticalHost } from '../src/desktop/ipc/optical-invoke.ts';
 import { rustScore, primaryMetricKeys, dimensionOperations, requirementWasm, limitCode } from '../rust-wasm/ts/requirement-kernels.ts';
 import { OptimizerSpotPool, rejectedSpotTrial } from './optimizer-spot-pool.ts';
 import {type ApertureLimit,followsAperture,restoreTracedEdges} from './auto-edge-limits';
-import { prepareTrialLimits } from './trial-limits';
+import { prepareTrialLimits, stopRadiusHint } from './trial-limits';
 import { prepareSpotLimits, type TrialLimits } from './trial-spot-limits';
 import { isRmsSpot, spotJacobian } from './spot-jacobian.ts';
 import { curvatureStart } from './sqp-curvature-start.ts';
@@ -10450,6 +10450,7 @@ export async function runOptimizationMVP(options = {}) {
       const restoreEdgeLimit = useKktSqp && singlePassSpots
         && residualItems.some(({req}) => req.operand === 'DIST' && isRequirementLimit(req));
       let noFeasibleStep = false;
+    let triedStopSeed = false;
       // Use a private copy only for a single, directly mapped prescription.
       // Check the first projected point against the complete evaluator before
       // enabling this path. All line search and final scores remain independent.
@@ -11767,7 +11768,27 @@ export async function runOptimizationMVP(options = {}) {
               const rows=buildNativeCandidateRows(x)?.[String(req.configId || targetConfigIds[0])];
               return rows ? window.meritFunctionEditor.elementEdges(req,rows).map(edge=>edge.current) : [];
             },restoreSqpFeasibility));
-      let repairingAperture = false;
+      // Opening the stop can invalidate an element edge or even its sag domain.
+    // Refresh the actual footprints on each proposal. The enclosing aperture
+    // transaction rolls all of them back on failure, cancellation or rejection.
+    const retraceStopSeed = async (point:number[]) => {
+      for (let pass=0;pass<=6;pass++) {
+        await checkpoint();
+        const signed=await projectLimits(point);
+        if (signed.length!==kktRequirementIneqCount) return null;
+        if (signed.every(v=>Number.isFinite(v) && v<=0)) return point;
+        if (pass===6) break;
+        const next=trialLimits?.stopSeed(point,edgeScales,0.35)
+          ?? trialLimits?.stopSeed(point,edgeScales,0);
+        if (!next || next.every((v,i)=>v===point[i])) return null;
+        bumpOptimizerProfileCount('kktStopEdgeRetraces');
+        applyXToDesignState(next);
+        if (!stageApertures()) return null;
+        point=next;
+      }
+      return null;
+    };
+    let repairingAperture = false;
 
       if (hasHeavyAsyncRequirementOperands || escapeCount || globalRestart) {
         // A box projection creates a trial design, not the user's lens.
@@ -14697,10 +14718,24 @@ export async function runOptimizationMVP(options = {}) {
           }
         }
         
+        // Once per stalled start, try to satisfy the non-pupil constraints
+        // before solving the stop. Keep the original box and all hard limits.
+        let stopSeed:number[]|undefined;
+        if (!accepted && !preFeasible && !triedStopSeed && allowLimits && apertureLimits.length
+            && directLimits.some(({req})=>req.operand==='FNO_IMG' && req.op==='=')) {
+          triedStopSeed=true;
+          syncTrialMedia();
+          if (canPrepareLimits) await projectLimits(currentX);
+          stopSeed=trialLimits?.stopSeed(currentX,trustScales);
+          if (stopSeed) {
+            nextX=stopSeed;
+            bumpOptimizerProfileCount('kktStopProposals');
+          }
+        }
         // Keep the Jacobian, backtracking and rejected probes on one
         // aperture. Recheck a proposed winner with its traced apertures
         // before recording it. This includes edge-thickness constraints.
-        if (accepted && autoRadii) {
+        if ((accepted || stopSeed) && autoRadii) {
           // A step that passed with the last apertures can fail after tracing
           // the new clear diameters. Shorten the same feasible step before
           // discarding it. Every retry is a fresh projection and full reading.
@@ -14718,12 +14753,13 @@ export async function runOptimizationMVP(options = {}) {
             }
             applyXToDesignState(nextX);
             const stage = stageApertures();
-            if (stage && !stage.changed && !attempt) break;
+            if (stage && !stage.changed && !attempt && !stopSeed) break;
             accepted = false;
             invalidate = true;
             try {
               if (!stage) continue;
-              const projected = await correctApertureLimits(nextX);
+              const projected = stopSeed ? await tryOpticalStep(()=>retraceStopSeed(nextX))
+                : await correctApertureLimits(nextX);
               if (!projected) {
                 bumpOptimizerProfileCount('kktEdgeProjectionRejects');
                 continue;
@@ -14745,6 +14781,10 @@ export async function runOptimizationMVP(options = {}) {
               accepted = true;
               acceptedCost = cost;
               acceptedScore = score;
+              if (stopSeed) {
+                noFeasibleStep=false;
+                bumpOptimizerProfileCount('kktStopSeedAccepted');
+              }
               acceptedMaxViolation = violation;
               acceptedBaseEval = measured;
               acceptedAlpha = scale * fraction;
@@ -15762,6 +15802,12 @@ export async function runOptimizationMVP(options = {}) {
         strictValidation,
         ...((noFeasibleStep || apertureLimits.length > 0) && !finalFeasible && !shouldStopKKT() ? {
           termination:'no-feasible-step',
+          stopRadiusHint:!multiScenario && targetConfigIds.length===1
+            && groupsByConfigId[limitConfig]?.length===1 && groupsByConfigId[limitConfig][0].id==='sequential'
+            ? residualItems.flatMap(({req},i)=>isRequirementLimit(req) && req.operand==='FNO_IMG'
+              && req.op==='=' && !Number(req.tol) && verificationEval?.readings?.[2*i+1]>0
+              ? [stopRadiusHint(groupsByConfigId[limitConfig][0].rows,verificationEval.readings[2*i],Number(req.target))] : []
+            ).find(Boolean) : undefined,
           unmetOperands:Array.from(new Set(residualItems.filter(({req},i)=>
             isRequirementLimit(req) && verificationEval?.readings?.[2*i+1] > 0).map(({req})=>req.operand))),
         } : {}),

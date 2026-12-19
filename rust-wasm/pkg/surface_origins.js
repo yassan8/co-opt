@@ -2220,6 +2220,45 @@ export function requirement_statistics(data, mode) {
 }
 
 /**
+ * Same packing as requirement_restore. Returns an empty vector if the
+ * independent stop solve is inapplicable or any signed limit fails.
+ * guard_mm is a search margin for violated element edges after a retrace.
+ * @param {Float64Array} rows
+ * @param {Float64Array} media
+ * @param {Float64Array} fields
+ * @param {Float64Array} items
+ * @param {Uint32Array} mapping
+ * @param {Float64Array} trial
+ * @param {number} wavelength_um
+ * @param {Float64Array} bounds
+ * @param {Float64Array} scales
+ * @param {number} guard_mm
+ * @returns {Float64Array}
+ */
+export function requirement_stop_seed(rows, media, fields, items, mapping, trial, wavelength_um, bounds, scales, guard_mm) {
+    const ptr0 = passArrayF64ToWasm0(rows, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(media, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayF64ToWasm0(fields, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayF64ToWasm0(items, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ptr4 = passArray32ToWasm0(mapping, wasm.__wbindgen_malloc);
+    const len4 = WASM_VECTOR_LEN;
+    const ptr5 = passArrayF64ToWasm0(trial, wasm.__wbindgen_malloc);
+    const len5 = WASM_VECTOR_LEN;
+    const ptr6 = passArrayF64ToWasm0(bounds, wasm.__wbindgen_malloc);
+    const len6 = WASM_VECTOR_LEN;
+    const ptr7 = passArrayF64ToWasm0(scales, wasm.__wbindgen_malloc);
+    const len7 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_stop_seed(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, wavelength_um, ptr6, len6, ptr7, len7, guard_mm);
+    var v9 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v9;
+}
+
+/**
  * Evaluate all measured operands of one optimizer point in a single call.
  * Layout per slot: current, comparison (0/1/2), target, tolerance, weight,
  * hard (0/1), condition group (0..N). Enumerate groups in encounter order.

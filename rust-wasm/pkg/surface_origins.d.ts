@@ -424,6 +424,13 @@ export function requirement_spot(xy: Float64Array, x: number, y: number, scale: 
 export function requirement_statistics(data: Float64Array, mode: number): Float64Array;
 
 /**
+ * Same packing as requirement_restore. Returns an empty vector if the
+ * independent stop solve is inapplicable or any signed limit fails.
+ * guard_mm is a search margin for violated element edges after a retrace.
+ */
+export function requirement_stop_seed(rows: Float64Array, media: Float64Array, fields: Float64Array, items: Float64Array, mapping: Uint32Array, trial: Float64Array, wavelength_um: number, bounds: Float64Array, scales: Float64Array, guard_mm: number): Float64Array;
+
+/**
  * Evaluate all measured operands of one optimizer point in a single call.
  * Layout per slot: current, comparison (0/1/2), target, tolerance, weight,
  * hard (0/1), condition group (0..N). Enumerate groups in encounter order.
@@ -815,6 +822,7 @@ export interface InitOutput {
     readonly requirement_seidel_sum: (a: number, b: number) => number;
     readonly requirement_spot: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly requirement_statistics: (a: number, b: number, c: number) => [number, number];
+    readonly requirement_stop_seed: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => [number, number];
     readonly requirement_sweep: (a: number, b: number, c: number) => [number, number];
     readonly requirement_table_sweep: (a: number, b: number, c: number) => [number, number];
     readonly requirement_transfer: (a: number, b: number, c: number, d: number) => [number, number];

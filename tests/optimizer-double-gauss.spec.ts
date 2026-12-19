@@ -1,14 +1,14 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
-// Retain both previous prescriptions. The public lens also has a d-line
-// distortion objective and many variables close to a bound.
-for (const design of ['f46','f28','published']) test('Double Gauss '+design+' · 24 field/wavelength pairs, KKT-SQP', async ({ page }, info) => {
+// Keep the three historical prescriptions pinned. v0.1.1 also has a
+// d-line distortion objective and many variables close to a bound.
+for (const design of ['f46','f28','v011']) test('Double Gauss '+design+' · 24 field/wavelength pairs, KKT-SQP', async ({ page }, info) => {
   test.setTimeout(190_000);
-  const wide=design!=='f46', published=design==='published';
+  const wide=design!=='f46', v011=design==='v011';
   const name = 'Double Gauss Optimization Start.json';
-  const model = JSON.parse(readFileSync(published ? 'Examples/'+name : 'tests/fixtures/double-gauss-'+design+'.json', 'utf8'));
-  if (published) {
+  const model = JSON.parse(readFileSync('tests/fixtures/double-gauss-'+design+'.json', 'utf8'));
+  if (v011) {
     expect(model.systemRequirements.at(-1)).toMatchObject({operand:'DIST',op:'<=',target:'1.5',weight:1,sqpRole:'objective'});
     expect(model.configurations.optimizationRules.runSettings).toMatchObject({method:'kkt-sqp',grid:32,maxIterations:10,inequalityConstraints:true,autoDiff:true});
   }
@@ -18,7 +18,7 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
   page.on('pageerror', e => errors.push(e.message));
   await page.goto('./', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => (window as any).OptimizationMVP?.run && window.getWASMSystem?.()?.isWASMReady);
-  const out = await page.evaluate(async ({model, name, wide, iterations, published}) => {
+  const out = await page.evaluate(async ({model, name, wide, iterations, v011}) => {
     const w = window as any;
     w.__COOPT_SPOT_PROFILE = true;
     await w.__loadAllDataObjectIntoApp(model, {filename: name});
@@ -46,7 +46,7 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
       systemRequirementsRows: model.systemRequirements,
       observeEvaluation: (trial:any) => trials.push(trial),
       onProgress(event: any) {
-        if (event.phase === 'start' && !display && published) {
+        if (event.phase === 'start' && !display && v011) {
           // Make the delayed status-bar read coincide with the yield before
           // the spot pool is constructed. No timeout or CPU-speed assumptions.
           const sampling = w.__cooptMeritFastMode;
@@ -69,7 +69,7 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
     const after = wide ? await w.__cooptEvaluateCommittedRequirements(conditions) : [];
     const rows = w.loadSystemConfigurations().configurations[0].opticalSubsystems[0].rows;
     return {ok: r.ok, reason: r.reason, strict: r.strictValidation, ms, start, before, grid, after, final, rows, profile, evaluations, trials, accepted, samplingIntact, monitor};
-  }, {model, name, wide, iterations, published});
+  }, {model, name, wide, iterations, v011});
   writeFileSync(info.outputPath('gauss.json'), JSON.stringify(out, null, 2));
   model.configurations.configurations[0].opticalSubsystems[0].rows = out.rows;
   writeFileSync(info.outputPath('final.json'), JSON.stringify(model, null, 2));
@@ -89,7 +89,7 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
   expect(profile.compute.adSpotRows).toBe(24 * profile.compute.adJacobianCalls);
   expect(profile.counts.kktAdColumns).toBe((wide?21:22) * profile.compute.adJacobianCalls);
   expect(profile.counts.kktDirectLimitTrials).toBeGreaterThan(0);
-  if (published) {
+  if (v011) {
     expect(profile.counts.kktFdDistortionRows).toBe(profile.compute.adJacobianCalls);
     expect(out.samplingIntact).toBe(true);
     expect(profile.compute.workerSpotColumns).toBeGreaterThan(0);
@@ -110,17 +110,17 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
     const initial = values(out.before), final = values(out.after);
     const solved=out.rows[11];
     expect(solved.lensCellControls.thickness).toEqual({mode:'S',kind:'focus'});
-    expect(Number(solved.thickness)).not.toBeCloseTo(published?18.620600699315595:19.72779559124,5);
+    expect(Number(solved.thickness)).not.toBeCloseTo(v011?18.620600699315595:19.72779559124,5);
     for (const [i,f] of model.object.entries()) expect(f.yHeightAngle).toBeCloseTo(i*21.633/7,12);
     expect(final).toHaveLength(24);
     expect(out.grid).toHaveLength(3);
     expect([...initial,...final,...values(out.grid)].every(v=>Number.isFinite(v) && v>0 && v<500)).toBe(true);
-    expect(Math.max(...initial)).toBeCloseTo(published?115.11667832:125.35540852, 4);
+    expect(Math.max(...initial)).toBeCloseTo(v011?115.11667832:125.35540852, 4);
     expect(Math.max(...initial)).toBeCloseTo(metric(out.start,'SPOT_SIZE_ANNULAR'),5);
     expect(Math.max(...final)).toBeCloseTo(score,5);
     const excess = (samples:number[]) => samples.reduce((s,v)=>s+Math.max(0,v-10),0);
     const total = (rows:any[]) => rows.reduce((sum, row) => sum+row._contribution, 0);
-    const edge=(rows:any[])=>published?Math.max(0,metric(rows,'DIST')-1.5):0;
+    const edge=(rows:any[])=>v011?Math.max(0,metric(rows,'DIST')-1.5):0;
     expect(total(out.start)).toBeCloseTo(excess(initial)+edge(out.start),5);
     expect(total(out.final)).toBeCloseTo(excess(final)+edge(out.final),5);
     expect(out.trials.at(-1)?.score).toBeCloseTo(total(out.final),5);
@@ -160,7 +160,7 @@ test.describe('Double Gauss requirement matrix', () => {
   test.use({locale:'ja-JP'});
   test('the outer field reports the blocking aperture and clears it on reloading',async({page})=>{
     const filename = 'Double Gauss Optimization Start.json';
-    const model = JSON.parse(readFileSync('Examples/'+filename, 'utf8'));
+    const model = JSON.parse(readFileSync('tests/fixtures/double-gauss-v011.json', 'utf8'));
     page.on('dialog',d=>d.accept());
     await page.goto('./',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp==='function');
@@ -199,7 +199,7 @@ test.describe('Double Gauss requirement matrix', () => {
   test('an unmet required DIST reports the obstruction and preserves the starting prescription',async({page})=>{
     test.setTimeout(150_000);
     const filename='Double Gauss Optimization Start.json';
-    const model=JSON.parse(readFileSync('Examples/'+filename,'utf8'));
+    const model=JSON.parse(readFileSync('tests/fixtures/double-gauss-v011.json','utf8'));
     model.systemRequirements.at(-1).sqpRole='constraint';
     page.on('dialog',d=>d.accept());
     await page.goto('./',{waitUntil:'domcontentloaded'});
@@ -220,7 +220,7 @@ test.describe('Double Gauss requirement matrix', () => {
   test('each accepted design updates the score, current value and 24 conditions together',async({page})=>{
     test.setTimeout(145_000);
     const filename = 'Double Gauss Optimization Start.json';
-    const model = JSON.parse(readFileSync('Examples/'+filename,'utf8'));
+    const model = JSON.parse(readFileSync('tests/fixtures/double-gauss-v011.json','utf8'));
     page.on('dialog',d=>d.accept());
     await page.goto('./',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp==='function');
@@ -287,4 +287,75 @@ test.describe('Double Gauss requirement matrix', () => {
     await refresh();
     await expect(total).toHaveText(end.total);
   });
+});
+
+// This prescription can run with either saved range. Override the range in
+// each isolated page explicitly so both failure and recovery stay covered.
+test.describe('F1.7 Double Gauss stop variable', () => {
+  test.use({locale:'ja-JP'});
+  for (const [method,upper] of [['kkt',4.493298],['kkt',11],['kkt-sqp',11]] as const) {
+    test(method+' at S6 max '+upper, async ({page})=>{
+      test.setTimeout(125_000);
+      const filename='Double Gauss Optimization Start.json';
+      const model=JSON.parse(readFileSync('Examples/'+filename,'utf8'));
+      const rows=model.configurations.configurations[0].opticalSubsystems[0].rows;
+      const stop=rows[6];
+      expect(stop.lensCellControls.semidia.mode).toBe('V');
+      expect(rows.filter((r:any)=>r.lensCellControls?.material?.mode==='V')).toHaveLength(5);
+      expect(Number(model.systemRequirements.find((q:any)=>q.operand==='FNO_IMG').target)).toBe(1.7);
+      stop.lensConstraints.semidia.max=upper;
+      if(upper===11) expect(model).toEqual(JSON.parse(readFileSync(
+        'public/manual/examples/double-gauss-stop-11mm.json','utf8')));
+      const options={method,maxIterations:1,grid:16};
+      Object.assign(model.configurations.optimizationRules.runSettings,options);
+      page.on('dialog',d=>d.accept());
+      await page.goto('./',{waitUntil:'domcontentloaded'});
+      await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && window.__loadAllDataObjectIntoApp);
+      await page.evaluate(async ({model,filename})=>{
+        await window.__loadAllDataObjectIntoApp(model,{filename});
+      },{model,filename});
+      await page.waitForFunction(()=>!(window as any).__cooptFileLoadInProgress);
+      await page.locator('.app-shell__menuItem').filter({hasText:/^(Optimize|最適化)$/}).first().click();
+      const frame=page.frameLocator('iframe[data-coopt-window="optimize"]');
+      await page.waitForFunction(()=>{
+        const w=(document.querySelector('iframe[data-coopt-window="optimize"]') as HTMLIFrameElement)?.contentWindow as any;
+        return w?.getWASMSystem?.()?.isWASMReady && typeof w.__cooptOptimizerCommand==='function';
+      });
+      await page.evaluate(options=>{
+        const w=window as any;
+        w.stopRadii=[];
+        window.addEventListener('coopt:optimizer-lens-preview',(e:any)=>{
+          if(e.detail.phase==='accepted') w.stopRadii.push(Number(e.detail.configurations[0].opticalSubsystems[0].rows[6].semidia));
+        });
+        const child=(document.querySelector('iframe[data-coopt-window="optimize"]') as HTMLIFrameElement).contentWindow as any;
+        child.__cooptOptimizerCommand({action:'run',options});
+      },options);
+      await expect(frame.locator('[data-optimize-state]')).toHaveAttribute('data-optimize-state','done',{timeout:100_000});
+      const result=await page.evaluate(async reqs=>{
+        const w=window as any;
+        const fields=await w.__cooptEvaluateCommittedRequirements(reqs);
+        const live=w.getActiveConfiguration().opticalSubsystems[0].rows;
+        return {radii:w.stopRadii,stop:live[6],fields,edges:w.meritFunctionEditor.elementEdges(
+          reqs.find((r:any)=>r.operand==='ALL_EDGE_ELEMENT'),live).map((e:any)=>e.current)};
+      },model.systemRequirements);
+      expect(result.stop.lensConstraints.semidia.max).toBe(upper);
+      if(upper<5) {
+        expect(result.radii).toEqual([]);
+        expect(Number(result.stop.semidia)).toBe(upper);
+        await expect(frame.locator('.optimize-notice')).toContainText('S6');
+        await expect(frame.locator('.optimize-notice')).toContainText('4.493298');
+        await expect(frame.locator('.optimize-notice')).toContainText('8.290532');
+        return;
+      }
+      expect(result.radii.length).toBeGreaterThan(0);
+      expect(result.radii.every((r:number)=>r>4.493298 && r<=upper)).toBe(true);
+      expect(result.edges).toHaveLength(6);
+      expect(Math.min(...result.edges)).toBeGreaterThanOrEqual(0.5-1e-9);
+      for (const [i,q] of model.systemRequirements.entries()) {
+        if (q.sqpRole==='constraint') expect(result.fields[i].status,q.operand).toBe('OK');
+      }
+      const total=result.fields.reduce((s:number,r:any)=>s+r._contribution,0);
+      expect(Number(await frame.locator('.optimize-progress-metrics dd').first().textContent())).toBeCloseTo(total,5);
+    });
+  }
 });
