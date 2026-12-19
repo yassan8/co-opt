@@ -278,62 +278,90 @@ impl Shape {
         } else {
             self.spatial(uncorrected[0], uncorrected[1], x)?
         };
-        let residual = (uncorrected[2].x - f.v.x).abs();
-        if residual > r.tol(t) || !residual.is_finite() {
-            return Err(
-                issue("UNRESOLVED_ROOT", "Residual above tolerance").at("residualMm", residual)
-            );
-        }
-        if !f.grad_ok() {
-            return Err(issue("SINGULAR_DERIVATIVE", "Surface normal is undefined")
-                .at("surfaceId", self.id.as_str())
-                .at("tMm", t));
-        }
-        let g = [-f.x, -f.y, D::constant(1.)];
-        let den = dot(g, ray.d).x;
-        let incidence = den.abs() / dot(g, g).x.sqrt();
-        let singular = if incidence <= 1e-10 {
-            Some(
-                issue("SINGULAR_DERIVATIVE", "Tangency or multiple root")
-                    .at("surfaceId", self.id.as_str()),
-            )
-        } else if !f.hess_ok() {
-            Some(
-                issue("NONSMOOTH", "Undefined second derivative").at("surfaceId", self.id.as_str()),
-            )
-        } else {
-            None
-        };
-        let dt = if incidence <= 1e-10 {
-            [0.; N]
-        } else {
-            (f.v - uncorrected[2]).d.map(|a| a / den)
-        };
-        let t = D { x: t, d: dt };
-        let mut p = add(ray.o, scale(ray.d, t));
-        // Reconstruct the axial value on the surface after the implicit
-        // update, retaining the full derivative of the moving intercept.
-        p[2].x = f.v.x;
-        let mut sx = f.x;
-        let mut sy = f.y;
-        for k in 0..N {
-            sx.d[k] += (f.xx.x * ray.d[0].x + f.xy.x * ray.d[1].x) * dt[k];
-            sy.d[k] += (f.xy.x * ray.d[0].x + f.yy.x * ray.d[1].x) * dt[k];
-        }
-        Ok(Event {
-            p,
-            t,
-            n: unit([-sx, -sy, D::constant(1.)])?,
-            uv: None,
-            residual,
-            iterations: it,
-            // A signed normal displacement dt * |n.d| on a graph.
-            rcond: incidence,
-            range: r,
-            incidence,
-            singular,
-        })
+        graph_event(&self.id, ray, r, t, it, uncorrected, f)
     }
+}
+
+// Newton stop probes have two independent launch coordinates. Use the
+// same root, slope, implicit derivative and normal as the general trace.
+// A disputed root or a singular hit always goes back to the full solver.
+#[inline]
+pub(super) fn conic_probe(
+    ray: Ray<2>,
+    r: Range,
+    c: f64,
+    k: f64,
+    tape: &mut Tape,
+) -> Option<Event<2>> {
+    let (t, it, _) = meridian::conic(values(ray.o), values(ray.d), r, c, k)?;
+    let u = add(ray.o, ray.d.map(|v| v * t));
+    let f = contact::conic(u[0], u[1], D::constant(c), D::constant(k))?;
+    let event = graph_event("", ray, r, t, it, u, f).ok()?;
+    if event.singular.is_some() {
+        return None;
+    }
+    tape.push([t, 0., 0., it as f64]);
+    Some(event)
+}
+
+#[inline(always)]
+fn graph_event<const N: usize>(
+    id: &str,
+    ray: Ray<N>,
+    r: Range,
+    t: f64,
+    it: usize,
+    uncorrected: V<N>,
+    f: Jet2<N>,
+) -> Result<Event<N>> {
+    let residual = (uncorrected[2].x - f.v.x).abs();
+    if residual > r.tol(t) || !residual.is_finite() {
+        return Err(issue("UNRESOLVED_ROOT", "Residual above tolerance").at("residualMm", residual));
+    }
+    if !f.grad_ok() {
+        return Err(issue("SINGULAR_DERIVATIVE", "Surface normal is undefined")
+            .at("surfaceId", id)
+            .at("tMm", t));
+    }
+    let g = [-f.x, -f.y, D::constant(1.)];
+    let den = dot(g, ray.d).x;
+    let incidence = den.abs() / dot(g, g).x.sqrt();
+    let singular = if incidence <= 1e-10 {
+        Some(issue("SINGULAR_DERIVATIVE", "Tangency or multiple root").at("surfaceId", id))
+    } else if !f.hess_ok() {
+        Some(issue("NONSMOOTH", "Undefined second derivative").at("surfaceId", id))
+    } else {
+        None
+    };
+    let dt = if incidence <= 1e-10 {
+        [0.; N]
+    } else {
+        (f.v - uncorrected[2]).d.map(|a| a / den)
+    };
+    let t = D { x: t, d: dt };
+    let mut p = add(ray.o, scale(ray.d, t));
+    // Reconstruct the axial value on the surface after the implicit
+    // update, retaining the full derivative of the moving intercept.
+    p[2].x = f.v.x;
+    let mut sx = f.x;
+    let mut sy = f.y;
+    for k in 0..N {
+        sx.d[k] += (f.xx.x * ray.d[0].x + f.xy.x * ray.d[1].x) * dt[k];
+        sy.d[k] += (f.xy.x * ray.d[0].x + f.yy.x * ray.d[1].x) * dt[k];
+    }
+    Ok(Event {
+        p,
+        t,
+        n: unit([-sx, -sy, D::constant(1.)])?,
+        uv: None,
+        residual,
+        iterations: it,
+        // A signed normal displacement dt * |n.d| on a graph.
+        rcond: incidence,
+        range: r,
+        incidence,
+        singular,
+    })
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Action {

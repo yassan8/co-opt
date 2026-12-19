@@ -2,6 +2,75 @@
 use super::wasm_bindgen;
 use std::f64::consts::TAU;
 
+/// Intercept through the two smallest positive field coordinates. Repeat
+/// on the shifted data to preserve the display convention at floating-point
+/// precision. Input pairs are field and percent. Missing data stay missing.
+/// Return [offset,residual,x1,y1,x2,y2,corrected values...].
+#[wasm_bindgen]
+pub fn requirement_distortion_shift(samples: &[f64]) -> Vec<f64> {
+    if samples.len() % 2 != 0 {
+        return vec![];
+    }
+    let mut first = [f64::NAN; 2];
+    let mut second = first;
+    for xy in samples.chunks_exact(2) {
+        let (x, y) = (xy[0], xy[1]);
+        if !x.is_finite() || !y.is_finite() || x <= 1e-12 {
+            continue;
+        }
+        if !first[0].is_finite() || x < first[0] {
+            second = first;
+            first = [x, y];
+        } else if !second[0].is_finite() || x < second[0] {
+            second = [x, y]
+        }
+    }
+    let dx = second[0] - first[0];
+    let intercept = |bias: f64| {
+        let y = first[1] - bias;
+        if dx.abs() > 1e-15 {
+            y - first[0] * ((second[1] - bias) - y) / dx
+        } else {
+            y
+        }
+    };
+    let offset = intercept(0.);
+    if !offset.is_finite() {
+        return vec![];
+    }
+    let mut residual = intercept(offset);
+    if !residual.is_finite() {
+        residual = 0.
+    }
+    let mut result = vec![offset, residual, first[0], first[1], second[0], second[1]];
+    result.extend(samples.chunks_exact(2).map(|p| {
+        if !p[1].is_finite() {
+            f64::NAN
+        } else if p[0].abs() <= 1e-12 {
+            0.
+        } else {
+            p[1] - offset - residual
+        }
+    }));
+    result
+}
+
+#[cfg(test)]
+mod offset_tests {
+    use super::*;
+    #[test]
+    fn uneven_unordered_fields_preserve_missing_points() {
+        let s = requirement_distortion_shift(&[0., f64::NAN, 3., 7., 1., 3., 2., f64::NAN, 4., 0.]);
+        assert!(s[6].is_nan() && s[9].is_nan());
+        assert_eq!([s[0], s[7], s[8], s[10]], [1., 6., 2., -1.]);
+        assert!(requirement_distortion_shift(&[0., 1.]).is_empty());
+        assert_eq!(
+            requirement_distortion_shift(&[1., 2., 0., 23.])[6..],
+            [0., 0.]
+        );
+    }
+}
+
 /// Field/pupil coordinate and value pairs. SA is the absolute marginal
 /// minus paraxial difference in µm. DIST retains its signed percentage.
 #[wasm_bindgen]

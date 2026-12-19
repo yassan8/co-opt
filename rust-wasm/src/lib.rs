@@ -41,6 +41,8 @@ pub fn surface_v1_wasm_json(request_json: String) -> Result<KernelValue,KernelEr
     }
     wire::object(&surface_v1::execute(&input))
 }
+mod global_search;
+mod optimizer_constraints;
 mod optimizer_loop;
 mod requirements;
 pub use requirements::edge_surface_sag;
@@ -48,6 +50,7 @@ mod aberration_analysis;
 mod analysis_kernels;
 mod focus_analysis;
 mod astigmatism;
+mod distortion_fan;
 mod fan_aperture;
 mod pupil_geometry;
 pub use fan_aperture::trace_fan_bounds_with_meta;
@@ -3128,23 +3131,27 @@ pub fn intersect_aspheric_rt10_batch(
 
 #[wasm_bindgen]
 pub fn surface_normal_aspheric_rt10(pt: &[f64], params: &[f64], mode_odd: i32) -> Vec<f64> {
+    normal_aspheric(pt, params, mode_odd).to_vec()
+}
+
+#[inline]
+fn normal_aspheric(pt: &[f64], params: &[f64], mode_odd: i32) -> [f64; 3] {
     if pt.len() < 3 {
-        return vec![0.0, 0.0, 1.0];
+        return [0.0, 0.0, 1.0];
     }
 
     let x = pt[0];
     let y = pt[1];
     let r = (x * x + y * y).sqrt();
     if r < EPS_R {
-        return vec![0.0, 0.0, 1.0];
+        return [0.0, 0.0, 1.0];
     }
 
     let (_, radius, conic, coefs) = parse_params(params);
     let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, mode_odd != 0);
     let dzdx = dzdr * (x / r);
     let dzdy = dzdr * (y / r);
-    let n = normalize3(-dzdx, -dzdy, 1.0);
-    vec![n[0], n[1], n[2]]
+    normalize3(-dzdx, -dzdy, 1.0)
 }
 
 #[wasm_bindgen]
@@ -3745,60 +3752,66 @@ pub fn refract_ray_batch(
 
     for i in 0..count {
         let j = i * 3;
-        let dx = dirs[j];
-        let dy = dirs[j + 1];
-        let dz = dirs[j + 2];
-        let mut nx = normals[j];
-        let mut ny = normals[j + 1];
-        let mut nz = normals[j + 2];
-        let n1v = n1[i];
-        let n2v = n2[i];
-        if !dx.is_finite()
-            || !dy.is_finite()
-            || !dz.is_finite()
-            || !nx.is_finite()
-            || !ny.is_finite()
-            || !nz.is_finite()
-            || !n1v.is_finite()
-            || !n2v.is_finite()
-            || n2v == 0.0
-        {
-            continue;
+        if let Some(v) = refract_one(
+            [dirs[j], dirs[j + 1], dirs[j + 2]],
+            [normals[j], normals[j + 1], normals[j + 2]],
+            n1[i], n2[i],
+        ) {
+            out[j..j + 3].copy_from_slice(&v);
         }
+    }
+    out
+}
 
-        let d_dot_n = dx * nx + dy * ny + dz * nz;
-        if d_dot_n > 0.0 {
-            nx = -nx;
-            ny = -ny;
-            nz = -nz;
-        }
-
-        let mut cos_i = -(nx * dx + ny * dy + nz * dz);
-        if cos_i < 0.0 {
-            cos_i = 0.0;
-        }
-        if cos_i > 1.0 {
-            cos_i = 1.0;
-        }
-        let eta = n1v / n2v;
-        let mut k = 1.0 - eta * eta * (1.0 - cos_i * cos_i);
-        if k < 0.0 && k > -1.0e-10 {
-            k = 0.0;
-        }
-        if k < 0.0 {
-            continue;
-        }
-        let sqrt_k = k.sqrt();
-        let rx = eta * dx + (eta * cos_i - sqrt_k) * nx;
-        let ry = eta * dy + (eta * cos_i - sqrt_k) * ny;
-        let rz = eta * dz + (eta * cos_i - sqrt_k) * nz;
-        let n = normalize3(rx, ry, rz);
-        out[j] = n[0];
-        out[j + 1] = n[1];
-        out[j + 2] = n[2];
+// Scalar callers in the optimizer trace millions of surface hits. Keep
+// Snell's law identical to the batch entry without allocating a Vec per hit.
+#[inline]
+fn refract_one(
+    [dx, dy, dz]: [f64; 3],
+    [mut nx, mut ny, mut nz]: [f64; 3],
+    n1v: f64,
+    n2v: f64,
+) -> Option<[f64; 3]> {
+    if !dx.is_finite()
+        || !dy.is_finite()
+        || !dz.is_finite()
+        || !nx.is_finite()
+        || !ny.is_finite()
+        || !nz.is_finite()
+        || !n1v.is_finite()
+        || !n2v.is_finite()
+        || n2v == 0.0
+    {
+        return None;
     }
 
-    out
+    let d_dot_n = dx * nx + dy * ny + dz * nz;
+    if d_dot_n > 0.0 {
+        nx = -nx;
+        ny = -ny;
+        nz = -nz;
+    }
+
+    let mut cos_i = -(nx * dx + ny * dy + nz * dz);
+    if cos_i < 0.0 {
+        cos_i = 0.0;
+    }
+    if cos_i > 1.0 {
+        cos_i = 1.0;
+    }
+    let eta = n1v / n2v;
+    let mut k = 1.0 - eta * eta * (1.0 - cos_i * cos_i);
+    if k < 0.0 && k > -1.0e-10 {
+        k = 0.0;
+    }
+    if k < 0.0 {
+        return None;
+    }
+    let sqrt_k = k.sqrt();
+    let rx = eta * dx + (eta * cos_i - sqrt_k) * nx;
+    let ry = eta * dy + (eta * cos_i - sqrt_k) * ny;
+    let rz = eta * dz + (eta * cos_i - sqrt_k) * nz;
+    Some(normalize3(rx, ry, rz))
 }
 
 #[wasm_bindgen]
@@ -14227,14 +14240,22 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<KernelValue, 
     let mut distortion = Vec::with_capacity(field_samples.len());
     let mut distortion_percent = Vec::with_capacity(field_samples.len());
 
-    for field in &field_samples {
+    let centred = if height_mode && !finite && surface_index+1 == rows.len()
+        && object_space_n == 1. && focal_length>0.
+        && !rows.iter().any(surface_v1::packed::has_shape) {
+        distortion_fan::meridional_heights(&packed, stop_surface_index, &field_samples, focal_length)
+    } else { None };
+    let mut meridional_count = 0;
+    for (point,field) in field_samples.iter().enumerate() {
         let trace_as_height_mode = height_mode && finite && !imageheight_mode;
         let trace_field_value = if height_mode && (!finite || imageheight_mode) {
             (field / focal_length).atan().to_degrees()
         } else {
             *field
         };
-        let y_real = trace_distortion_chief_y_mm(
+        let fast = centred.as_ref().map(|series| series[point]).filter(|y| y.is_finite());
+        if fast.is_some() { meridional_count += 1; }
+        let y_real = fast.or_else(|| trace_distortion_chief_y_mm(
             &rows,
             &packed,
             object_space_n,
@@ -14245,8 +14266,7 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<KernelValue, 
             trace_as_height_mode,
             finite,
             object_distance,
-        )
-        .map(|y| (y * mirror_sign).abs());
+        )).map(|y| (y * mirror_sign).abs());
         real_heights.push(y_real);
 
         let w_paraxial_rad = if height_mode {
@@ -14296,6 +14316,7 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<KernelValue, 
             "paraxialAngleUnit": "radian",
             "idealHeightFormula": "tan(w_paraxial_rad) * EFL",
             "distortionDefinition": distortion_metric,
+            "meridionalChiefCount": meridional_count,
             "mirrorSign": mirror_sign,
             "surfaceIndex": surface_index,
             "stopSurfaceIndex": stop_surface_index,

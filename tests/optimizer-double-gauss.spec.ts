@@ -215,7 +215,8 @@ test.describe('Double Gauss requirement matrix', () => {
     const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
     if(await nav.isVisible())await nav.click();
     await page.locator('.win-tree-leaf').filter({hasText:/^評価・制約$/}).first().click();
-    const total=page.locator('output.requirements-total strong');
+    const total=page.locator('.win-statusbar output.requirements-total strong');
+  await expect(page.locator('#requirements-container output.requirements-total')).toHaveCount(0);
     const refresh=()=>page.evaluate(()=>(window as any).systemRequirementsEditor.evaluateAndUpdateNow({reason:'update-button'}));
     await expect(total).toBeVisible();
     await refresh();

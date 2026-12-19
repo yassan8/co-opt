@@ -13,7 +13,7 @@
 
 ## 評価・制約の独立照合
 
-[評価・制約82項目の検証範囲](../../documentation/architecture/requirement-validation.md)を参照する。通常の `verify:browser` と `verify:desktop` は [Optilandの参照値](merit-0.6.3.json)を同じ[比較処理](merit.mjs)で確認する。4処方の `verify:cross-tool` は別の検査である。
+[評価・制約85項目の検証範囲](../../documentation/architecture/requirement-validation.md)を参照する。通常の `verify:browser` と `verify:desktop` は [Optilandの参照値](merit-0.6.3.json)を同じ[比較処理](merit.mjs)で確認する。4処方の `verify:cross-tool` は別の検査である。
 
 [Optiland 0.6.3の独立環境](#optilandを独立環境で再計算する)を有効にして、リポジトリ直下から新しい出力先に書き出す。上書きは拒否する。
 

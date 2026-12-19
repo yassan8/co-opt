@@ -15,6 +15,12 @@ mod group;
 #[cfg(not(target_arch = "wasm32"))]
 pub use group::*;
 
+mod projection;
+mod restoration;
+#[cfg(not(target_arch = "wasm32"))]
+pub use projection::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use restoration::*;
 mod score;
 #[cfg(not(target_arch = "wasm32"))]
 pub use score::*;

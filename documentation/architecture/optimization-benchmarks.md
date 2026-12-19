@@ -14,6 +14,46 @@
 
 各視野・波長で絞り中心の1点と10輪帯を合わせて1,024本を照準する。像面上の主光線を基準に通過光線のRMSスポット半径を求める。クックは目標0で、24条件の半径の二乗平均平方根（µm）を使う。ダブルガウスは各条件で10 µm以下を目指す。スポット行の現在値は24条件の最大半径で、評価値は各条件の上限超過量の和となる。
 
+## 公開処方で評価関数を確認する
+
+[Double Gauss F2 Reference Start](../../Examples/Double%20Gauss%20F2%20Reference%20Start.json) は [Warmisham と Wynne の米国特許第2194413号、実施例1](https://patentimages.storage.googleapis.com/c7/6f/e2/fd337713c42011/US2194413.pdf#page=2) から組み直した4群6枚。正規化された曲率半径と軸上間隔に同じ倍率を掛け、d線のEFLを50 mmに設定した。中央空気間隔の分割比 0.0980 対 0.0941、開口、像高、評価条件はこの試験用に選んだ。ガラスの n<sub>d</sub> と ν<sub>d</sub> はHerzbergerの近似式で波長ごとに展開する。特許の設計値から選んだ初期形状と、co-optで求めた改善量を区別する。
+
+- 無限遠、像高0〜50 tan(20°) mmを7等分して8視野。F・d・C線を等重み。各波長で指定像高に着く主光線を解く。物体角度を固定した色収差試験は別に行う。
+- 変数は球面10面の曲率半径とS6の絞り半径。S11から像面はd線の近軸合焦。全ガラスと他の面間隔は固定。
+- 目的は24個の主光線基準のRMS半径の二乗平均平方根。単位はµm。10輪帯で中心を含む1,024本を照準し、各条件で通過光線を集計する。目標0は最小化の方向を決める。回折限界や製作の合否は別途判定する。
+- 必須条件はEFL 49.95〜50.05 mm、F2、最外視野のd線の歪曲率±2.5%以内、コバ厚0.5 mm以上、ガラス中心厚0.8 mm以上、軸上とコバの空気間隔0.08 mm以上。S6の半径を動かして光束の明るさを保つ。開口を絞ってスポットを小さく見せていないか、通過本数を同時に記録する。
+
+2026年12月19日の更新後にWebのKKT-SQP、32×32、10反復、自動微分、必須制約有効で次の値を得た。最適化の軌跡と時間は処理系に依存する。
+
+| 測定値 | 初期 | 10反復後 |
+|---|---:|---:|
+| 24条件のRMS半径（µm） | 70.516942 | 36.703074 |
+| 最小通過本数（1,024本中） | 682 | 693 |
+| EFL（mm） | 50.000000 | 50.001452 |
+| F値 | 2.000000 | 2.000000 |
+| 最外視野の歪曲率（%） | −0.378399 | −0.244084 |
+| 最小コバ厚（mm） | 0.621525 | 0.828941 |
+
+`npm run verify:surface` で初期の通過本数を24条件ごとに、集計値を10⁻⁶ µm以内で照合する。独立検算は `python diagnostics/cross-tool/optiland_double_gauss.py "Examples/Double Gauss F2 Reference Start.json" f2-check.json`。Optiland 0.6.3で同じn(λ)を与え、各視野・波長の通過本数一致、各RMS差0.01 µm以内を確認する。
+
+同じ条件でWindowsのCPU版は36.701961 µm、GPUで瞳照準を併用した場合は36.703074 µmとなった。処方を固定した追跡結果と、最適化で選んだ処方の差は[別に検査する](native-validation.md#windowsの最適化とgpu照準)。
+
+## 制約と探索の検証
+
+同じF2の初期データで、コンソールから `OPT 5 GLOBAL-SQP ROUNDS 2 GRID 32` を実行すると、最初の局所解を避ける脱出関数を加えて2周目を探索する。AL-GNでは `GLOBAL-AL`、LMでは `GLOBAL-LM` を使う。探索用の残差二乗和、脱出関数の補正量、保存処方で測った評価値を分ける。LMでは必須条件の違反を個別に確認する。
+
+- [Rustの数値試験](../../rust-wasm/src/optimizer_loop.rs)で各ガウス項の勾配、中心からの再出発と上下限を確認する。[WASM試験](../../diagnostics/optimizer-loop-smoke.mjs)は64組の上下限・等式・片側制約について線形化した問題の独立解と照合する。
+- [画面試験](../../tests/optimizer-search.spec.ts)では、探索用の格子を16×16にし、各周を元の格子で再評価する。脱出関数の高さを含めず、制約を満たした解を優先して戻せるか調べる。
+- KKT-SQPの方向で十分に下がらない場合に、同じ微分と信頼領域を使って拡張ラグランジュ法で別の方向を作る。対角を列の感度で正規化し、減衰を10倍にしてから必須制約と新たな光線を検査する。自動開口では元の方向の歩幅を縮める回数を維持する。デバッグ表示で再探索の採択数、脱出項の評価および微分の回数を確認できる。
+
+## 複数の開始点から探索する
+
+`OPT 10 GLOBAL-SEARCH ROUNDS 3 SEED 42 SPAN 15 GRID 32` は初回を含めた3回のKKT-SQP。CLI・MCPは `{"method":"global-search","maxIterations":10,"grid":32,"rounds":3,"searchSeed":42,"searchSpan":15,"inequalityConstraints":true,"autoDiff":true}`。同じ初期状態で30反復のKKT-SQPとも比較する。開始点の補正・選抜は追加コストなので時間と評価回数も記録する。
+
+- [Haltonの原論文](https://link.springer.com/article/10.1007/BF01386213) と [Kucherenkoの概説](https://jamoreno.webs.ull.es/www/papers/liberti_maculan.pdf#page=121) を参照。座標ごとの素数基数とシードで決まるシフトを使用。元の設計と最良の設計を基準に8点を作る。投影後、変数尺度で正規化した最大絶対差が直近の点と10⁻⁷以下なら重複とする。判定には最大32点と最良点を使う。
+- [OpticStudioの大域探索](https://ansyshelp.ansys.com/public/Views/Secured/Zemax/v251/en/OpticStudio_User_Guide/OpticStudio_Help/topics/The_Global_Optimization_Algorithm.html) と [仕上げ](https://ansyshelp.ansys.com/public/Views/Secured/Zemax/v251/en/OpticStudio_User_Guide/OpticStudio_Help/topics/The_Hammer_Optimization_algorithm.html)、[CODE Vの複数設計の探索](https://www.synopsys.com/content/dam/synopsys/japan/optical-solutions/documents/cv-brochure-2309-jp.pdf#page=4)、[OpTaliX GOの脱出関数](https://optenso.com/download/optalix_reference.pdf#page=351) を参照。光線を追跡した有効な開始点を最大3つ比較し、最良候補から2%以内で既知点から最も離れたものを採る処理はco-opt独自。
+- [実行例と制限](../manual/ja/optimization.html#global-search)。出力JSONの `search.phase` は `initial`、`selected`、`continued` のいずれかで、最後は新しい点を採れずに直前の最良処方で継続した場合。計算中に停止した回は、それ以前に検証済みの結果を上書きしない。
+
 ## 表と最適化の一致
 
 [集計処理](../../optimization/requirement-snapshot.ts)は条件ごとの測定値と違反量を丸めずに保持する。正の上限を持つ行の現在値は最も厳しい条件の値で、評価値は全条件の違反量の合計に重みを掛ける。目的が目標0かつ許容差0のRMSなら全条件をまとめてから重みを掛ける。表示値には必須制約の違反も含める。ソルバーが採択に用いる内部指標、制約の可否、最良値は区別する。
@@ -44,7 +84,11 @@ DISTは主波長の最大理想像高での符号付き歪曲率。補正後の�
 
 ## 計算中の更新
 
-単一構成で球面の独立したセルや近軸合焦を扱い、対応する制約が EFL、ENPD、FNO_IMG、DIST のとき、[制約の補正](../../optimization/trial-limits.ts)の初回に通常評価と全制約の一致を確認する。一致した場合は候補の複製を使い、同一波長の近軸計算をまとめる。DISTでは像高を直接渡し、主光線21点を一度追跡する。候補ごとに全視野の入射角を重複して解く処理を省いた。対象外の処方や一致しない場合は通常評価に戻る。
+[制約の補正](../../optimization/trial-limits.ts)では、単一構成の独立したセルを変数にするとき、まず通常評価と全制約が一致することを確認する。同軸球面で無限遠物体、主波長、円形の平面絞りと平面像面を使う処方は、[差分列をまとめて](../../optimization/trial-series.ts)[共通Rust](../../rust-wasm/src/requirements/projection.rs)で計算できる。対象はFL、EFL、BFL、IMD、ENPD、FNO_IMG、像高指定のDIST、表の半径・間隔・コバ厚とその集計。符号付き制約は上限・下限を保持し、等式の両側は別の行にする。
+
+[KKT-SQPの補正](../../rust-wasm/src/requirements/restoration.rs)では、32変数、物体と像を含む32行、必須条件64個、補正12回を上限に1回のRust呼び出しで実行する。変数の範囲を守り、片側差分には実際に変化した量を使用する。これを超える系や光線を計算できない候補は通常経路で確認する。補正回数を使い切った候補を再試行して探索範囲を広げることはしない。採択の前に更新後の開口と全評価項目を確認する。
+
+初期処方で対応関係を認めても、各候補の近軸合焦と現在の自動開口は再取得する。DISTは主光線21点の歪曲率を原点補正し、最外点を使う。一時的に負の面間隔が現れた場合や単純な照準で解けない場合も通常の主光線追跡を使う。数値的に開口が潰れて絞り径の逆数すら有限にならないときはステップを棄却する。微分できない列は[個別に再検査](../../tests/auto-edge-limits.test.mjs)する。再評価でも判定できない条件を適合とはしない。
 
 DISTを含む場合も[スポットの自動微分](../../optimization/spot-jacobian.ts)を使う。10反復の記録ではスポット240行に自動微分を使い、DISTの10行だけを変数範囲内で差分評価した。遮光が発生した探索では、同じ絞り中心に照準する主光線で候補を先に検査し、遮られるときだけ全瞳の計算を省く。採択と終了時は全条件で確認する。必須制約の補正と再探索で実行可能な候補がなく、更新もできないときは未達の項目を通知する。試行した範囲での判定であり、解が存在しないことの証明にはならない。
 
@@ -63,7 +107,7 @@ npm run build:pages
 npm run diag:optimizer-run -- --model "Examples/Double Gauss Optimization Start.json" --out "bench-double-01"
 ```
 
-- 既定はKKT-SQP、32×32、最大10反復。計算法は `--method kkt-sqp|kkt|lm|cd|global-lm|global-al` で指定する。kktはAL-GN。大域探索は5反復を最大2回、`--iterations` は1回あたりの反復上限。必須制約と自動微分はKKT-SQPとAL系で使用し、`--fd` で差分に切り替える。
+- 既定はKKT-SQP、32×32、最大10反復。計算法は `--method kkt-sqp|kkt|lm|cd|global-lm|global-al|global-sqp|global-search` で指定する。kktはAL-GN。大域探索は5反復を最大2回、`--iterations` は1回あたりの反復上限。必須制約と自動微分はKKT-SQPとAL系で使用し、`--fd` で差分に切り替える。
 - 読み込みと保存状態での採点を終えてから計測し、最適化1回につき300秒で専用のブラウザーを閉じる。大域探索も全周回を含む。`--seconds 5` など短い時間を指定できる。打ち切りは終了コード124。通常のアプリでユーザーが実行する最適化には上限を設けない。
 - `conditions.json` に設計とビルドのハッシュ、実行条件を記録する。`before.json` は保存時の評価。変数範囲や必須制約の初期補正で開始値が変わる場合がある。
 - `evaluations.csv` は試行終了ごとに追記する。評価・制約の合計が得られた行だけに値を入れる。制約判定のみ、遮蔽、照準失敗などは状態を記録して値を空欄にする。採択前の候補や差分計算を含む。微分内部の光線追跡やキャッシュ参照は個別に数えない。

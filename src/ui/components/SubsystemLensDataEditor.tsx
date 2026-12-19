@@ -168,7 +168,9 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     setFlip([selectable[from].id,selectable[Math.max(from+1,last)].id]);
     setFlipError('');
   };
-  const geometry = subsystemGeometry(config,opticalSubsystems(config));
+  // A selection/preview render reads coordinates only. It must never
+  // publish computation steps into another window during React render.
+  const geometry = subsystemGeometry(config,opticalSubsystems(config),{reportExecution:false});
   const pose = geometry.resolveFrames(group)?.pose;
   const origins = geometry.rowOrigins.get(group.id);
   const cells=rows.map((r,i)=>[...columns.map(([k]):SheetCell=>{
@@ -213,14 +215,18 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     const cell={...entry,numeric:!!entry.normalize && column!=='diffractionOrder'};
     const field=column==='radius' && r.surfType==='Toric' ? 'radiusY' : column as LensField;
     if (!lensFields.includes(field) || !supportsLensField(r,field) || cell.readOnly) return {...cell,readOnly:cell.readOnly||!!config.metadata?.locked};
-    return {...cell,scopeLabel:valueScopeLabel(r,field),address:{config,group,row:r,field},
-      readOnly:!!config.metadata?.locked || cellControl(r,field)?.mode==='S'};
+    const control=cellControl(r,field);
+    return {...cell,scopeLabel:control?.mode==='A'?undefined:valueScopeLabel(r,field),address:{config,group,row:r,field},
+      readOnly:!!config.metadata?.locked || control?.mode==='S' || control?.mode==='A'};
   }), xyz(pose && origins?.[i] ? geometry.rowFrame(origins[i]).premultiply(pose).elements.slice(12,15) : [])]);
+  const autoIssue=rows.find(row=>row.lensCellControls?.semidia?.mode==='A' && row.lensCellControls.semidia.issue)
+    ?.lensCellControls?.semidia?.issue;
   const flipReason = rows.some(newShape) ? 'Lens flip is unavailable for freeform surfaces.' : config.metadata?.locked ? 'This configuration is locked.'
     : selectable.length < 2 ? 'Lens flip requires two or more surfaces between object and image.' : '';
   return <><div className="di-lens-body">{contextControls}
     {phone && <div className="di-row-tools phone-sheet-tools"><button type="button" onClick={()=>setFull(false)}>{uiText('Compact columns')}</button></div>}
     {shapeToolbar(faces,index)}
+    {autoIssue && <div className="lens-glass-correction" role="alert">{uiText('Automatic radius unchanged.')} {autoIssue}</div>}
     {advanced && <p>{uiText('Use a coordinate break to change the frame for subsequent surfaces. For a mirror, enter the tilt on its reflecting surface. XYZ is calculated from the surface spacing and subsystem placement.')}</p>}
     <LensSheet caption={uiText(group.name)} headingHints={apertureHints} ids={faces.map(s=>s.id)} headings={[...columns.map(([,t])=>t),'Calculated XYZ (mm)']} cells={cells}
     selectedRow={index} onSelectRow={i=>selectRow(identities,i)} onSelectRows={(first,last)=>setSelection([first,last])}

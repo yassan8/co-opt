@@ -18,28 +18,33 @@
 <p>Choose File → Examples → Double Gauss Optimization Start.json. The initial design is a 50 mm f/2.8 lens with six elements in four groups. Evaluate the F, d and C lines at eight image heights equally spaced from 0 to 21.633 mm, including both endpoints.</p>
 <p>In Requirements, select the annular spot in row 3 and open Condition breakdown 8 × 3. Each cell shows a spot RMS radius relative to the chief ray at that field and wavelength. Current reports the largest of the 24 radii, initially 115.116678 µm. An exclamation point beside a number means it exceeds the 10 µm target. <a href="requirements.html#blocked-chief">Check the clear aperture if a cell shows FAIL.</a></p>
 <figure>
-<img src="../images/en-optimization-1-24bbd33aca5a.png" loading="lazy" alt="Spot radii for the eight field heights and three wavelengths of the double Gauss">
+<img src="../images/en-optimization-1-97e4c729e529.png" loading="lazy" alt="Spot radii for the eight field heights and three wavelengths of the double Gauss">
 <figcaption>Initial spot values. At 21.633 mm for the F line, 470 of 1,024 rays reach the image, including the chief ray.</figcaption>
 </figure>
 <p>Run KKT-SQP for 10 iterations with a 32 × 32 grid, automatic differentiation and hard constraints enabled. The 21 variables comprise 10 radii, 10 axial spacings and the stop radius. The S mark on the spacing following S11 denotes a paraxial focus solve at the d line. The distance to image plane S12 starts at 18.620601 mm and follows the focus at each trial. Changing a spacing ahead of the stop also moves the stop.</p>
 <p>The d-line focal length of 49.95–50.05 mm and image-side f/2.8 are required. Row 5 treats distortion (DIST) as an objective with a 1.5% upper target and a weight of 1. A trial can be accepted above 1.5% if other improvements compensate. Check distortion and the maximum spot radius separately after the run.</p>
 <p>In the outer field of this example, the front apertures clip the chief ray at the angle derived from the ideal image height. DIST includes an approximation for that ray and a correction for the near-axis offset. The spot calculation solves for the angle that places the chief ray at the specified real image height.</p>
 <p>If you see “Constraints unmet”, check the limits on the listed operands and the bounds on the variables. The search did not find a trial satisfying all required limits.</p>
+<h3 id="reference-f2">Compare your results with a published prescription</h3>
+<p>Choose File → Examples → Double Gauss F2 Reference Start.json. This 50 mm f/2 example is based on <a href="https://patentimages.storage.googleapis.com/c7/6f/e2/fd337713c42011/US2194413.pdf#page=2">US Patent 2,194,413, Example 1</a>. The stop location, apertures and test conditions were chosen for this exercise.</p>
+<p>The objective combines the annular RMS spot radii for eight fields and three wavelengths. A zero target calls for minimization. Focal length, f-number, distortion, thickness and gaps are mandatory. Run KKT-SQP for ten iterations at 32×32 with automatic differentiation and mandatory constraints enabled. The initial value is about 70.52 µm. Check the spot diagrams and transmitted ray counts at the edge of the field when the score decreases.</p>
 <h3 id="accepted-score">Follow an accepted design</h3>
 <p>Place Requirements beside Optimize. Initially the excess over 10 µm summed across the 24 spots is 1859.889354. Distortion is 12.235239%, contributing 10.735239 above the target. Adding the unrounded values gives a <a href="requirements.html#score">total score</a> of 1870.624592. Each accepted step updates Current, Status, Score and the breakdown together. A rejected trial leaves the table unchanged.</p>
 <figure>
-<img src="../images/en-optimization-2-14dcb8e7d9e4.png" loading="lazy" alt="Matching scores in Requirements and Optimize during an accepted step">
-<figcaption>Compare Total score above the table with Score in Optimize. The applied design is evaluated again at the end of the run.</figcaption>
+<img src="../images/en-optimization-2-a72331393467.png" loading="lazy" alt="Matching scores in Requirements and Optimize during an accepted step">
+<figcaption>At the first accepted step, Total score at the bottom right and Score in Optimize both read 1866.789592. The applied design is evaluated again at the end of the run.</figcaption>
 </figure>
 <p>During the run, the displayed values use the optimizer’s sampling grid. At the end, both windows use the sampling saved in Requirements. Different grid sizes can change the value between the last accepted step and the final evaluation.</p>
 <h3>Compute device and optical layout</h3>
 <p>Click Compact monitor to watch optimization beside other analyses. You can switch views during a run. The counter shows completed iterations and the limit. The percentage tracks the run, not the improvement in the score.</p>
 <p>Stop stays at the top. Click Show settings to restore the previous position and size. Open Run details to inspect derivatives or export snapshots.</p>
-<p>Open Computation for the engines used at each step. The console command <code>OPT STATUS</code> also reports the device. Current optimizers run on the CPU.</p>
+<p>Open Computation for the engines used at each step. The console command <code>OPT STATUS</code> also reports the device. The default is CPU.</p>
+<p>On Windows x64, select <strong>CUDA pupil aiming</strong> in Run options to predict ray launches for batches of centered spherical lenses. The CPU checks each prediction and repeats the solve when necessary. <strong>GPU predictions accepted (rays)</strong> in Run details counts the accepted predictions across all iterations. Zero means the run used none. The setting applies to the current optimization window and is excluded from saved designs. CPU can be faster on the first run or with few rays.</p>
 <p>To follow accepted changes, open the optical layout from View and select Redraw on accept. Automatic updates refresh existing views and leave closed views closed.</p>
 <p>After a glass comparison, Accept / Reject shows separate counts for numeric steps and glass decisions. Testing the candidates for one material variable counts as one decision. The last accepted change shows both glass names. A glass can change even when no numeric step was accepted.</p>
 <h3 id="debug">Find out where a run spends time</h3>
 <p>Before running Optimize, enable <a href="settings.html#opt-debug">Debug mode at the bottom of Settings → View</a>. Open Debug in the navigator, then start the run. The window shows elapsed time, evaluation count, the retained score and the best score as the run progresses.</p>
+<p>Constraint points/batches counts trial points evaluated in Rust and calls made to evaluate those points. One iteration can include several calls. Corrections batched/retried counts correction attempts handled in a single Rust call and those sent back for individual evaluation. Accepting a design still requires checking the full set of limits. Collapsed pupils rejected counts proposed steps in which the stop closed beyond numerical resolution. If this recurs, check the starting stop size and its bounds.</p>
 <figure>
 <img src="../images/en-debug-timing-193e6fa1ba2b.png" loading="lazy" alt="Elapsed time for evaluations and derivatives in the Debug window">
 <figcaption>Use Timings to distinguish long calls from frequent calls. Spot batches can be part of evaluations and derivatives, so the percentages overlap.</figcaption>
@@ -85,15 +90,19 @@
 <td>Search for variables in different directions. Can be used as a comparison criterion, but becomes slow for large-scale problems.</td>
 </tr>
 <tr>
-<td>Global system and Escape Function.</td>
-<td>Add escape attempts. Not a proof of global optimization.</td>
+<td><a href="#global-search">Global Search (KKT-SQP)</a></td>
+<td>Compare independent local fits, their hard constraints and unmodified merit scores.</td>
+</tr>
+<tr>
+<td><a href="#escape">SQP, AL and LM with escape</a></td>
+<td>Encourage the search to leave a known minimum.</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3>After changing a surface</h3>
 <p>Check the saved surface type in the lens data editor. A variable spherical radius carries its bounds to base curvature when a reciprocal interval exists. Toric X and Y radii can vary independently. Select additional variables in the extended editor. Fixed zero departures can give identical results for different surface families with the same base.</p>
-<p>For focal length or F-number limits, enable required constraints in KKT-SQP, AL + Gauss-Newton or Global AL. Review each field and wavelength. An annular spot operand keeps the ray count from its row regardless of the optimizer grid.</p>
+<p>For focal length or F-number limits, enable required constraints in KKT-SQP, Global Search, KKT-SQP with escape, AL + Gauss-Newton or Global AL. Review each field and wavelength. An annular spot operand keeps the ray count from its row regardless of the optimizer grid.</p>
 <p><code>AIM_FAILED</code> means the solver could not aim a ray at its requested stop coordinate. The optimizer can retry a projected start or a difference probe. If it stops, check the reported surface and ray, variable bounds, aperture and surface domain. Verify RMS improvement and constraint satisfaction separately. The iteration limit alone does not establish convergence.</p>
 <h3>Reading the iteration count and score</h3>
 <p>Global search counts completed iterations across rounds. Two rounds with a budget of 10 each have a total limit of 20. While a new round explores another solution, compare its current score with the best verified score from the previous rounds. The best score excludes the escape penalty.</p>
@@ -113,7 +122,7 @@
 <li>After termination, recalculate Spot, OPD, MTF, and Render. Verify and save the results for the entire field of view and all wavelengths.</li>
 </ol>
 <h3>What the solver does</h3>
-<p>Automatic differentiation is available for KKT-SQP. Enable hard constraints to use it with AL + Gauss-Newton or Global AL. Later rounds that include an escape penalty use finite differences. Inspect Timings in Debug to see which derivatives were used.</p>
+<p>Automatic differentiation is available for KKT-SQP. Enable hard constraints to use it with AL + Gauss-Newton or Global AL. Rust computes analytic derivatives of each escape term alongside supported optical derivatives. Inspect Timings in Debug to see which derivatives were used.</p>
 <p>For spherical systems, automatic differentiation supports multi-field RMS spot radii with optional EFL, ENPD and FNO_IMG limits in a single, centered spherical configuration at infinity. Vary radii, spacings or the stop radius directly. Unsupported designs and inconsistent nominal residuals trigger finite differences. A ray missing its stop target by more than 1 µm triggers a numeric retry for that field and wavelength. Run details counts matrices that use both methods under “Mixed derivatives”. Starting a run saves this preference with the design.</p>
 <p>Each derivative estimates how a variable affects the solution. The KKT solver considers equality and inequality constraints, as well as upper and lower limits. It adjusts the update amount using SQP-type subproblems, damping, extended Lagrangian, and line search methods. Avoid dangerous updates and candidates that cannot be tracked, and use the good states that have been retained.</p>
 <p><span class="math display">\[L(x) = F(x) + \mu^{\text{T}}c(x) + \frac{\rho}{2}\left\| c(x) \right\|^{2}\]</span></p>
@@ -121,9 +130,26 @@
 <h3>Conditions for adopting results</h3>
 <p>Local search does not guarantee a globally optimal solution. Results such as variables getting stuck at upper or lower limits, the image plane shifting excessively, or the lens being too thin can indicate insufficient requirements or issues with the initial shape. Results of exploration with fewer rays are re-evaluated at the usual density before adoption.</p>
 <p>Changing the focal position significantly affects the wavefronts and MTF. Compare which parameters change and which requirements improve between different configurations.</p>
+<p>When a constrained SQP trial fails to improve a spot merit, the solver can try an augmented Lagrangian direction using the same derivatives. Adaptive apertures get additional attempts at shorter steps first. Debug timings show recovery attempts, accepted corrections and escape evaluations when used.</p>
+<h2 id="global-search">Compare designs with Global Search</h2>
+<p>Choose Global Search (KKT-SQP). An iteration limit of 10 with three rounds allows up to 30 local iterations. The first fit uses the open design. One round runs only this fit.</p>
+<ol>
+<li>Mark numerical variables with V. Set any bounds in Merit and Constraints. Enable hard limits to enforce specifications such as focal length and f-number.</li>
+<li>Start with a 15% span and seed 42. Later rounds sample windows around the starting and best designs, in units of the variable scales. The first proposal also explores the entire interval on axes with two bounds. Projection can move a start beyond its sampling window. Use bounds for physical limits.</li>
+<li>Each round generates up to eight proposals. With constraints enabled, corrections precede full tracing. Collect up to three usable trials. Among starts within 2% of the best trial score, prefer the one farthest from recent fits. Run KKT-SQP from that point. If there is no new starting point, continue from the incumbent.</li>
+<li>Open Compare fits. Counts refer to starting points. Re-evaluation uses the saved settings, prioritizing feasibility with hard limits enabled. There is no 2% allowance for the final decision. Before the next run, use Run details → Export Snapshots to keep each fitted design.</li>
+</ol>
+<figure>
+<img src="../images/en-global-search-ad71480ae3dd.png" loading="lazy" alt="Three feasible fits in Global Search with the third selected">
+<figcaption>Open Double Gauss F2 Reference Start.json under File → Samples. This example used a 32 × 32 grid, 10 iterations per fit, a 15% span and seed 42. All three fits met the required limits. Their aggregate annular RMS spot radii over 24 field and wavelength combinations were 36.70, 34.12 and 30.96 µm. The third fit had the smallest radius.</figcaption>
+</figure>
+<p>The same inputs and seed reproduce the proposal sequence. Numerical differences can affect the order of accepted steps. The number of elements and cemented groups stay fixed. New numerical starts require at least one numerical variable. No search guarantees global optimality.</p>
+<p>Design references include <a href="https://ansyshelp.ansys.com/public/Views/Secured/Zemax/v251/en/OpticStudio_User_Guide/OpticStudio_Help/topics/The_Global_Optimization_Algorithm.html">OpticStudio Global Optimization</a>, <a href="https://ansyshelp.ansys.com/public/Views/Secured/Zemax/v251/en/OpticStudio_User_Guide/OpticStudio_Help/topics/The_Hammer_Optimization_algorithm.html">Hammer Optimization</a> and <a href="https://www.synopsys.com/content/dam/synopsys/japan/optical-solutions/documents/cv-brochure-2309-jp.pdf#page=4">CODE V Global Synthesis</a>. The sequence uses <a href="https://link.springer.com/article/10.1007/BF01386213">Halton coordinates</a> and draws on <a href="https://jamoreno.webs.ull.es/www/papers/liberti_maculan.pdf#page=121">Kucherenko on low-discrepancy search</a>. Window sizes and selection rules are specific to co-opt. The next section covers OpTaliX and the escape function.</p>
 <h2 id="escape">Escape penalty and original score</h2>
-<p>Global AL and Global LM add the following term to the search score to discourage a return to known minima.</p>
+<p>KKT-SQP (Escape Function), Global AL and Global LM add the following term to the search score to discourage a return to known minima.</p>
 <p><span class="math display">\[E(x)=\sum_m H_m \exp\left[-\sum_i \left(\frac{x_i-x_{mi}}{s_{mi}w_m}\right)^2\right]\]</span></p>
+<p>The first round is a local fit. Set at least two rounds to use the escape term. Each subsequent round starts slightly away from a stored stationary point. The solver checks the bounds and traces the candidate before use. Each height is the original residual sum of squares times the height factor, with a floor of 1. The saved round score (loopScore) and the best so far (globalBestAtSave) exclude all escape penalties.</p>
+<p>See <a href="https://www.jstage.jst.go.jp/article/or/2/1/2_1_47/_article/-char/en">Isshiki, Ono and Nakadate (1995)</a> and <a href="https://optenso.com/download/optalix_reference.pdf#page=351">OpTaliX Reference Manual §19.3</a>. The restart points and height scaling are specific to co-opt.</p>
 <p>For minimum m, xₘᵢ is the stored value of variable i, sₘᵢ its scale, wₘ the width and Hₘ the height. Each term peaks at its stored point. Compare candidates by recomputing the original requirements and checking constraints. Repeated escapes cannot guarantee a global optimum.</p>
 <p>For freeforms, supported spot terms and surface coefficients can use forward differentiation. Check the actual method in the run details.</p>
 <h2 id="coefficient-trial">Try surface coefficients</h2>

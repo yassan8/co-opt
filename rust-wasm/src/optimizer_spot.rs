@@ -3,10 +3,12 @@
 //! and reduction order. Unsupported designs use the general evaluator.
 use super::{
     generate_annular_offsets_flat, generate_centered_grid_offsets_flat,
-    intersect_aspheric_internal, refract_ray_batch,
-    solve_ray_origins_to_stop_points_with_meta_batch, surface_normal_aspheric_rt10, wasm_bindgen,
+    intersect_aspheric_internal, normal_aspheric, refract_one,
+    solve_ray_origins_to_stop_points_with_meta_batch, wasm_bindgen,
 };
 
+#[path = "spot_aim.rs"]
+mod aim;
 #[path = "spot_jacobian.rs"]
 mod spot_jacobian;
 
@@ -44,6 +46,8 @@ fn hit(rows: &[Surface], start: V, dir: V) -> Option<V> {
             } else {
                 t
             }
+        } else if let Some(distance) = aim::direct(&s.params, p, d) {
+            distance
         } else {
             intersect_aspheric_internal(
                 &[],
@@ -74,14 +78,9 @@ fn hit(rows: &[Surface], start: V, dir: V) -> Option<V> {
             let n = if s.plane {
                 [0., 0., 1.]
             } else {
-                let normal = surface_normal_aspheric_rt10(&p, &s.params, 0);
-                normalized([normal[0], normal[1], normal[2]])
+                normalized(normal_aspheric(&p, &s.params, 0))
             };
-            let r = refract_ray_batch(&d, &n, &[medium], &[s.index], 1);
-            if !r[2].is_finite() {
-                return None;
-            }
-            d = [r[0], r[1], r[2]];
+            d = refract_one(d, n, medium, s.index)?;
             medium = s.index;
         }
     }
@@ -112,6 +111,10 @@ fn polish(
         pending.retain(|&i| {
             let p = origins[i];
             let Some(h) = hit(rows, p, dir) else {
+                // The next probe would have the same origin and direction.
+                if p == best[i] {
+                    return false;
+                }
                 for j in 0..2 {
                     origins[i][j] = 0.5 * (p[j] + best[i][j]);
                 }
@@ -221,23 +224,74 @@ pub fn optimizer_spots_with_jacobian(
     rotations: &[f64],
     keys: &[i32],
 ) -> Vec<f64> {
-    trace_fields(grid, fields, count, rings, stop, stop_only, wavelength,
-        meta, params, positions, inv, rotations, keys, false)
+    trace_fields(
+        grid,
+        fields,
+        count,
+        rings,
+        stop,
+        stop_only,
+        wavelength,
+        meta,
+        params,
+        positions,
+        inv,
+        rotations,
+        keys,
+        false,
+        &mut SpotEngine::default(),
+    )
 }
 
 /// Detector points [x0, y0, x1, y1, ...] in µm. The frame, sampling, stop
 /// solve, clipping and trace are shared with the spot diagram evaluator.
 #[wasm_bindgen]
 pub fn psf_detector_hits(
-    field: &[f64], count: usize, stop: usize, stop_only: bool, wavelength: f64,
-    meta: &[i32], params: &[f64], positions: &[f64], inv: &[f64], rotations: &[f64],
+    field: &[f64],
+    count: usize,
+    stop: usize,
+    stop_only: bool,
+    wavelength: f64,
+    meta: &[i32],
+    params: &[f64],
+    positions: &[f64],
+    inv: &[f64],
+    rotations: &[f64],
 ) -> Vec<f64> {
-    if field.len() != 25 || count > 1_048_576 { return vec![]; }
-    trace_fields(true, field, count, 1, stop, stop_only, wavelength,
-        meta, params, positions, inv, rotations, &[], true)
+    if field.len() != 25 || count > 1_048_576 {
+        return vec![];
+    }
+    trace_fields(
+        true,
+        field,
+        count,
+        1,
+        stop,
+        stop_only,
+        wavelength,
+        meta,
+        params,
+        positions,
+        inv,
+        rotations,
+        &[],
+        true,
+        &mut SpotEngine::default(),
+    )
 }
 
-fn trace_fields(
+/// Optional acceleration of a single packed spot batch. The device solves
+/// the launches only. Physical clipping and the derivatives stay on CPU.
+pub type AimBatch = fn(&[f64], &[f64]) -> Result<Vec<f64>, String>;
+#[derive(Default)]
+pub struct SpotEngine {
+    pub parallel: bool,
+    pub aim: Option<AimBatch>,
+    pub workers: usize,
+    pub accepted_gpu_rays: usize,
+}
+
+pub fn trace_fields(
     grid: bool,
     fields: &[f64],
     count: usize,
@@ -252,7 +306,10 @@ fn trace_fields(
     rotations: &[f64],
     keys: &[i32],
     detector: bool,
+    engine: &mut SpotEngine,
 ) -> Vec<f64> {
+    engine.accepted_gpu_rays = 0;
+    engine.workers = 0;
     let n = meta.len() / 4;
     if count == 0
         || meta.len() % 4 != 0
@@ -323,71 +380,63 @@ fn trace_fields(
         trial.limit = f64::INFINITY;
         p[17] = f64::INFINITY;
     }
-    let mut out = Vec::new();
-    for field in fields.chunks_exact(25) {
-        let mut offsets = if grid {
-            generate_centered_grid_offsets_flat(count, field[24])
-        } else {
-            generate_annular_offsets_flat(count, field[24], rings)
-        };
-        if offsets.len() != count * 2 || offsets[0] != 0. || offsets[1] != 0. {
-            return vec![];
-        }
-        // Match the closed stop in generateRayStartPointsForObject. Move
-        // mathematical rim targets to the transmitted side by 1e-10 R and
-        // aim more tightly than that. Grid points outside it stay outside.
-        let radius = field[24];
-        let sampled_stop = radius > 0. && radius == rows[stop].limit;
-        let inset = radius * 1e-10;
-        let tolerance_mm = if sampled_stop {
-            1e-10_f64.min(inset / 4.)
-        } else {
-            AIM_TOLERANCE_MM
-        };
-        if sampled_stop {
-            for uv in offsets.chunks_exact_mut(2) {
-                let r = uv[0].hypot(uv[1]);
-                if (r - radius).abs() <= 4. * f64::EPSILON * radius {
-                    let scale = (radius - inset) / r;
-                    uv[0] *= scale;
-                    uv[1] *= scale;
-                }
+    let train = aim::encode(&rows, stop, meta, positions, inv, rotations);
+    let make_frame = |field: &[f64]| aim::pupil(field, grid, count, rings, rows[stop].limit);
+    // One GPU dispatch for all fields of the same wavelength. Keep host
+    // memory bounded and ordinary small or unsupported jobs on the CPU.
+    let mut prepared = None;
+    let mut gpu = None;
+    if let (Some(train), Some(dispatch)) = (train.as_deref(), engine.aim) {
+        let total = count.saturating_mul(fields.len() / 25);
+        if (4096..=524288).contains(&total) {
+            let Some(pupils) = fields
+                .chunks_exact(25)
+                .map(make_frame)
+                .collect::<Option<Vec<_>>>()
+            else {
+                return vec![];
+            };
+            let mut packed = Vec::with_capacity(total * 9);
+            for pupil in &pupils {
+                pupil.pack(&mut packed);
             }
+            gpu = dispatch(train, &packed)
+                .ok()
+                .filter(|v| v.len() == total * 3);
+            prepared = Some(pupils);
         }
+    }
+    let run = |index: usize| -> Option<(Vec<f64>, usize)> {
+        let field = &fields[index * 25..][..25];
         let v = |i: usize| [field[3 * i], field[3 * i + 1], field[3 * i + 2]];
-        let mut initial = Vec::with_capacity(count * 3);
-        let mut targets = Vec::with_capacity(count * 3);
-        for uv in offsets.chunks_exact(2) {
-            for j in 0..3 {
-                initial.push(v(0)[j] + uv[0] * v(4)[j] + uv[1] * v(5)[j]);
-                targets.push(v(3)[j] + uv[0] * v(6)[j] + uv[1] * v(7)[j]);
-            }
-        }
-        let dirs = v(2).repeat(count);
-        let solved = solve_ray_origins_to_stop_points_with_meta_batch(
-            &initial,
-            &dirs,
-            &targets,
-            count,
+        let owned;
+        let pupil = if let Some(frames) = &prepared {
+            &frames[index]
+        } else {
+            owned = make_frame(field)?;
+            &owned
+        };
+        let sampled_stop = pupil.sampled_stop;
+        let tolerance_mm = pupil.tolerance_mm;
+        let targets = &pupil.targets;
+        let device = gpu.as_ref().map(|v| &v[index * 3 * count..][..count * 3]);
+        let (solved, used) = pupil.solve(
+            train.as_deref(),
+            device,
             stop,
             wavelength,
-            1.,
             meta,
             &stop_params,
             positions,
             inv,
             rotations,
-            stop + 1,
-            20,
-            tolerance_mm,
-            1e-3,
-            10.,
         );
+        let mut out = Vec::new();
         let mut origins: Vec<V> = solved.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect();
         if solved.len() != count * 4 {
-            return vec![];
+            return None;
         }
-        polish(&trials, v(2), &mut origins, &targets, &solved, tolerance_mm);
+        polish(&trials, v(2), &mut origins, targets, &solved, tolerance_mm);
         if !sampled_stop {
             origins[0] = v(0);
         }
@@ -397,10 +446,10 @@ fn trace_fields(
                     out.extend([h[0] * 1000., h[1] * 1000.]);
                 }
             }
-            continue;
+            return Some((out, used));
         }
         let Some(chief) = hit(&rows, origins[0], v(1)) else {
-            return vec![];
+            return None;
         };
         let mut sum = 0.;
         let mut max = 0_f64;
@@ -428,17 +477,47 @@ fn trace_fields(
         if !keys.is_empty() {
             let semi = rows[stop].limit;
             if !(semi > 0. && (field[24] - semi).abs() < 1e-9 * semi) {
-                return vec![];
+                return None;
             }
             let Some((gradient, off_target)) =
                 spot_jacobian::rms_gradient(&rows, keys, stop, v(1), semi, &active, rms)
             else {
-                return vec![];
+                return None;
             };
             out.extend(gradient);
             out.extend_from_slice(&para);
             out.push(off_target as f64);
         }
+        Some((out, used))
+    };
+    let jobs = fields.len() / 25;
+    #[cfg(feature = "native-rayon")]
+    let answers = {
+        use rayon::prelude::*;
+        if engine.parallel {
+            let workers = crate::ObservedWorkers::default();
+            let batch = (0..jobs)
+                .into_par_iter()
+                .map(|j| {
+                    workers.mark();
+                    run(j)
+                })
+                .collect::<Option<Vec<_>>>();
+            engine.workers = workers.count();
+            batch
+        } else {
+            (0..jobs).map(run).collect::<Option<Vec<_>>>()
+        }
+    };
+    #[cfg(not(feature = "native-rayon"))]
+    let answers = (0..jobs).map(run).collect::<Option<Vec<_>>>();
+    let Some(answers) = answers else {
+        return vec![];
+    };
+    let mut result = Vec::new();
+    for (values, used) in answers {
+        engine.accepted_gpu_rays += used;
+        result.extend(values);
     }
-    out
+    result
 }

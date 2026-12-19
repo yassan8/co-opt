@@ -58,8 +58,15 @@ const keys = [
   'kktEvalCacheHits', 'kktEvalCacheApproxHits', 'kktUntraceableTrials', 'kktChiefChecks', 'kktChiefCheckMs',
   'untraceableProbes', 'untraceableGlassTrials', 'kktMtfBatchJobs', 'kktMtfBatchMs', 'kktMtfBatchCalls',
   'nextFrameCalls', 'nextFrameMs', 'onProgressCalls', 'onProgressMs',
-  'cdBaselineReuses', 'kktRepeatedChiefBlocks',
+  'cdBaselineReuses', 'kktRepeatedChiefBlocks', 'kktStrictSpotReuses',
+  'rustSqpRecoveryDirections', 'rustSqpRecoveryAccepts', 'rustBoundedAlCalls',
+  'cubeclAimBatches', 'cubeclAimedRays',
+  'nativeSpotTimed','nativeSpotPrepareMs','nativeSpotKernelMs','nativeSpotWaitMs',
+  'rustGlobalProposals', 'globalTraces', 'globalUsableStarts', 'globalSelectedStarts',
+  'rustEscapeGradients', 'rustEscapeEvaluations', 'rustEscapeDepartures',
   'lmJacobianMs', 'lmJacobianCalls', 'lmColumns', 'kktDirectLimitTrials',
+  'rustTrialRestores', 'rustRestoreFallbacks',
+  'rustTrialBatches', 'rustTrialPoints', 'rustTrialRetries', 'kktCollapsedPupils', 'kktLimitProjectionFallbacks',
 ] as const;
 
 // A global search may create more than one local solver. Fold the counters

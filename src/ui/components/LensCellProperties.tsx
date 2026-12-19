@@ -4,7 +4,7 @@ import { EditorDialog } from '../../app/EditorDialog';
 import { useId, useState, useSyncExternalStore } from 'react';
 import { GlassEditor } from '../../app/GlassEditor';
 import { glassChange, glassRevision } from '../../../data/glass';
-import { canControl, canFocus, cellControl, pickupSources, type CellControl } from '../../../data/lens-cell-controls';
+import { canAutoRadius, canControl, canFocus, cellControl, pickupSources, type CellControl } from '../../../data/lens-cell-controls';
 import { lensValue, lensValueState, lensValueScope, parseLensValue, surfaceIdentity, type LensField } from '../../../data/configuration-lens-values';
 import type { RowSubsystem } from '../../../data/optical-subsystems';
 import { getActiveConfiguration, type Configuration } from '../../../data/table-configuration';
@@ -23,6 +23,14 @@ export function toggleLensVariable(address:CellAddress) {
   if(config.metadata?.locked || initial.rule?.mode==='S' || !canControl(row,field)) return;
   commitCellControl(config.id,{groupId:group.id,surfaceId:surfaceIdentity(row)},field,
     initial.rule?.mode==='V' ? undefined : {mode:'V'},undefined,initial);
+}
+
+export function toggleAutoRadius(address:CellAddress) {
+  const {config,group,row,field}=address;
+  const initial=cellSnapshot(address);
+  if (config.metadata?.locked || initial.rule?.mode==='S' || !canAutoRadius(group,row,field)) return;
+  commitCellControl(config.id,{groupId:group.id,surfaceId:surfaceIdentity(row)},field,
+    initial.rule?.mode==='A' ? undefined : {mode:'A'},undefined,initial);
 }
 
 function GlassPicker({label,pick,close}:{label:string;pick:(name:string)=>void;close:()=>void}) {
@@ -45,7 +53,8 @@ export function LensCellProperties({address,label,close,anchor}:{address:CellAdd
   const variable=original?.mode==='V'?original:undefined;
   const [range,setRange]=useState(variable?.glassRange);
   const [mapping,setMapping]=useState(false);
-  const [mode,setMode]=useState<'F'|'V'|'S'|'focus'>(original?.mode==='S' && original.kind==='focus'?'focus':original?.mode??'F');
+  const [allRadii,setAllRadii]=useState(false);
+  const [mode,setMode]=useState<'F'|'V'|'A'|'S'|'focus'>(original?.mode==='S' && original.kind==='focus'?'focus':original?.mode??'F');
   const sources=pickupSources(group,row,field);
   const pickup=original?.mode==='S' && original.kind!=='focus'?original:undefined;
   const [source,setSource]=useState(pickup?.sourceId??(sources.length?surfaceIdentity(sources[0]):''));
@@ -70,25 +79,31 @@ export function LensCellProperties({address,label,close,anchor}:{address:CellAdd
       if(mode==='S' && (!scale.trim() || !offset.trim())) throw Error(uiText('Enter a valid value for this surface.'));
       const control:CellControl|undefined=mode==='focus'?{mode:'S',kind:'focus'}
         :mode==='S'?{mode,sourceId:source,scale:Number(scale),offset:Number(offset)}
+        :mode==='A'?{mode}
         :mode==='V'?{mode,...(field==='material' && range?{glassRange:range}:{}),
           ...(variable?.scale!=null?{scale:variable.scale}:{})}
         :undefined;
       const changed=value!==String(initial.value);
       if (changed && field==='material') validateLensMaterial(value);
       const inherit=scope==='common' && originalScope!=='common';
-      const edit=mode!=='S' && mode!=='focus' && (changed || scope!==originalScope)
+      const edit=mode!=='S' && mode!=='A' && mode!=='focus' && (changed || scope!==originalScope)
         ? {scope:inherit && !changed?'reset' as const:scope, value:parseLensValue(field,value),inherit:inherit && changed} : undefined;
-      commitCellControl(config.id,{groupId:group.id,surfaceId:surfaceIdentity(row)},field,controllable?control:undefined,edit,initial);
+      commitCellControl(config.id,{groupId:group.id,surfaceId:surfaceIdentity(row)},field,controllable?control:undefined,edit,initial,mode==='A' && allRadii);
       close();
     } catch(e) {setError(e instanceof MissingLensGlass ? e : e instanceof Error?e.message:String(e));}
   };
   return <><EditorDialog anchor={anchor} title={label} label={uiText('Cell properties')+' · '+label} close={close}>
     <form onSubmit={event=>{event.preventDefault();submit();}}>
-      {controllable && <fieldset aria-label={uiText('Cell control')}>{([['F','Fixed value'],['V','Optimization variable'],['S','Pickup solve'],['focus','Paraxial focus solve']] as const).map(([key,name])=>
-        (field!=='material' || key==='V' || key==='F') && (key!=='focus' || canFocus(group,row,field)) && <label key={key} title={key==='V'?uiText(field==='material'
+      {controllable && <fieldset aria-label={uiText('Cell control')}>{([['F','Fixed value'],['V','Optimization variable'],['A','A · Auto radius'],['S','Pickup solve'],['focus','Paraxial focus solve']] as const).map(([key,name])=>
+        (field!=='material' || key==='V' || key==='F') && (key!=='A' || canAutoRadius(group,row,field)) && (key!=='focus' || canFocus(group,row,field)) && <label key={key} title={key==='V'?uiText(field==='material'
           ? 'Optimization compares catalog glasses. The Glass Map manufacturer filter applies to replacements.'
           : 'Set numeric limits in Requirements → Variable limits.'):undefined}><input type="radio" name="cell-mode" checked={mode===key} disabled={key==='S'&&!sources.length} onChange={()=>setMode(key)}/>{uiText(name)}</label>)}</fieldset>}
-      {mode==='S' ? <div className="lens-pickup-fields">
+      {mode==='A' ? <div className="lens-auto-radius">
+        <span>{uiText('Use the largest transmitted ray height over enabled fields and wavelengths. The stop sets the reference.')}</span>
+        <label><input type="checkbox" checked={allRadii} onChange={e=>setAllRadii(e.target.checked)}/>
+          {uiText('Apply to all circular lens faces, including V (exclude stops and pickups)')}</label>
+        {original?.mode==='A' && original.issue && <span role="alert">{original.issue}</span>}
+      </div> : mode==='S' ? <div className="lens-pickup-fields">
         <label>{uiText('Reference surface')}<select value={source} onChange={e=>setSource(e.target.value)}>{sources.map(item=><option key={surfaceIdentity(item)} value={surfaceIdentity(item)}>S{displaySurfaceNumber(group,group.rows.indexOf(item))} {item.comment}</option>)}</select></label>
         <label>{uiText('Scale factor')}<input type="number" step="any" required value={scale} onChange={e=>setScale(e.target.value)}/></label>
         <label>{uiText('Additive offset')}<input type="number" step="any" required value={offset} onChange={e=>setOffset(e.target.value)}/></label>
@@ -105,7 +120,7 @@ export function LensCellProperties({address,label,close,anchor}:{address:CellAdd
             ? 'nd '+Number(range.ndMin.toFixed(5))+'–'+Number(range.ndMax.toFixed(5))+' / Vd '+Number(range.vdMin.toFixed(2))+'–'+Number(range.vdMax.toFixed(2))
             : uiText('Glass Map')+'…'}
         </button>}
-      {mode!=='S' && mode!=='focus' && <label>{uiText('Edit scope')}<select value={scope} onChange={e=>setScope(e.target.value as typeof scope)}>
+      {mode!=='S' && mode!=='A' && mode!=='focus' && <label>{uiText('Edit scope')}<select value={scope} onChange={e=>setScope(e.target.value as typeof scope)}>
         <option value="override">{uiText('This configuration only')}</option><option value="common">{uiText('Common value')}</option>
       </select></label>}
       {error instanceof MissingLensGlass ? <GlassEntryAlert issue={error} choose={name=>{setValue(name);setError('');}}/>

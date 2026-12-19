@@ -166,6 +166,11 @@ test('3D section defaults to 180 degrees and preserves an intentional zero',asyn
   await frame.getByRole('button',{name:'オプション',exact:true}).click();
   await expect(angle).toHaveValue('180');
   await frame.getByLabel('断面',{exact:true}).check();
+  await angle.fill('75');
+  await angle.clear();
+  await angle.press('Tab');
+  await expect(angle).toHaveValue('180');
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('coopt.render.sectionAngleDegrees'))).toBe('180');
   await angle.fill('0');
   await expect.poll(()=>page.evaluate(()=>localStorage.getItem('coopt.render.sectionAngleDegrees'))).toBe('0');
   await page.reload();

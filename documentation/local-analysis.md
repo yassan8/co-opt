@@ -10,7 +10,7 @@
 | 像高別のサジタル・タンジェンシャルMTF | `mtf` | `coopt_mtf` |
 | 入力仕様、コマンド、解析ID一覧 | `catalog` | `coopt_catalog` |
 | 19種類の計算器に直接入力 | `calculate` | `coopt_calculate` |
-| 保存した設計から23種類の解析 | `analyze` | `coopt_analyze` |
+| 保存した設計から24種類の解析 | `analyze` | `coopt_analyze` |
 | 保存した変数と要件で最適化 | `optimize` | `coopt_optimize` |
 | 編集や評価、解析を連続実行 | `workflow` | `coopt_workflow` |
 
@@ -75,7 +75,7 @@ JSONに `result.pupilBoundary` として通過面積率、各方位の通過区�
 
 ## 設計からPSFを求める
 
-`analyze`、`optimize`、`workflow` は、PC上のEdge、Chrome、またはPlaywright Chromiumを画面を出さずに使う。ソース版では先に `npm run build:desktop-ui` を実行する。ZIPにはオフライン用画面を同梱する。サーバーの起動やブラウザーの自動ダウンロードは行わない。その他の操作はNode.js内で完結する。
+通常の `analyze`、`optimize`、`workflow` は、PC上のEdge、Chrome、またはPlaywright Chromiumを画面を出さずに使う。ソース版では先に `npm run build:desktop-ui` を実行する。ZIPにはオフライン用画面を同梱する。サーバーの起動やブラウザーの自動ダウンロードは行わない。`analyze` のスポット・OPDと `optimize` に直接 `surfaceV1` を指定した場合は、保存設計APIを呼び出す。その他の操作はNode.js内で完結する。MCPの接続先で一部の操作しか見えないときは、起動したサーバーの版と `tools/list` を確認する。
 
 ```powershell
 .\co-opt.cmd catalog --conditions examples/psf-input.json

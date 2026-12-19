@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import { COMMANDS, parseCommands } from '../src/commands/command-engine';
 import { operandNamesJa } from '../src/shared/operand-names-ja';
 import { readFileSync } from 'node:fs';
+import { zoneKeys } from '../data/zone-operands';
+import { diagramMetrics } from '../data/curve-operand-definitions';
 import { connectedOperandDefinitions } from '../data/connected-operand-definitions';
 
 test('command syntax uses ASCII and retains Japanese text in design values and labels',()=>{
@@ -11,7 +13,7 @@ test('command syntax uses ASCII and retains Japanese text in design values and l
   }
   const definitions=readFileSync(new URL('../ui/editors/merit-function-inspector.ts',import.meta.url),'utf8');
   const keys=Array.from(definitions.matchAll(/^  "([A-Z0-9_]+)": \{/gm),match=>match[1]);
-  expect(Object.keys(operandNamesJa).sort()).toEqual([...keys,...Object.keys(connectedOperandDefinitions)].sort());
+  expect(Object.keys(operandNamesJa).sort()).toEqual([...keys,...diagramMetrics,...zoneKeys,...Object.keys(connectedOperandDefinitions)].sort());
   expect(parseCommands("TIT '評価; 波長'")[0].tokens).toEqual(['TIT','評価; 波長']);
   expect(parseCommands("SLB S1 '像面'")[0].tokens).toEqual(['SLB','S1','像面']);
   expect(parseCommands('lde flip S2..S4')[0].tokens).toEqual(['flip','S2..S4']);

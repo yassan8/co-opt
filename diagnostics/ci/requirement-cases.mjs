@@ -195,7 +195,24 @@ export async function measureRequirements(michelson) {
       finiteObject[operand]=await finiteEditor.calculateOperandValueAsync({operand,param1:'2',configId:1});
     }
     const extra = await extraRequirements(michelson);
-    return {available,out:{...out,...extra.out}, native:extra.native, backend, wavefront,
+    const all={...out,...extra.out};
+    // Each live operand must also enter the same batched SQP path on Web
+    // and Desktop. Use different operators and tolerances on successive rows.
+    const inputs=[],expected=[],signed=[];
+    let cost=0,total=0;
+    for(const [i,key] of available.entries()){
+      const value=all[key],op=i%3,target=value+(i%2?1:-1)*2,tol=(i%5)/8,weight=(i%4)+1;
+      inputs.push(value,op,target,tol,weight,1,i);
+      const r=api.requirement_limits(Float64Array.of(value),op,target,tol,weight);
+      cost+=r[3]*r[3];total+=r[2];
+      expected.push(r[0],r[2],r[3]);
+      signed.push(Math.sqrt(weight)*r[4]);
+      if(op===0)signed.push(Math.sqrt(weight)*r[5]);
+    }
+    const scores=api.requirement_sweep(new Float64Array(inputs),1000);
+    const check=[cost,total,...expected,...signed];
+    const verified=scores.length===check.length && check.every((v,i)=>Number.isFinite(v)&&Math.abs(v-scores[i])<=1e-10+1e-10*Math.abs(v));
+    return {available,out:all,sweep:verified?available.length:0,native:extra.native, backend, wavefront,
       counts:{...counts,...extra.counts}, angles, spherical, penalties, defocus, invalid, finiteObject,
       violation:limits[12], contribution:limits[14], worst:missing[0], elapsed:performance.now()-started};
   } finally {
@@ -302,6 +319,7 @@ export function compareRequirements(measured,native) {
   const keys=Object.keys(reference);
   if (measured.native!==native) throw Error('Wrong requirement engine');
   const mismatches=[];
+  if(measured.sweep!==keys.length) mismatches.push({key:'batched merit',count:measured.sweep});
   if (measured.wavefront?.length!==2 || measured.wavefront.some(p=>p.sampling!=='entrance' ||
       p.grid!==17 || p.count!==197 || p.wl!==0.5875618 || !p.engine?.includes(native?'native-rust':'rust-wasm'))) {
     mismatches.push({key:'wavefront geometry', measured:measured.wavefront});
@@ -332,7 +350,7 @@ export function compareRequirements(measured,native) {
   close('violation',measured.violation,1,0,0);
   close('contribution',measured.contribution,4,0,0);
   for (const k of ['paraxial','cardinal','HFOV','REQMATH','route','ROUTE_OPD','ROUTE_VIS','CONNECTED_LENGTH',
-    'CONNECTED_EFL','PHASE_DIFF','PHASE_PV','PHASE_RMS','ZERN_COEFF','LA_RMS_UM','SA','TA_RMS_UM','LCA_RMS_UM','DIST','MTFT','MTFS','MTFA',
+    'CONNECTED_EFL','PHASE_DIFF','PHASE_PV','PHASE_RMS','ZERN_COEFF','LA_RMS_UM','SA','TA_RMS_UM','LCA_RMS_UM','DIST','distortion_shift','MTFT','MTFS','MTFA',
     'EDGE','ALL_EDGE_ELEMENT','EDGE_AIR','ALL_EDGE_AIR','CTCT','RADI','RADI_ALL','SDIST','GAP','THIC',
     'ZONE_POWER','ZONE_ADD','ZONE_SPREAD','LENS_DPTR','IMAGE_DPTR','DEFOCUS_DPTR','SA_AT','FIELD_M_AT','FIELD_S_AT','AST_AT','DIST_AT','TA_M_AT','COMA_AT']) {
     if (!(measured.counts[k]>0)) mismatches.push({key:k,reason:'missing Rust call'});

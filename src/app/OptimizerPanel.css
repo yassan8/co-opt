@@ -176,6 +176,12 @@
 }
 .optimize-section > summary::-webkit-details-marker { display: none; }
 .optimize-section > summary:hover { background: var(--analysis-tint); }
+.optimize-fits { overflow: auto; max-height: 13em; margin: 0 var(--opt-pad) 8px; }
+.optimize-fits table { width: 100%; border-spacing: 0; font-size: var(--analysis-label); font-variant-numeric: tabular-nums; }
+.optimize-fits :is(th,td) { padding: 4px 5px; text-align: right; white-space: nowrap; font-weight: 400; }
+.optimize-fits th:first-child { text-align: left; }
+.optimize-fits thead th { color: var(--analysis-secondary); border-bottom: 1px solid var(--analysis-rule); }
+.optimize-fits [data-winner=true] :is(th,td) { background: var(--analysis-tint); color: var(--analysis-ink); font-weight: 600; }
 .optimize-progress-toggles {
   display: flex;
   flex-wrap: wrap;

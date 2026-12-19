@@ -179,6 +179,7 @@ fn trace_field(
         }
         tape.records.clear();
         let before = aim.report.stop_recoveries;
+        let shadows = aim.report.front_shadows;
         let hit = aim
             .launch(
                 &l,
@@ -201,7 +202,8 @@ fn trace_field(
                         .blocked
                         .push(json!({"field":field,"point":i,"blockedAt":path.blocked,
                         "launchMm":values(ray.o),"incident":values(ray.d),
-                        "stopResidualMm":sys.stop.as_ref().map(|_|aim.report.last_residual),
+                        "stopResidualMm":sys.stop.as_ref().filter(|_| shadows == aim.report.front_shadows).map(|_|aim.report.last_residual),
+                        "frontShadow":aim.report.front_shadows>shadows,
                         "recoveredAim":aim.report.stop_recoveries>before}));
                 }
             }

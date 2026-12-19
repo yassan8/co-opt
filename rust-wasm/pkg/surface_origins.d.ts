@@ -17,10 +17,22 @@ export class EscapeSearch {
     free(): void;
     [Symbol.dispose](): void;
     complete(used: number, score: number, aborted: boolean): boolean;
+    /**
+     * The gradient vanishes at the centre of a Gaussian. Probe opposite
+     * sides in normalized coordinates, changing direction on each restart.
+     * The host still has to restore nonlinear limits and trace the rays.
+     */
+    departure(x: Float64Array, bounds: Float64Array, trial: number): Float64Array;
     constructor(loops: number, inner: number, total: number);
     next_budget(stopped: boolean): number;
     penalty(x: Float64Array): number;
     remember(center: Float64Array, scales: Float64Array, width: number, score: number, factor: number, floor: number): boolean;
+    /**
+     * Each minimum contributes its own least-squares residual. Appending
+     * sqrt(sum(penalties)) instead gives a different Gauss-Newton matrix.
+     * Layout: total penalty, then one residual (or one gradient row) per well.
+     */
+    terms(x: Float64Array, gradient: boolean): Float64Array;
 }
 
 export class GhostAccumulator {
@@ -41,6 +53,11 @@ export class OptimizerLoop {
     static al_update(c: Float64Array, lambda: Float64Array, mu: number, violation: number, stagnation: number): Float64Array;
     static augmented(c: Float64Array, lambda: Float64Array, mu: number, violation: number): Float64Array;
     static better(score: number, v: number, candidate: number, violation: number): boolean;
+    /**
+     * Solve a damped Gauss-Newton model with multiplier updates and box
+     * constraints. The optical host verifies the nonlinear point separately.
+     */
+    static bounded_al(x: Float64Array, bounds: Float64Array, h: Float64Array, g: Float64Array, damping: number, j: Float64Array, c: Float64Array, pairs: Uint32Array): Float64Array;
     static bounded_step(x: number, h: number, low: number, high: number): number;
     static box_qp(x: Float64Array, lo: Float64Array, hi: Float64Array, h: Float64Array, g: Float64Array, rows: Float64Array, values: Float64Array, limits: Float64Array, offsets: Float64Array, damping: number): Float64Array;
     static broyden(j: Float64Array, dx: Float64Array, dr: Float64Array): Float64Array;
@@ -49,6 +66,20 @@ export class OptimizerLoop {
     static cd_shrink(step: number, decay: number, minimum: number): number;
     static damping(current: number, scale: number, accepted: boolean, rho: number): number;
     static difference_columns(base: Float64Array, probe: Float64Array, step: number, support: Uint32Array): Float64Array;
+    /**
+     * Rank *projected*, optically traced starts. Ignore solutions already
+     * visited. Within 2% of the best measured score, prefer a start farther
+     * from previous solutions. This preference never changes winner scoring.
+     */
+    static global_start_choice(scales: Float64Array, history: Float64Array, points: Float64Array, scores: Float64Array): Float64Array;
+    /**
+     * control = [one-based restart number, sequence seed]. The first
+     * proposal explores the box where both limits are given. Half-bounded
+     * and unbounded axes always use the selected span. Subsequent starts
+     * alternate the incumbent and the original, with narrower windows to
+     * keep points available on very small feasible islands.
+     */
+    static global_start_pool(origin: Float64Array, best: Float64Array, scales: Float64Array, bounds: Float64Array, span: number, control: Uint32Array): Float64Array;
     jacobian_mode(reusable: boolean, secant: boolean, forced: boolean, periodic: number, full_period: number, reuse_due: boolean, rejects: number, reject_period: number): number;
     static lm_accept(cost: number, trial: number): boolean;
     static lm_damping(lambda: number, rho: number, up: number, down: number): number;
@@ -59,8 +90,19 @@ export class OptimizerLoop {
     next_iteration(stopped: boolean, elapsed: number, deadline: number): number;
     static predict(h: Float64Array, g: Float64Array, step: Float64Array): number;
     static prefer(feasible: boolean, violation: number, score: number, old_feasible: boolean, old_violation: number, old_score: number): boolean;
+    /**
+     * Project onto linearized half-spaces in the scaled coordinates.
+     * A signed pair for an equality contributes one hyperplane.
+     */
+    static project_limits(x: Float64Array, bounds: Float64Array, scales: Float64Array, j: Float64Array, c: Float64Array, inward: Float64Array, pairs: Uint32Array): Float64Array;
     static recovery_probe(best: number, plus: number, minus: number, h: number): Float64Array;
     static relinearize(base: Float64Array, jac: Float64Array, step: Float64Array, actual: Float64Array): boolean;
+    /**
+     * When the KKT direction fails the optical filter, use an augmented
+     * Lagrangian solve on the same local model. Change the relative
+     * regularization by one decade before requesting more optical probes.
+     */
+    static sqp_recovery(x: Float64Array, bounds: Float64Array, h: Float64Array, g: Float64Array, damping: number, j: Float64Array, c: Float64Array, pairs: Uint32Array, scales: Float64Array, radius: number): Float64Array;
     start_search(backtracks: number, ahead: boolean): void;
     static trial(x: Float64Array, dx: Float64Array, factor: number): Float64Array;
 }
@@ -308,6 +350,14 @@ export function requirement_connected_length(data: Float64Array): number;
  */
 export function requirement_curve(samples: Float64Array, mode: number, coordinate: number): Float64Array;
 
+/**
+ * Intercept through the two smallest positive field coordinates. Repeat
+ * on the shifted data to preserve the display convention at floating-point
+ * precision. Input pairs are field and percent. Missing data stay missing.
+ * Return [offset,residual,x1,y1,x2,y2,corrected values...].
+ */
+export function requirement_distortion_shift(samples: Float64Array): Float64Array;
+
 export function requirement_edge_shapes(rows: Float64Array, op: number, start: number, maximum: number, height: number, direction: number, surfaces: string): number;
 
 /**
@@ -333,10 +383,29 @@ export function requirement_mtf(t: number, s: number, axis: number): number;
 export function requirement_paraxial(steps: Float64Array, stop: number, diameter: number, object: number, image_gap: number): Float64Array;
 
 /**
+ * Process a whole SQP probe, sharing one packed prescription. Rows consist
+ * of [dimension code or -1, maximum flag or measured value, comparison,
+ * target, tolerance, effective weight, hard flag, start, end, height].
+ * The first block of output
+ * contains the scaled residual for each measurement. It is followed by the
+ * signed feasibility rows in the same order as the full merit evaluator.
+ * Empty output always means "retry with full evaluation", never feasible.
+ */
+export function requirement_probes(rows: Float64Array, items: Float64Array): Float64Array;
+
+/**
  * A calibration interval with an invalid endpoint cannot bridge a missing
  * measurement. Null heights use NaN on the numeric wire, never zero.
  */
 export function requirement_profile(calibration: Float64Array, samples: Float64Array, width: number, height: number, gap: number): Float64Array;
+
+/**
+ * The caller verifies the mapping and the nominal constraints first.
+ * Returns [feasible, projected steps, evaluated points, ...solution].
+ * Empty means retry in the general evaluator, including on any lost ray.
+ * A stalled step or exhausted pass budget has a distinct negative result.
+ */
+export function requirement_restore(rows: Float64Array, media: Float64Array, fields: Float64Array, items: Float64Array, mapping: Uint32Array, trial: Float64Array, wavelength_um: number, bounds: Float64Array, scales: Float64Array, initial: Float64Array, pairs: Uint32Array, passes: number): Float64Array;
 
 export function requirement_route(data: Float64Array, frequency: number, axis: number): Float64Array;
 
@@ -349,11 +418,29 @@ export function requirement_spot(xy: Float64Array, x: number, y: number, scale: 
 export function requirement_statistics(data: Float64Array, mode: number): Float64Array;
 
 /**
+ * Evaluate all measured operands of one optimizer point in a single call.
+ * Layout per slot: current, comparison (0/1/2), target, tolerance, weight,
+ * hard (0/1), condition group (0..N). Enumerate groups in encounter order.
+ * Non-finite currents are failed trials. Invalid settings reject the request.
+ * Output: squared cost, sum of worst linear contributions per condition,
+ * N triples (amount, contribution, residual), then signed hard constraints.
+ */
+export function requirement_sweep(rows: Float64Array, penalty: number): Float64Array;
+
+/**
  * Per line: weight, chief x/y, unit field direction x/y, followed by
  * (real, imaginary, diffraction limit) for every tangential then sagittal
  * frequency. Shift each OTF to the same origin before summing.
  */
 export function requirement_transfer(data: Float64Array, freq: Float64Array): Float64Array;
+
+/**
+ * Rows use requirement_geometry's 16-element stride. Media are indexed
+ * by row (including object and detector). Mapping is stop, focus flag,
+ * then three possible columns per row: radius, gap, clear semidiameter.
+ * One slot per input point. Non-finite slots are retried independently.
+ */
+export function requirement_trials(rows: Float64Array, media: Float64Array, fields: Float64Array, items: Float64Array, mapping: Uint32Array, points: Float64Array, wavelength_um: number): Float64Array;
 
 export function requirement_weighted_mean(pairs: Float64Array): number;
 
@@ -612,10 +699,12 @@ export interface InitOutput {
     readonly distortion_affine: (a: number, b: number) => [number, number];
     readonly distortion_series: (a: number, b: number, c: number, d: number) => [number, number];
     readonly escapesearch_complete: (a: number, b: number, c: number, d: number) => number;
+    readonly escapesearch_departure: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly escapesearch_new: (a: number, b: number, c: number) => number;
     readonly escapesearch_next_budget: (a: number, b: number) => number;
     readonly escapesearch_penalty: (a: number, b: number, c: number) => number;
     readonly escapesearch_remember: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
+    readonly escapesearch_terms: (a: number, b: number, c: number, d: number) => [number, number];
     readonly fan_best_focus: (a: number, b: number, c: number, d: number) => number;
     readonly fft_2d_forward: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly fft_2d_inverse: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
@@ -648,6 +737,7 @@ export interface InitOutput {
     readonly optimizerloop_al_update: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly optimizerloop_augmented: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly optimizerloop_better: (a: number, b: number, c: number, d: number) => number;
+    readonly optimizerloop_bounded_al: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
     readonly optimizerloop_bounded_step: (a: number, b: number, c: number, d: number) => number;
     readonly optimizerloop_box_qp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number) => [number, number];
     readonly optimizerloop_broyden: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -656,6 +746,8 @@ export interface InitOutput {
     readonly optimizerloop_cd_shrink: (a: number, b: number, c: number) => number;
     readonly optimizerloop_damping: (a: number, b: number, c: number, d: number) => number;
     readonly optimizerloop_difference_columns: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+    readonly optimizerloop_global_start_choice: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
+    readonly optimizerloop_global_start_pool: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
     readonly optimizerloop_jacobian_mode: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly optimizerloop_lm_accept: (a: number, b: number) => number;
     readonly optimizerloop_lm_damping: (a: number, b: number, c: number, d: number) => number;
@@ -666,8 +758,10 @@ export interface InitOutput {
     readonly optimizerloop_next_iteration: (a: number, b: number, c: number, d: number) => number;
     readonly optimizerloop_predict: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly optimizerloop_prefer: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly optimizerloop_project_limits: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => [number, number];
     readonly optimizerloop_recovery_probe: (a: number, b: number, c: number, d: number) => [number, number];
     readonly optimizerloop_relinearize: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
+    readonly optimizerloop_sqp_recovery: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => [number, number];
     readonly optimizerloop_start_search: (a: number, b: number, c: number) => void;
     readonly optimizerloop_trial: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly project_scan_band: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: any, n: number, o: number, p: any) => number;
@@ -686,6 +780,7 @@ export interface InitOutput {
     readonly requirement_conditions: (a: number, b: number, c: number) => [number, number];
     readonly requirement_connected_length: (a: number, b: number) => number;
     readonly requirement_curve: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly requirement_distortion_shift: (a: number, b: number) => [number, number];
     readonly requirement_edge_shapes: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly requirement_endpoints: (a: number, b: number, c: number) => [number, number];
     readonly requirement_fringe: (a: number, b: number, c: number) => number;
@@ -694,13 +789,17 @@ export interface InitOutput {
     readonly requirement_limits: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly requirement_mtf: (a: number, b: number, c: number) => number;
     readonly requirement_paraxial: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly requirement_probes: (a: number, b: number, c: number, d: number) => [number, number];
     readonly requirement_profile: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+    readonly requirement_restore: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number) => [number, number];
     readonly requirement_route: (a: number, b: number, c: number, d: number) => [number, number];
     readonly requirement_route_pair: (a: number, b: number, c: number, d: number) => [number, number];
     readonly requirement_seidel_sum: (a: number, b: number) => number;
     readonly requirement_spot: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly requirement_statistics: (a: number, b: number, c: number) => [number, number];
+    readonly requirement_sweep: (a: number, b: number, c: number) => [number, number];
     readonly requirement_transfer: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly requirement_trials: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number];
     readonly requirement_weighted_mean: (a: number, b: number) => number;
     readonly requirement_zernike: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly run_native_chief_ray_angle_wasm_json: (a: number, b: number) => [number, number, number];

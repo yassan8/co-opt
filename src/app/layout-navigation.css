@@ -1,4 +1,6 @@
 .layout-optics-canvas { position:relative; }
+.layout-selected-surface { z-index: 1; }
+.layout-selected-surface,
 .layout-reference-grid {
   position: absolute;
   inset: 0;

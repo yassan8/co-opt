@@ -1,9 +1,7 @@
 //! Native counterpart of the browser's packed spot/AD call. Only the
 //! wavelength-resolved FP64 table and field frames cross the IPC boundary.
-use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
-use surface_origins::optimizer_spot::optimizer_spots_with_jacobian;
+use surface_origins::optimizer_spot::{trace_fields, SpotEngine};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +28,10 @@ pub struct SpotResponse {
     backend: &'static str,
     rayon_workers_observed: usize,
     jobs: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    accelerator: Option<&'static str>,
+    gpu_aimed_rays: usize,
+    kernel_ms: f64,
 }
 
 fn validated_params(r: &SpotRequest) -> Result<Vec<f64>, String> {
@@ -100,7 +102,26 @@ impl SpotRequest {
     }
 }
 
-fn compute(r: SpotRequest) -> Result<SpotResponse, String> {
+// The option belongs to one run. Never mutate the environment or
+// initialize CUDA merely to open an optimization panel.
+#[tauri::command]
+pub fn optimizer_gpu_default() -> Option<bool> {
+    #[cfg(all(windows, feature = "cubecl-cuda"))]
+    {
+        Some(co_opt_gpu::Engine::selected() == Some(co_opt_gpu::Engine::CubeCl))
+    }
+    #[cfg(not(all(windows, feature = "cubecl-cuda")))]
+    {
+        None
+    }
+}
+
+#[cfg(all(windows, feature = "cubecl-cuda"))]
+fn use_gpu(requested: Option<bool>) -> bool {
+    requested.or_else(optimizer_gpu_default).unwrap_or(false)
+}
+
+fn compute(r: SpotRequest, _gpu_aiming: Option<bool>) -> Result<SpotResponse, String> {
     let params = validated_params(&r)?;
     let jobs = r.fields.len() / 25;
     let stride = if r.keys.is_empty() {
@@ -108,47 +129,81 @@ fn compute(r: SpotRequest) -> Result<SpotResponse, String> {
     } else {
         7 + 4 * r.keys.len()
     };
-    let groups = r
-        .fields
-        .par_chunks_exact(25)
-        .map(|field| {
-            let values = optimizer_spots_with_jacobian(
-                r.grid,
-                field,
-                r.count,
-                r.rings,
-                r.stop,
-                r.stop_only,
-                r.wavelength,
-                &r.meta,
-                &params,
-                &r.positions,
-                &r.inv,
-                &r.rotations,
-                &r.keys,
-            );
-            if values.len() != stride || !values.iter().all(|x| x.is_finite()) {
-                return Err("Invalid spot or singular derivative".to_owned());
-            }
-            Ok((rayon::current_thread_index(), values))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    let observed = groups
-        .iter()
-        .filter_map(|(id, _)| *id)
-        .collect::<BTreeSet<_>>()
-        .len();
+    let mut engine = SpotEngine {
+        parallel: true,
+        ..Default::default()
+    };
+    #[cfg(all(windows, feature = "cubecl-cuda"))]
+    if use_gpu(_gpu_aiming) {
+        engine.aim = Some(desktop_aim);
+    }
+    let started = std::time::Instant::now();
+    let values = trace_fields(
+        r.grid,
+        &r.fields,
+        r.count,
+        r.rings,
+        r.stop,
+        r.stop_only,
+        r.wavelength,
+        &r.meta,
+        &params,
+        &r.positions,
+        &r.inv,
+        &r.rotations,
+        &r.keys,
+        false,
+        &mut engine,
+    );
+    if values.len() != stride * jobs || !values.iter().all(|x| x.is_finite()) {
+        return Err("Invalid spot or singular derivative".to_owned());
+    }
     Ok(SpotResponse {
-        values: groups.into_iter().flat_map(|(_, v)| v).collect(),
-        rayon_workers_observed: observed,
+        values,
+        rayon_workers_observed: engine.workers,
         backend: "native-rust-spot-rayon",
         jobs,
+        accelerator: (engine.accepted_gpu_rays > 0).then_some("cubecl-cuda"),
+        gpu_aimed_rays: engine.accepted_gpu_rays,
+        kernel_ms: started.elapsed().as_secs_f64() * 1000.,
+    })
+}
+
+#[cfg(all(windows, feature = "cubecl-cuda"))]
+fn desktop_aim(rows: &[f64], samples: &[f64]) -> Result<Vec<f64>, String> {
+    checked_device(co_opt_gpu::aim_pupil, rows, samples)
+}
+
+#[cfg(all(windows, feature = "cubecl-cuda"))]
+fn desktop_seed(rows: &[f64], samples: &[f64]) -> Result<Vec<f64>, String> {
+    checked_device(co_opt_gpu::predict_pupil, rows, samples)
+}
+
+#[cfg(all(windows, feature = "cubecl-cuda"))]
+fn checked_device(
+    run: surface_origins::optimizer_spot::AimBatch,
+    rows: &[f64],
+    samples: &[f64],
+) -> Result<Vec<f64>, String> {
+    static FAILURE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if let Some(error) = FAILURE.get() {
+        return Err(error.clone());
+    }
+    run(rows, samples).map_err(|error| {
+        FAILURE.get_or_init(|| {
+            eprintln!("GPU pupil aiming unavailable, using native CPU: {error}");
+            error.clone()
+        });
+        error
     })
 }
 
 #[tauri::command]
-pub async fn run_optimizer_spot_kernel(request: SpotRequest) -> Result<SpotResponse, String> {
-    tauri::async_runtime::spawn_blocking(move || compute(request))
+pub async fn run_optimizer_spot_kernel(
+    request: SpotRequest,
+    gpu_aiming: Option<bool>,
+) -> Result<SpotResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || compute(request, gpu_aiming))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -162,9 +217,16 @@ pub struct SurfaceSpots {
     answers: Vec<serde_json::Value>,
     backend: &'static str,
     rayon_workers_observed: usize,
+    gpu_aimed_rays: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    accelerator: Option<&'static str>,
+    kernel_ms: f64,
 }
 
-fn compute_surface_spots(requests: Vec<String>) -> Result<SurfaceSpots, String> {
+fn compute_surface_spots(
+    requests: Vec<String>,
+    _gpu_aiming: Option<bool>,
+) -> Result<SurfaceSpots, String> {
     use serde_json::Value;
     if !(1..=24).contains(&requests.len())
         || requests.iter().map(String::len).sum::<usize>() > 50 * 1024 * 1024
@@ -191,35 +253,51 @@ fn compute_surface_spots(requests: Vec<String>) -> Result<SurfaceSpots, String> 
             Ok(q)
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let groups: Vec<_> = jobs
-        .into_par_iter()
-        .map(|q| {
-            let answer = surface_origins::surface_v1::execute(&q);
-            (rayon::current_thread_index(), answer)
-        })
-        .collect();
-    let observed = groups
-        .iter()
-        .filter_map(|(id, _)| *id)
-        .collect::<BTreeSet<_>>()
-        .len();
+    let start = std::time::Instant::now();
+    #[cfg(all(windows, feature = "cubecl-cuda"))]
+    let device =
+        use_gpu(_gpu_aiming).then_some(desktop_seed as surface_origins::optimizer_spot::AimBatch);
+    #[cfg(not(all(windows, feature = "cubecl-cuda")))]
+    let device = None;
+    let (answers, observed, gpu_aimed_rays) =
+        surface_origins::surface_v1::spot_batch(&jobs, device);
     Ok(SurfaceSpots {
-        answers: groups.into_iter().map(|(_, answer)| answer).collect(),
+        answers,
+        gpu_aimed_rays,
+        accelerator: (gpu_aimed_rays > 0).then_some("cubecl-cuda"),
+        kernel_ms: start.elapsed().as_secs_f64() * 1000.,
         backend: "native-rust-surface-spot-rayon",
         rayon_workers_observed: observed,
     })
 }
 
 #[tauri::command]
-pub async fn run_optimizer_surface_spots(requests: Vec<String>) -> Result<SurfaceSpots, String> {
-    tauri::async_runtime::spawn_blocking(move || compute_surface_spots(requests))
+pub async fn run_optimizer_surface_spots(
+    requests: Vec<String>,
+    gpu_aiming: Option<bool>,
+) -> Result<SurfaceSpots, String> {
+    tauri::async_runtime::spawn_blocking(move || compute_surface_spots(requests, gpu_aiming))
         .await
         .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
 mod surface_tests {
-    use super::compute_surface_spots;
+    fn compute_surface_spots(requests: Vec<String>) -> Result<super::SurfaceSpots, String> {
+        super::compute_surface_spots(requests, Some(false))
+    }
+
+    #[test]
+    fn gpu_preferences_are_per_run() {
+        #[cfg(all(windows, feature = "cubecl-cuda"))]
+        {
+            assert!(super::use_gpu(Some(true)));
+            assert!(!super::use_gpu(Some(false)));
+            assert_eq!(Some(super::use_gpu(None)), super::optimizer_gpu_default());
+        }
+        #[cfg(not(all(windows, feature = "cubecl-cuda")))]
+        assert_eq!(super::optimizer_gpu_default(), None);
+    }
     use serde_json::{json, Value};
 
     fn spot() -> Value {

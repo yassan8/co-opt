@@ -1865,6 +1865,17 @@ function requirementSteps(rows: any[], wavelength: number, meridian = 'average')
   return steps;
 }
 
+// Freeze only catalog indices. Trial surfaces, spacings and pupil radii
+// stay live, and a different spectrum must go through the full resolver.
+export function requirementTrialMedia(rows:any[], wavelength:number) {
+  if (hasDecenteredGeometry(rows) || rows.some(newShape)) return null;
+  const steps=requirementSteps(rows,wavelength);
+  if(!steps) return null;
+  const media=new Float64Array(rows.length).fill(1);
+  for(let i=1;i<rows.length-1;i++) media[i]=steps[(i-1)*3+2];
+  return media;
+}
+
 // Reuse the prescription resolver for isolated principal planes and for
 // connected lenses (a subsystem need not own an aperture stop).
 export function requirementCardinal(rows: any[], wavelength: number, reverse: any[] | null = null,

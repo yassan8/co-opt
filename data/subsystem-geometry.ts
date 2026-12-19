@@ -3,16 +3,16 @@ import type { Configuration } from './table-configuration';
 import { type OpticalSubsystem, subsystemSurfaces } from './optical-subsystems';
 import { calculateSurfaceOrigins } from '../raytracing/core/ray-tracing';
 
-export function subsystemOrigins(rows: Configuration['opticalSystem']) {
-  return calculateSurfaceOrigins(rows);
+export function subsystemOrigins(rows: Configuration['opticalSystem'], reportExecution=true) {
+  return calculateSurfaceOrigins(rows,reportExecution);
 }
 
-export function subsystemGeometry(config: Configuration, groups: OpticalSubsystem[]) {
+export function subsystemGeometry(config: Configuration, groups: OpticalSubsystem[], {reportExecution=true}={}) {
   const connections = config.subsystemConnections ?? [];
   const frames = new Map<string, { entrance: THREE.Matrix4; exit: THREE.Matrix4; pose: THREE.Matrix4 }>();
   const visiting = new Set<string>();
   const routeFaces = new Map(groups.flatMap(g => g.source === 'route' ? [[g.id, subsystemSurfaces(config, g)] as const] : []));
-  const rowOrigins = new Map(groups.flatMap(g => g.source === 'rows' ? [[g.id, subsystemOrigins(g.rows)] as const] : []));
+  const rowOrigins = new Map(groups.flatMap(g => g.source === 'rows' ? [[g.id, subsystemOrigins(g.rows,reportExecution)] as const] : []));
   const rowFrame = (surface: ReturnType<typeof calculateSurfaceOrigins>[number] | undefined) => {
     if (!surface) return new THREE.Matrix4();
     const r = surface.rotationMatrix, p = surface.origin;

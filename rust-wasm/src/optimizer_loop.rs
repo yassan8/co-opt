@@ -585,7 +585,14 @@ impl EscapeSearch {
         factor: f64,
         floor: f64,
     ) -> bool {
-        if center.is_empty()
+        if !score.is_finite()
+            || !factor.is_finite()
+            || factor <= 0.
+            || !floor.is_finite()
+            || floor < 0.
+            || !width.is_finite()
+            || width <= 0.
+            || center.is_empty()
             || center.len() != scales.len()
             || center.iter().any(|v| !v.is_finite())
             || self
@@ -608,20 +615,70 @@ impl EscapeSearch {
         });
         true
     }
-    pub fn penalty(&self, x: &[f64]) -> f64 {
-        let mut sum = 0.;
+    /// Each minimum contributes its own least-squares residual. Appending
+    /// sqrt(sum(penalties)) instead gives a different Gauss-Newton matrix.
+    /// Layout: total penalty, then one residual (or one gradient row) per well.
+    pub fn terms(&self, x: &[f64], gradient: bool) -> Vec<f64> {
+        if x.iter().any(|v| !v.is_finite()) {
+            return vec![];
+        }
+        let mut out = vec![0.0];
         for m in &self.minima {
             if x.len() != m.center.len() {
-                return f64::NAN;
+                return vec![];
             }
-            let mut d = 0.;
+            let mut d2 = 0.;
             for ((v, c), w) in x.iter().zip(&m.center).zip(&m.widths) {
                 let z = (v - c) / w;
-                d += z * z;
+                d2 += z * z;
             }
-            sum += m.height * (-d).exp();
+            let shape = (-0.5 * d2).exp();
+            let r = m.height.sqrt() * shape;
+            out[0] += m.height * shape * shape;
+            if gradient {
+                for ((v, c), w) in x.iter().zip(&m.center).zip(&m.widths) {
+                    out.push(if r == 0. { 0. } else { -r * ((v - c) / w) / w });
+                }
+            } else {
+                out.push(r);
+            }
         }
-        sum
+        if out.iter().all(|v| v.is_finite()) {
+            out
+        } else {
+            vec![]
+        }
+    }
+    pub fn penalty(&self, x: &[f64]) -> f64 {
+        self.terms(x, false).first().copied().unwrap_or(f64::NAN)
+    }
+
+    /// The gradient vanishes at the centre of a Gaussian. Probe opposite
+    /// sides in normalized coordinates, changing direction on each restart.
+    /// The host still has to restore nonlinear limits and trace the rays.
+    pub fn departure(&self, x: &[f64], bounds: &[f64], trial: u32) -> Vec<f64> {
+        let Some(m) = self.minima.last() else {
+            return vec![];
+        };
+        let n = x.len();
+        if n == 0 || n != m.center.len() || 2 * n != bounds.len() || trial >= 6 {
+            return vec![];
+        }
+        let mut point = x.to_vec();
+        let delta = if trial % 2 == 0 { 1. } else { -1. } * [0.05, 0.02, 0.005][trial as usize / 2];
+        for j in 0..n {
+            let i = (self.minima.len() - 1 + j + trial as usize / 2) % n;
+            let (lo, hi) = (bounds[2 * i], bounds[2 * i + 1]);
+            if lo.is_nan() || hi.is_nan() || lo > hi || !x[i].is_finite() {
+                return vec![];
+            }
+            let proposed = (x[i] + delta * m.widths[i]).clamp(lo, hi);
+            if proposed.is_finite() && (proposed - x[i]).abs() > 1e-12 * m.widths[i] {
+                point[i] = proposed;
+                return point;
+            }
+        }
+        vec![]
     }
 }
 #[cfg(test)]
@@ -647,6 +704,48 @@ mod global_methods {
         let mut s = EscapeSearch::new(3, 4, 0);
         s.complete(1, 2., true);
         assert_eq!(s.next_budget(false), 0);
+    }
+    #[test]
+    fn independent_residuals_and_jacobians() {
+        let mut s = EscapeSearch::new(3, 10, 0);
+        assert!(s.remember(&[2., -1.], &[2., 0.25], 0.5, 16., 0.25, 1.));
+        assert!(s.remember(&[1., -0.5], &[1., 1.], 1., 9., 1., 1.));
+        let x = [1.8, -0.9];
+        let r = s.terms(&x, false);
+        let g = s.terms(&x, true);
+        assert_eq!(r.len(), 3);
+        assert_eq!(g.len(), 5);
+        let expected = 4. * (-0.68f64).exp() + 9. * (-0.8f64).exp();
+        assert!((r[0] - expected).abs() < 1e-13);
+        for i in 0..2 {
+            let (mut a, mut b) = (x, x);
+            let h = 1e-6;
+            a[i] += h;
+            b[i] -= h;
+            let (p, q) = (s.terms(&a, false), s.terms(&b, false));
+            let mut dp = 0.;
+            for j in 0..2 {
+                let grad = g[1 + j * 2 + i];
+                assert!((grad - (p[j + 1] - q[j + 1]) / (2. * h)).abs() < 1e-8);
+                dp += 2. * r[1 + j] * grad;
+            }
+            assert!((dp - (p[0] - q[0]) / (2. * h)).abs() < 1e-8);
+        }
+        assert!(s.terms(&[1.], true).is_empty());
+        assert!(s.terms(&[f64::NAN, 0.], true).is_empty());
+        assert!(s.terms(&[f64::MAX, 0.], true).iter().all(|&a| a == 0.));
+    }
+    #[test]
+    fn exit_stationary_basin_with_bounded_restart() {
+        let mut s = EscapeSearch::new(2, 10, 0);
+        assert!(!s.remember(&[0.], &[1.], 1., f64::NAN, 1., 1.));
+        assert!(s.remember(&[0.], &[1.], 1., 3., 1., 1.));
+        assert_eq!(s.terms(&[0.], true)[1], 0.);
+        assert!(s.departure(&[0.], &[-1., 0.], 0).is_empty());
+        let x = s.departure(&[0.], &[-1., 0.], 1)[0];
+        assert!(x < 0. && x >= -1.);
+        assert!(s.penalty(&[x]) + x * x < s.penalty(&[0.]));
+        assert!(s.departure(&[0.], &[1., -1.], 1).is_empty());
     }
     #[test]
     fn gaussian_minima() {

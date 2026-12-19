@@ -2875,7 +2875,8 @@ export async function showTransverseAberrationDiagram(options: any = {}): Promis
         await plotTransverseAberration(containerTarget, mergedAberrationData, {
             objectRows,
             title: 'TRANSVERSE RAY ABERRATIONS',
-            fixedScaleMm: 0.05,
+            autoScaleFloorMm: 0.05,
+            fixedScaleMm: options.fixedScaleMm,
         });
         try { onProgress?.({ percent: 100, message: 'Done' }); } catch (_) {}
         console.log('✅ Transverse aberration diagram generated successfully');

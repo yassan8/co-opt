@@ -84,6 +84,8 @@ async function verifyOptimizer({ triplet, iterations, grid, mac }) {
     before, after: await labels(), command, accepted,
     renderFrames: document.querySelectorAll('iframe[data-coopt-window="render"]').length,
     device: compute.dataset.device, cuda: compute.dataset.cuda, label: compute.textContent,
+    gpuToggle: child.document.querySelector('[data-coopt-gpu-aim]')?.checked ?? null,
+    gpuCount: child.document.querySelector('[data-coopt-gpu-aimed]')?.dataset.cooptGpuAimed ?? null,
     execution: child.__cooptExecutionReport,
     profile: child.OptimizationMVP?.getLastProfile?.()?.compute,
     adFallback: child.OptimizationMVP?.getLastProfile?.()?.adFallbackReason,

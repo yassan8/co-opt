@@ -47,7 +47,7 @@ function RunTime({ running, elapsed }: Pick<Props, 'running' | 'elapsed'>) {
 }
 
 const names: Record<string, string> = {
-  'kkt-sqp': 'KKT-SQP', kkt: 'AL + GN', 'global-al': 'Global AL',
+  'kkt-sqp': 'KKT-SQP', kkt: 'AL + GN', 'global-sqp': 'SQP + Escape', 'global-al': 'Global AL',
   'global-lm': 'Global LM', lm: 'LM', cd: 'CD',
 };
 
@@ -79,7 +79,7 @@ export function OptimizerPanel(p: Props) {
     window.frameElement?.dispatchEvent(new CustomEvent(optimizerViewEvent, { bubbles: true, detail: next }));
   };
   const progress = Math.round(p.percent);
-  const method = p.method==='shape-sqp' ? t('KKT-SQP (coefficient trial)') : names[p.method] || p.method;
+  const method = p.method==='global-search' ? t('Global Search (KKT-SQP)') : p.method==='shape-sqp' ? t('KKT-SQP (coefficient trial)') : names[p.method] || p.method;
   return <div className="analysis-window-page optimize-progress-page" data-analysis-kind="optimize"
     data-optimizer-view={compact ? 'monitor' : 'settings'}>
     <div className="optimize-toolbar">

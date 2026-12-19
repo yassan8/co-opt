@@ -6,12 +6,15 @@ import {invokeSurfaceSync} from './surface-kernel.mjs';
 // Preserve the same stop, chief reference and clipping convention after
 // changing the type of a surface. Unversioned data outside this subset
 // continues through its original evaluator (e.g. finite conjugates, tilted
-// frames, auxiliary apertures, curved detectors and angular fields).
+// frames, auxiliary apertures, curved detectors and angles without a saved aiming rule).
 export function usesSurfaceSpot(rows,fields) {
   if (!Array.isArray(rows)) return false;
   if (rows.some(newShape)) return true;
+  const aimAtStop=rows.some(r=>r && isStopRow(r) && r.rayAiming==='stop');
+  const supported=f=>/^imageheight$/i.test(String(f?.position??'').trim())
+    || (aimAtStop && /^(angle|fieldangle)$/i.test(String(f?.position??'').trim()));
   if (rows.length<3 || !Array.isArray(fields) || !fields.length ||
-      !fields.every(f=>String(f?.position??'').trim().toLowerCase()==='imageheight') ||
+      !fields.every(supported) ||
       !/^(inf(inity)?|∞)$/i.test(String(rows[0]?.thickness).trim())) return false;
   const detector=rows.at(-1);
   if (!/^image$/i.test(detector?.['object type']) ||

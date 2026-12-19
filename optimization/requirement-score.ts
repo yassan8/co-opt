@@ -104,6 +104,8 @@ export function observeRequirementScore({host, readProject, finished, stopped, p
             await current.editor.evaluateAndUpdateNow({reason:'optimize-window-prerun', forceSilent:true, silent:true});
           }
           rows = current.editor.getData();
+        } else if (host.__cooptDisplayRequirements) {
+          rows = await host.__cooptDisplayRequirements(rows, current.key);
         } else if (host.__cooptEvaluateCommittedRequirements) {
           rows = await host.__cooptEvaluateCommittedRequirements(rows);
         }

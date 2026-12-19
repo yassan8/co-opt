@@ -84,6 +84,25 @@ export class EscapeSearch {
         return ret !== 0;
     }
     /**
+     * The gradient vanishes at the centre of a Gaussian. Probe opposite
+     * sides in normalized coordinates, changing direction on each restart.
+     * The host still has to restore nonlinear limits and trace the rays.
+     * @param {Float64Array} x
+     * @param {Float64Array} bounds
+     * @param {number} trial
+     * @returns {Float64Array}
+     */
+    departure(x, bounds, trial) {
+        const ptr0 = passArrayF64ToWasm0(x, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(bounds, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.escapesearch_departure(this.__wbg_ptr, ptr0, len0, ptr1, len1, trial);
+        var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v3;
+    }
+    /**
      * @param {number} loops
      * @param {number} inner
      * @param {number} total
@@ -128,6 +147,22 @@ export class EscapeSearch {
         const len1 = WASM_VECTOR_LEN;
         const ret = wasm.escapesearch_remember(this.__wbg_ptr, ptr0, len0, ptr1, len1, width, score, factor, floor);
         return ret !== 0;
+    }
+    /**
+     * Each minimum contributes its own least-squares residual. Appending
+     * sqrt(sum(penalties)) instead gives a different Gauss-Newton matrix.
+     * Layout: total penalty, then one residual (or one gradient row) per well.
+     * @param {Float64Array} x
+     * @param {boolean} gradient
+     * @returns {Float64Array}
+     */
+    terms(x, gradient) {
+        const ptr0 = passArrayF64ToWasm0(x, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.escapesearch_terms(this.__wbg_ptr, ptr0, len0, gradient);
+        var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v2;
     }
 }
 if (Symbol.dispose) EscapeSearch.prototype[Symbol.dispose] = EscapeSearch.prototype.free;
@@ -284,6 +319,39 @@ export class OptimizerLoop {
         return ret !== 0;
     }
     /**
+     * Solve a damped Gauss-Newton model with multiplier updates and box
+     * constraints. The optical host verifies the nonlinear point separately.
+     * @param {Float64Array} x
+     * @param {Float64Array} bounds
+     * @param {Float64Array} h
+     * @param {Float64Array} g
+     * @param {number} damping
+     * @param {Float64Array} j
+     * @param {Float64Array} c
+     * @param {Uint32Array} pairs
+     * @returns {Float64Array}
+     */
+    static bounded_al(x, bounds, h, g, damping, j, c, pairs) {
+        const ptr0 = passArrayF64ToWasm0(x, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(bounds, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArrayF64ToWasm0(h, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passArrayF64ToWasm0(g, wasm.__wbindgen_malloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ptr4 = passArrayF64ToWasm0(j, wasm.__wbindgen_malloc);
+        const len4 = WASM_VECTOR_LEN;
+        const ptr5 = passArrayF64ToWasm0(c, wasm.__wbindgen_malloc);
+        const len5 = WASM_VECTOR_LEN;
+        const ptr6 = passArray32ToWasm0(pairs, wasm.__wbindgen_malloc);
+        const len6 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_bounded_al(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, damping, ptr4, len4, ptr5, len5, ptr6, len6);
+        var v8 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v8;
+    }
+    /**
      * @param {number} x
      * @param {number} h
      * @param {number} low
@@ -416,6 +484,60 @@ export class OptimizerLoop {
         return v4;
     }
     /**
+     * Rank *projected*, optically traced starts. Ignore solutions already
+     * visited. Within 2% of the best measured score, prefer a start farther
+     * from previous solutions. This preference never changes winner scoring.
+     * @param {Float64Array} scales
+     * @param {Float64Array} history
+     * @param {Float64Array} points
+     * @param {Float64Array} scores
+     * @returns {Float64Array}
+     */
+    static global_start_choice(scales, history, points, scores) {
+        const ptr0 = passArrayF64ToWasm0(scales, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(history, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArrayF64ToWasm0(points, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passArrayF64ToWasm0(scores, wasm.__wbindgen_malloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_global_start_choice(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+        var v5 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v5;
+    }
+    /**
+     * control = [one-based restart number, sequence seed]. The first
+     * proposal explores the box where both limits are given. Half-bounded
+     * and unbounded axes always use the selected span. Subsequent starts
+     * alternate the incumbent and the original, with narrower windows to
+     * keep points available on very small feasible islands.
+     * @param {Float64Array} origin
+     * @param {Float64Array} best
+     * @param {Float64Array} scales
+     * @param {Float64Array} bounds
+     * @param {number} span
+     * @param {Uint32Array} control
+     * @returns {Float64Array}
+     */
+    static global_start_pool(origin, best, scales, bounds, span, control) {
+        const ptr0 = passArrayF64ToWasm0(origin, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(best, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArrayF64ToWasm0(scales, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passArrayF64ToWasm0(bounds, wasm.__wbindgen_malloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ptr4 = passArray32ToWasm0(control, wasm.__wbindgen_malloc);
+        const len4 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_global_start_pool(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, span, ptr4, len4);
+        var v6 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v6;
+    }
+    /**
      * @param {boolean} reusable
      * @param {boolean} secant
      * @param {boolean} forced
@@ -542,6 +664,38 @@ export class OptimizerLoop {
         return ret !== 0;
     }
     /**
+     * Project onto linearized half-spaces in the scaled coordinates.
+     * A signed pair for an equality contributes one hyperplane.
+     * @param {Float64Array} x
+     * @param {Float64Array} bounds
+     * @param {Float64Array} scales
+     * @param {Float64Array} j
+     * @param {Float64Array} c
+     * @param {Float64Array} inward
+     * @param {Uint32Array} pairs
+     * @returns {Float64Array}
+     */
+    static project_limits(x, bounds, scales, j, c, inward, pairs) {
+        const ptr0 = passArrayF64ToWasm0(x, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(bounds, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArrayF64ToWasm0(scales, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passArrayF64ToWasm0(j, wasm.__wbindgen_malloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ptr4 = passArrayF64ToWasm0(c, wasm.__wbindgen_malloc);
+        const len4 = WASM_VECTOR_LEN;
+        const ptr5 = passArrayF64ToWasm0(inward, wasm.__wbindgen_malloc);
+        const len5 = WASM_VECTOR_LEN;
+        const ptr6 = passArray32ToWasm0(pairs, wasm.__wbindgen_malloc);
+        const len6 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_project_limits(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6);
+        var v8 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v8;
+    }
+    /**
      * @param {number} best
      * @param {number} plus
      * @param {number} minus
@@ -572,6 +726,44 @@ export class OptimizerLoop {
         const len3 = WASM_VECTOR_LEN;
         const ret = wasm.optimizerloop_relinearize(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
         return ret !== 0;
+    }
+    /**
+     * When the KKT direction fails the optical filter, use an augmented
+     * Lagrangian solve on the same local model. Change the relative
+     * regularization by one decade before requesting more optical probes.
+     * @param {Float64Array} x
+     * @param {Float64Array} bounds
+     * @param {Float64Array} h
+     * @param {Float64Array} g
+     * @param {number} damping
+     * @param {Float64Array} j
+     * @param {Float64Array} c
+     * @param {Uint32Array} pairs
+     * @param {Float64Array} scales
+     * @param {number} radius
+     * @returns {Float64Array}
+     */
+    static sqp_recovery(x, bounds, h, g, damping, j, c, pairs, scales, radius) {
+        const ptr0 = passArrayF64ToWasm0(x, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(bounds, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArrayF64ToWasm0(h, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passArrayF64ToWasm0(g, wasm.__wbindgen_malloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ptr4 = passArrayF64ToWasm0(j, wasm.__wbindgen_malloc);
+        const len4 = WASM_VECTOR_LEN;
+        const ptr5 = passArrayF64ToWasm0(c, wasm.__wbindgen_malloc);
+        const len5 = WASM_VECTOR_LEN;
+        const ptr6 = passArray32ToWasm0(pairs, wasm.__wbindgen_malloc);
+        const len6 = WASM_VECTOR_LEN;
+        const ptr7 = passArrayF64ToWasm0(scales, wasm.__wbindgen_malloc);
+        const len7 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_sqp_recovery(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, damping, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, radius);
+        var v9 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v9;
     }
     /**
      * @param {number} backtracks
@@ -1712,6 +1904,23 @@ export function requirement_curve(samples, mode, coordinate) {
 }
 
 /**
+ * Intercept through the two smallest positive field coordinates. Repeat
+ * on the shifted data to preserve the display convention at floating-point
+ * precision. Input pairs are field and percent. Missing data stay missing.
+ * Return [offset,residual,x1,y1,x2,y2,corrected values...].
+ * @param {Float64Array} samples
+ * @returns {Float64Array}
+ */
+export function requirement_distortion_shift(samples) {
+    const ptr0 = passArrayF64ToWasm0(samples, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_distortion_shift(ptr0, len0);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
  * @param {Float64Array} rows
  * @param {number} op
  * @param {number} start
@@ -1833,6 +2042,29 @@ export function requirement_paraxial(steps, stop, diameter, object, image_gap) {
 }
 
 /**
+ * Process a whole SQP probe, sharing one packed prescription. Rows consist
+ * of [dimension code or -1, maximum flag or measured value, comparison,
+ * target, tolerance, effective weight, hard flag, start, end, height].
+ * The first block of output
+ * contains the scaled residual for each measurement. It is followed by the
+ * signed feasibility rows in the same order as the full merit evaluator.
+ * Empty output always means "retry with full evaluation", never feasible.
+ * @param {Float64Array} rows
+ * @param {Float64Array} items
+ * @returns {Float64Array}
+ */
+export function requirement_probes(rows, items) {
+    const ptr0 = passArrayF64ToWasm0(rows, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(items, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_probes(ptr0, len0, ptr1, len1);
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
+}
+
+/**
  * A calibration interval with an invalid endpoint cannot bridge a missing
  * measurement. Null heights use NaN on the numeric wire, never zero.
  * @param {Float64Array} calibration
@@ -1851,6 +2083,52 @@ export function requirement_profile(calibration, samples, width, height, gap) {
     var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
     return v3;
+}
+
+/**
+ * The caller verifies the mapping and the nominal constraints first.
+ * Returns [feasible, projected steps, evaluated points, ...solution].
+ * Empty means retry in the general evaluator, including on any lost ray.
+ * A stalled step or exhausted pass budget has a distinct negative result.
+ * @param {Float64Array} rows
+ * @param {Float64Array} media
+ * @param {Float64Array} fields
+ * @param {Float64Array} items
+ * @param {Uint32Array} mapping
+ * @param {Float64Array} trial
+ * @param {number} wavelength_um
+ * @param {Float64Array} bounds
+ * @param {Float64Array} scales
+ * @param {Float64Array} initial
+ * @param {Uint32Array} pairs
+ * @param {number} passes
+ * @returns {Float64Array}
+ */
+export function requirement_restore(rows, media, fields, items, mapping, trial, wavelength_um, bounds, scales, initial, pairs, passes) {
+    const ptr0 = passArrayF64ToWasm0(rows, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(media, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayF64ToWasm0(fields, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayF64ToWasm0(items, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ptr4 = passArray32ToWasm0(mapping, wasm.__wbindgen_malloc);
+    const len4 = WASM_VECTOR_LEN;
+    const ptr5 = passArrayF64ToWasm0(trial, wasm.__wbindgen_malloc);
+    const len5 = WASM_VECTOR_LEN;
+    const ptr6 = passArrayF64ToWasm0(bounds, wasm.__wbindgen_malloc);
+    const len6 = WASM_VECTOR_LEN;
+    const ptr7 = passArrayF64ToWasm0(scales, wasm.__wbindgen_malloc);
+    const len7 = WASM_VECTOR_LEN;
+    const ptr8 = passArrayF64ToWasm0(initial, wasm.__wbindgen_malloc);
+    const len8 = WASM_VECTOR_LEN;
+    const ptr9 = passArray32ToWasm0(pairs, wasm.__wbindgen_malloc);
+    const len9 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_restore(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, wavelength_um, ptr6, len6, ptr7, len7, ptr8, len8, ptr9, len9, passes);
+    var v11 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v11;
 }
 
 /**
@@ -1924,6 +2202,26 @@ export function requirement_statistics(data, mode) {
 }
 
 /**
+ * Evaluate all measured operands of one optimizer point in a single call.
+ * Layout per slot: current, comparison (0/1/2), target, tolerance, weight,
+ * hard (0/1), condition group (0..N). Enumerate groups in encounter order.
+ * Non-finite currents are failed trials. Invalid settings reject the request.
+ * Output: squared cost, sum of worst linear contributions per condition,
+ * N triples (amount, contribution, residual), then signed hard constraints.
+ * @param {Float64Array} rows
+ * @param {number} penalty
+ * @returns {Float64Array}
+ */
+export function requirement_sweep(rows, penalty) {
+    const ptr0 = passArrayF64ToWasm0(rows, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_sweep(ptr0, len0, penalty);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
  * Per line: weight, chief x/y, unit field direction x/y, followed by
  * (real, imaginary, diffraction limit) for every tangential then sagittal
  * frequency. Shift each OTF to the same origin before summing.
@@ -1940,6 +2238,39 @@ export function requirement_transfer(data, freq) {
     var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
     return v3;
+}
+
+/**
+ * Rows use requirement_geometry's 16-element stride. Media are indexed
+ * by row (including object and detector). Mapping is stop, focus flag,
+ * then three possible columns per row: radius, gap, clear semidiameter.
+ * One slot per input point. Non-finite slots are retried independently.
+ * @param {Float64Array} rows
+ * @param {Float64Array} media
+ * @param {Float64Array} fields
+ * @param {Float64Array} items
+ * @param {Uint32Array} mapping
+ * @param {Float64Array} points
+ * @param {number} wavelength_um
+ * @returns {Float64Array}
+ */
+export function requirement_trials(rows, media, fields, items, mapping, points, wavelength_um) {
+    const ptr0 = passArrayF64ToWasm0(rows, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(media, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayF64ToWasm0(fields, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayF64ToWasm0(items, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ptr4 = passArray32ToWasm0(mapping, wasm.__wbindgen_malloc);
+    const len4 = WASM_VECTOR_LEN;
+    const ptr5 = passArrayF64ToWasm0(points, wasm.__wbindgen_malloc);
+    const len5 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_trials(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, wavelength_um);
+    var v7 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v7;
 }
 
 /**

@@ -9,6 +9,7 @@ use super::{
     intersect::Ray,
     issue,
     shape::{Base, Component},
+    spatial::I,
     train::{Face, Field, Placement, System},
     Result,
 };
@@ -84,6 +85,54 @@ pub(super) struct Probe {
     tied: bool,
     outside_extension: bool,
 }
+// At every real point of a pure conic graph, z has the sign of c.
+// Project the ray to z=0. If it is outside the circular opening there
+// and moves strictly farther from its centre on the sag side, it cannot
+// meet the clear face. No extrapolated intercept contributes to a spot.
+// The inexpensive test rejects typical interior rays. For a possible
+// miss, use outward-rounded intervals for both radius and radial slope.
+pub(super) fn outside_on_sag_side<const N: usize>(f: &Face, ray: Ray<N>, x: &[D<N>]) -> Option<XY> {
+    let (Base::Conic { c, k }, Some(ap)) = (&f.shape.base, &f.aperture) else {
+        return None;
+    };
+    let dz = ray.d[2].x;
+    let c = x[*c].x;
+    if !f.default_range || !f.shape.comps.is_empty() || dz <= 1e-8 || c == 0. {
+        return None;
+    }
+    let r = x[ap.outer].x;
+    let t = -ray.o[2].x / dz;
+    let p = [0, 1].map(|j| ray.o[j].x + t * ray.d[j].x);
+    let [u, v] = [0, 1].map(|j| p[j] - ap.center[j]);
+    if u * u + v * v <= r * r || t < 0. || t > f.range.hi {
+        return None;
+    }
+    let far = r + ap.center[0].hypot(ap.center[1]);
+    if !(1. - (1. + x[*k].x) * (far * c).powi(2) > 1e-10) {
+        return None;
+    }
+    let ti = I::point(-ray.o[2].x) * I::point(dz).inv();
+    let [a, b] =
+        [0, 1].map(|j| I::point(ray.o[j].x) + ti * I::point(ray.d[j].x) - I::point(ap.center[j]));
+    let slope = a * I::point(ray.d[0].x) + b * I::point(ray.d[1].x);
+    let guard = 32. * f.range.tol(t);
+    if !(if c > 0. {
+        slope.0 > guard
+    } else {
+        slope.1 < -guard
+    }) {
+        return None;
+    }
+    let lower = |z: I| {
+        if z.zero() {
+            0.
+        } else {
+            z.0.abs().min(z.1.abs())
+        }
+    };
+    (lower(a).hypot(lower(b)) > r + guard).then_some(p)
+}
+
 // Adjacent sag graphs can cross *outside* the clear glass. On a forward
 // NO_HIT, return an exterior point for bracketing or a stop solve.
 // It is never a transmitted event or a segment of the optical path.
@@ -137,6 +186,10 @@ impl Probe {
     ) -> bool {
         if i < self.skip && i != self.last {
             return false;
+        }
+        if let Some(xy) = outside_on_sag_side(f, ray, x) {
+            self.outside_extension = true;
+            return self.visit(i, f, xy, x);
         }
         let Some(hit) = exterior_conic(f, ray, x, &mut Tape::values()) else {
             return false;

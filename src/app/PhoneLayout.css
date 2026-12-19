@@ -10,7 +10,7 @@ html[data-phone] { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
   --touch-ink:var(--ui-fg,#1d3654);
 }
 [data-phone] .win-mdi-shell .win-mdi-body {grid-template: minmax(0,1fr) / minmax(0,1fr);transition:none;}
-[data-phone] .win-mdi-shell :is(.win-tree-panel,.win-statusbar,.win-mdi-resizeHandle,[data-wide-menu]) {display:none;}
+[data-phone] .win-mdi-shell :is(.win-tree-panel,.win-mdi-resizeHandle,[data-wide-menu]) {display:none;}
 [data-phone] .win-mdi-shell .win-mdi-desktop {min-width:0;overflow:hidden;}
 [data-phone] .win-mdi-desktop > .win-mdi-window {
   display:flex;flex-direction:column;
@@ -37,7 +37,10 @@ html[data-phone] { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
   max-height:calc(100dvh - 52px - env(safe-area-inset-top));overflow:auto;box-sizing:border-box;
 }
 [data-phone] .win-menubar .app-shell__menu .app-shell__menuPanel > .app-shell__menuAction {white-space:normal;height:auto;overflow-wrap:anywhere;}
+[data-phone] .win-statusbar {padding:3px 10px; gap:0;}
+[data-phone] .win-statusbar > .win-statusbar-pane:not(.requirements-total) {display:none;}
 .phone-nav {
+  order:1;
   display:grid;grid-template-columns:repeat(5,minmax(0,1fr));flex:none;
   padding-bottom:env(safe-area-inset-bottom);border-top:1px solid var(--touch-line);background:var(--ui-panel,#fff);
 }

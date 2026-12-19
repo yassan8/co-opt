@@ -1,5 +1,6 @@
+import { prepareSeries, type TrialContext, type Dimensions } from './trial-series.ts';
 import { paraxialLimitKeys, focusGapIndex } from './spot-jacobian';
-import { rustScore } from '../rust-wasm/ts/requirement-kernels';
+import { dimensionOperations, limitCode, primaryMetricKeys, requirementWasm, usedRequirementKernel } from '../rust-wasm/ts/requirement-kernels';
 
 type Limit = { req: any; scenarioId?: string; scenarioWeight?: number };
 type Request = {
@@ -9,16 +10,24 @@ type Request = {
   limits: Limit[];
   measure: (req: any, rows: any[]) => Record<string, number> | null;
   distortion: (req:any, rows:any[]) => Promise<number>;
+  dimensions?:(rows:any[])=>Dimensions|null;
+  series?: TrialContext;
 };
 
 // Feasibility restoration can try dozens of small displacements per step.
 // A fixed, direct set of cells needs only one private prescription and one
 // call to the usual Rust paraxial kernel per wavelength at each trial point.
-export function prepareTrialLimits(x: number[], {variables,config,project,limits,measure,distortion}: Request) {
+export function prepareTrialLimits(x: number[], {variables,config,project,limits,measure,distortion,dimensions,series}: Request) {
+  const dimension = (key:string) => Object.prototype.hasOwnProperty.call(dimensionOperations,key);
+  const hasDimensions = limits.some(({req}) => dimension(req.operand));
   if (!limits.length || limits.some(({req,scenarioId,scenarioWeight}) =>
-    !!scenarioId || !req.enabled || !['EFL','FNO_IMG','ENPD','DIST'].includes(req.operand)
+    !!scenarioId || !req.enabled || (!primaryMetricKeys.includes(req.operand) && req.operand!=='DIST'
+      && !(dimensions && dimension(req.operand)))
+    || !['=','<=','>='].includes(req.op)
+    || (req.configId && String(req.configId)!==config)
     || Number(req.weight ?? 1) <= 0 || Number(scenarioWeight ?? 1) <= 0
-    || [req.param2,req.param3,req.param4].some(p => String(p ?? '').trim())
+    || (!dimension(req.operand) && !!String(req.param2??'').trim())
+    || [req.param3,req.param4,req.param5].some(p => String(p ?? '').trim())
     || String(req.param1 ?? '').toUpperCase() === 'ALL_WEIGHTED')) return null;
   const source = project(x)?.[config];
   if (!source) return null;
@@ -26,44 +35,97 @@ export function prepareTrialLimits(x: number[], {variables,config,project,limits
   if (source.some((row,i) =>
       !['spherical','standard','sphere'].includes(String(row.surfType || row.type || 'Spherical').toLowerCase())
       || Object.entries(row.lensCellControls ?? {}).some(([key,c]:[string,any]) => c?.mode && !['F','V'].includes(c.mode)
-        && !(i===focus && key==='thickness')))) return null;
+        && !(i===focus && key==='thickness') && !(key==='semidia' && c.mode==='A')))) return null;
   // Only paraxial power, pupil and effective focal length are independent
   // of the final gap. When DIST is present project the *whole* prescription
   // at every probe so the chief ray lands on the solved image plane.
-  const traceDistortion = limits.some(({req}) => req.operand==='DIST');
-  const keys = paraxialLimitKeys(variables, x, source, config, project);
+  const useProjection = limits.some(({req}) => !['EFL','FNO_IMG','ENPD'].includes(req.operand));
+  // Reprojected probes do not write lens cells and require no inverse mapping.
+  const keys = useProjection ? [] : paraxialLimitKeys(variables, x, source, config, project);
   if (!keys) return null;
   const rows = source.map(row=>({...row}));
   const cells = keys.map((key,i)=>({row:rows[Math.floor(key/3)], key:variables[i].key}));
   const inputs = limits.map(({req,scenarioWeight})=>({
+    geometry:dimension(req.operand),
     req:{...req,configId:config}, wl:String(req.param1 ?? ''),
     weight:Number(req.weight ?? 1)*Number(scenarioWeight ?? 1),
     target:Number(req.target ?? 0), tol:Math.max(0,Number(req.tol ?? 0)),
   }));
-  return async (values: number[]) => {
+  const failed=(reason:string)=>{series?.count('trialMiss'+reason);return null;};
+  const direct = async (values: number[], includeResiduals=false) => {
     if (values.length !== x.length || !values.every(Number.isFinite)) return null;
-    const data = traceDistortion ? project(values)?.[config] : rows;
-    if (!data) return null;
-    if (!traceDistortion) for (let i=0;i<cells.length;i++) cells[i].row[cells[i].key]=values[i];
+    const data = useProjection ? project(values)?.[config] : rows;
+    if (!data) return failed('Projection');
+    if (!useProjection) for (let i=0;i<cells.length;i++) cells[i].row[cells[i].key]=values[i];
     const edges = new Map<string,number>();
     const spectra = new Map<string,Record<string,number>>();
-    const residuals:number[] = [];
-    for (const {req,wl,weight,target,tol} of inputs) {
+    const packed = hasDimensions ? dimensions?.(data) : {data:new Float64Array(),select:()=>null};
+    if (!packed) return failed('Dimensions');
+    const items=new Float64Array(inputs.length*10);
+    for (const [i,{req,wl,weight,target,tol,geometry}] of inputs.entries()) {
       let value:number;
-      if (req.operand==='DIST') {
+      const selection=geometry ? packed.select(req) : null;
+      if (geometry) {
+        if(!selection) return null;
+        value=Number(selection.maximum);
+      } else if (req.operand==='DIST') {
         value=edges.get(wl) ?? await distortion(req,data);
-        if (!Number.isFinite(value) || Math.abs(value)>=1e9) return null;
+        // An untraceable chief ray invalidates this correction. An empty
+        // residual vector stops the projection. Null requests the full
+        // evaluator for unsupported or singular prescriptions.
+        if (Number.isNaN(value)) return [];
+        if (!Number.isFinite(value) || Math.abs(value)>=1e9) return failed('Field');
         edges.set(wl,value);
       } else {
         const metrics = spectra.get(wl) ?? measure(req,data);
-        if (!metrics) return null;
+        if (!metrics) {
+          // A clipped aperture step can land on the open lower bound
+          // (the smallest positive float). If even its inverse overflows
+          // the pupil has collapsed. Backtrack this trial; no fallback
+          // ray fan can recover a finite F-number at that pupil.
+          const stop=data.find(row=>row['object type']==='Stop');
+          const diameter=2*Number(stop?.semidia);
+          if (diameter>0 && !Number.isFinite(1/diameter) && inputs.some(q=>q.req.operand==='FNO_IMG')) {
+            series?.count('kktCollapsedPupils');
+            return [];
+          }
+          return failed('Power');
+        }
         spectra.set(wl,metrics);
         value=metrics[req.operand];
       }
-      const result = rustScore(value,req.op,target,tol,weight);
-      if (!result?.constraints.every(Number.isFinite)) return null;
-      for (const signed of result.constraints) residuals.push(Math.sqrt(weight)*signed);
+      items.set([selection?.op ?? -1,value,limitCode(req.op),target,tol,weight,1,
+        selection?.start??0,selection?.end??0,selection?.height??0],10*i);
     }
-    return residuals;
+    const result=requirementWasm()?.requirement_probes?.(packed.data,items);
+    if (!result || result.length<=inputs.length) return failed('Constraint');
+    usedRequirementKernel('probes');
+    return Array.from(includeResiduals ? result : result.subarray(inputs.length));
   };
+  const mapping=series && useProjection ? paraxialLimitKeys(variables,x,source,config,project) : null;
+  const dims=mapping && dimensions?.(source);
+  let batch=series && mapping && dims && prepareSeries(series,source,dims,mapping,focus,inputs,limitCode);
+  let checked=false;
+  const evaluate=async (values:number[],all=false)=>{
+    if (!batch) return direct(values,all);
+    if (!checked) {
+      // Gate the batch with both residuals and signed limits from the
+      // ordinary path. The caller checks the latter against a full trace.
+      const observed=await direct(values,true);
+      const proposed=batch([values],true)?.[0];
+      if(!proposed || !observed || observed.length!==proposed.length ||
+          observed.some((v,i)=>!Number.isFinite(v) || Math.abs(v-proposed[i])>1e-10+1e-12*Math.abs(v))) {
+        batch=null;
+        series?.count('rustTrialMismatches');
+      }
+      checked=true;
+      return all || !observed ? observed : observed.slice(inputs.length);
+    }
+    const fast=batch([values],all)?.[0];
+    return fast ?? direct(values,all);
+  };
+  evaluate.batch=(points:number[][],all=false)=>checked && batch ? batch(points,all) : null;
+  evaluate.restore=(...args:Parameters<import('./trial-series').Restoration>)=>
+    checked && batch ? batch.restore(...args) : undefined;
+  return evaluate;
 }

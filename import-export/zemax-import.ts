@@ -41,6 +41,18 @@ function invertCurvatureToRadius(curv) {
   return raw;
 }
 
+// OpTaliX reference §13.6. The digits before the point are the
+// fractional part of nd. Older prescriptions can include a fourth digit.
+// Decode only GLA records so plain co-opt indices and Zemax GLAS survive.
+function otxModelGlass(name: string) {
+  const explicit = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(name);
+  const mil = /^(\d{3,4})\.(\d{3})$/.exec(name) ?? /^(\d{3})(\d{3})$/.exec(name);
+  if (!explicit && !mil) return null;
+  const nd = explicit ? Number(explicit[1]) : Number('1.' + mil![1]);
+  const vd = explicit ? Number(explicit[2]) : Number(mil![2]) / 10;
+  return Number.isFinite(nd) && nd > 1 && Number.isFinite(vd) && vd > 0 ? {nd,vd} : null;
+}
+
 function normalizeImportedMaterialName(material) {
   const s = String(material ?? '').trim();
   if (s === '') return '';
@@ -236,6 +248,9 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
   /** @type {null|number} */
   let otxPrimaryWavelengthIndex = null;
   let otxImageSurfaceIndex = null;
+  let otxFieldType = null;
+  let otxLists = false;
+  let physicalStopAim = false;
   const otxXCurvatures = new Map();
   const otxNonzeroAspheres = new Set();
   /** @type {null|'XFLN'|'YFLN'|'WWGT'|'FWGT'} */
@@ -338,7 +353,12 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
       continue;
     }
 
+    if (key === 'RAIM' && currentSurf === null) {
+      physicalStopAim = /^(2|STO)$/i.test(String(tokens[1] ?? ''));
+      continue;
+    }
     if (key === 'FTYP') {
+      if (tokens.length === 2) otxFieldType = parseNumberOrNull(tokens[1]);
       // Minimal handling: co-opt export uses token[3] == 2 for Angle.
       // OpTaliX/Zemax-style `FTYP 2 0` stores field coordinates as image heights.
       const t3 = parseNumberOrNull(tokens[3]);
@@ -352,7 +372,7 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
           fieldPositionFromFTYP = 'ImageHeight';
           continue;
         }
-        // OpTaliX uses FTYP 4 for angle fields in many exported files.
+        // Legacy combined headers. OpTaliX field lists are resolved below.
         if ((t1 !== null && Math.trunc(t1) === 4) || (t3 !== null && Math.trunc(t3) === 4)) {
           fieldPosition = 'Angle';
           fieldPositionFromFTYP = 'Angle';
@@ -380,6 +400,16 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
       return { index: ii, value: val };
     };
 
+    // FLDX and FLDY are lists even with just two nonzero entries.
+    // Map wrapped lines to the existing field continuation logic.
+    if (key === 'FLDX' || key === 'FLDY') {
+      otxLists = true;
+      const list = parseFieldList(tokens);
+      lastSystemListKey = key === 'FLDX' ? 'XFLN' : 'YFLN';
+      if (key === 'FLDX') fieldXs.push(...list);
+      else fieldYs.push(...list);
+      continue;
+    }
     if (key === 'XFLN') {
       lastSystemListKey = 'XFLN';
       if (tokens.length === 3) {
@@ -589,7 +619,15 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
     if (key === 'GLA') {
       const row = ensureRow(rows, currentSurf);
       const name = String(tokens[1] ?? '').trim();
-      row.material = normalizeImportedMaterialName(name);
+      const model = otxModelGlass(name);
+      if (model) {
+        row.material = String(model.nd);
+        row.rindex = model.nd;
+        row.abbe = model.vd;
+        addIssue('info', `S${currentSurf} GLA ${name}: nd=${model.nd}, Vd=${model.vd}. Dispersion approximated from nd/Vd.`);
+      } else {
+        row.material = normalizeImportedMaterialName(name);
+      }
       continue;
     }
 
@@ -845,6 +883,11 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
     }
   }
   markDefaultsForObjectAndImage(rows);
+  // Retain the physical targeting convention after a project round trip.
+  if (physicalStopAim) {
+    const stop = rows.find(row => row?.['object type'] === 'Stop');
+    if (stop) stop.rayAiming = 'stop';
+  }
 
   // If no stop surface is defined in the import, place a Stop right after Object (Surf 1).
   if (Array.isArray(rows) && rows.length > 0) {
@@ -918,6 +961,15 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
   const objectRows = [];
   const fieldCount = Math.max(fieldXs.length, fieldYs.length, fieldWs.length);
   if (fieldCount > 0) {
+    if (otxLists && otxFieldType !== null) {
+      if (otxFieldType === 1) fieldPosition = 'Angle';
+      if (otxFieldType === 2) fieldPosition = rows[0]?.thickness === 'INF' ? 'Angle' : 'Rectangle';
+      if (otxFieldType === 3 || otxFieldType === 4) {
+        fieldPosition = 'ImageHeight';
+        if (otxFieldType === 3) addIssue('warning', 'FTYP 3 paraxial heights imported as real image heights. Check off-axis fields.');
+      }
+      fieldPositionFromFTYP = fieldPosition;
+    }
     // Final fallback: if FTYP is absent, but the Object thickness is INF, treat fields as angles.
     try {
       const objT = rows?.[0]?.thickness;

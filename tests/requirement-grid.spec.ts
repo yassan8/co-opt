@@ -45,6 +45,72 @@ async function start(page:Page) {
   await page.waitForFunction(()=>(window as any).systemRequirementsEditor.getData().length===27);
 }
 const cell = (page:Page, id:number) => page.getByRole('gridcell',{name:id+' 制約',exact:true});
+test('main total ignores imported numbers, follows accepted rows without mounting the grid and clears on replace',async({page})=>{
+  page.on('dialog',d=>d.accept());
+  await page.goto('./',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp==='function');
+  const data=expandedTriplet();
+  data.systemRequirements=[{...data.systemRequirements[0],target:80,_contribution:98765,score:98765}];
+  await load(page,data);
+  const output=page.locator('.win-statusbar output.requirements-total');
+  const value=output.locator('strong');
+  await expect(output).toBeVisible();
+  await expect(page.locator('output.requirements-total')).toHaveCount(1);
+  await expect(page.locator('#requirements-container')).toHaveCount(0);
+  await expect.poll(async()=>Number(await output.getAttribute('title'))).toBeGreaterThan(0);
+  const before=Number(await output.getAttribute('title'));
+  expect(before).toBeLessThan(100);
+  expect(await page.evaluate(()=>!!(window as any).systemRequirementsEditor)).toBe(false);
+  await page.evaluate(()=>{
+    const send=(detail:any)=>window.dispatchEvent(new CustomEvent('coopt:optimizer-lens-preview',{detail}));
+    send({phase:'start',runId:'test-score'});
+    send({phase:'accepted',runId:'test-score',configurations:[],requirements:[
+      {id:'1',operand:'EFL',ok:true,amount:2.25,contribution:2.25,current:77.75},
+    ]});
+  });
+  await expect(value).toHaveText('2.250000');
+  await expect(output).toHaveAttribute('data-preview','true');
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('coopt:optimizer-lens-preview',{
+    detail:{phase:'end',runId:'test-score'},
+  })));
+  await expect(output).toHaveAttribute('data-preview','false');
+  await expect.poll(async()=>Number(await output.getAttribute('title'))).toBeCloseTo(before,8);
+  await load(page,{...data,systemRequirements:[]});
+  await expect(value).toHaveText('—');
+  await expect(output).not.toHaveAttribute('title',/.+/);
+});
+
+test('grouped constraint options keep their IDs for both a cell and a selection',async({page})=>{
+  await start(page);
+  await expect(page.locator('#requirements-container .requirements-total')).toHaveCount(0);
+  await expect(page.locator('.win-statusbar .requirements-total')).toBeVisible();
+  const bulk=page.locator('#requirements-container .requirements-bulk-operand');
+  const first=cell(page,1);
+  await first.dblclick();
+  const list=first.locator('select');
+  await expect(list.locator('optgroup')).toHaveCount(10);
+  const options=await list.locator('optgroup option').evaluateAll(nodes=>nodes.map(o=>(o as HTMLOptionElement).value));
+  expect(new Set(options).size).toBe(options.length);
+  expect(options).toEqual(await bulk.locator('optgroup option').evaluateAll(nodes=>nodes.map(o=>(o as HTMLOptionElement).value)));
+  expect(options).toEqual(expect.arrayContaining(['HFOV','ENPD','ZONE_ADD','MTFS','SPOT_SIZE_RECT','PHASE_RMS','SA_AT','REQMATH']));
+  const routes=list.locator('optgroup[label="経路・検出面"]');
+  await expect(routes.locator('option')).toHaveCount(11);
+  await expect(routes.locator('option[value=ROUTE_OPL]')).toHaveText('光路長');
+  await expect(routes.locator('option[value=ROUTE_MTF]')).toHaveText('MTF');
+  await expect(routes.locator('option[value=ROUTE_OPD]')).toHaveText('経路間の光路差');
+  await expect(list.locator('option').filter({hasText:/経路の|縁厚/})).toHaveCount(0);
+  await expect(list.locator('option').filter({hasText:'コバ厚'})).toHaveCount(4);
+  await list.selectOption('ALL_EDGE_ELEMENT');
+  await expect(first).toHaveText('全レンズのコバ厚');
+  await first.click();
+  await cell(page,2).click({modifiers:['Shift']});
+  await expect(bulk).toBeEnabled();
+  await bulk.selectOption('EDGE_AIR');
+  for(const i of [1,2]) await expect(cell(page,i)).toHaveText('空気間隔のコバ厚');
+  const stored=await page.evaluate(()=>(window as any).systemRequirementsEditor.getData().slice(0,2).map((r:any)=>r.operand));
+  expect(stored).toEqual(['EDGE_AIR','EDGE_AIR']);
+});
+
 async function combine(page:Page) {
   await cell(page,3).click();
   await cell(page,25).click({modifiers:['Shift']});

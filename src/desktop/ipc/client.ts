@@ -1937,6 +1937,7 @@ async function runSpotWasmWorkerJobs(jobs: any[], completed: Set<Worker>): Promi
  * retries the original evaluation and must not count a failed dispatch. */
 export async function runOptimizerSpotKernel(
   job: import('../../../optimization/optimizer-spot-pool.ts').SpotJob,
+  gpuAiming?:boolean,
 ) {
   const execution = currentExecution();
   const [{prepareSpotLaunch,spotStride}, renderer, trace] = await Promise.all([
@@ -1944,9 +1945,12 @@ export async function runOptimizerSpotKernel(
     import('../../../optical/ray-renderer.ts'),
     import('../../../raytracing/core/ray-tracing.ts'),
   ]);
+  const started=performance.now();
   const {p,fields}=prepareSpotLaunch(job,renderer,trace);
-  const result = await invokeOptics<{values:number[]; backend:string; rayonWorkersObserved:number; jobs:number}>(
-    'run_optimizer_spot_kernel', {request:{
+  const prepared=performance.now();
+  const result = await invokeOptics<{values:number[]; backend:string; rayonWorkersObserved:number; jobs:number;
+    accelerator?:'cubecl-cuda'; gpuAimedRays?:number; kernelMs:number}>(
+    'run_optimizer_spot_kernel', {gpuAiming, request:{
       grid:job.pattern==='grid', count:job.count, rings:job.rings, stop:p.stop, stopOnly:p.stopOnly,
       wavelength:job.wavelength, keys:job.gradientKeys??[], fields:Array.from(fields), meta:Array.from(p.rowMeta),
       params:Array.from(p.rowParams), positions:Array.from(p.rowOrigins),
@@ -1957,8 +1961,16 @@ export async function runOptimizerSpotKernel(
     || result.values.length!==job.objects.length*spotStride(job) || !result.values.every(Number.isFinite)) {
     throw new Error('Invalid native spot batch');
   }
-  execution?.response(job.gradientKeys?.length ? 'Spot derivatives' : 'Spot tracing', result);
-  return {metrics: Float64Array.from(result.values), workers: result.rayonWorkersObserved};
+  const gpuAimedRays=result.gpuAimedRays??0;
+  if (!Number.isSafeInteger(gpuAimedRays) || gpuAimedRays<0 || gpuAimedRays>result.jobs*job.count
+     || (gpuAimedRays>0)!==(result.accelerator==='cubecl-cuda')) throw Error('Invalid stop aiming receipt');
+  if (gpuAimedRays) execution?.response('Pupil aiming', {backend:result.backend, accelerator:result.accelerator});
+  // The launch may use the GPU. The physical trace and signed derivatives remain on the CPU.
+  execution?.response(job.gradientKeys?.length ? 'Spot derivatives' : 'Spot tracing',
+    {backend:result.backend,rayonWorkersObserved:result.rayonWorkersObserved});
+  const kernelMs=Number.isFinite(result.kernelMs)?result.kernelMs:0;
+  return {metrics: Float64Array.from(result.values), workers: result.rayonWorkersObserved, gpuAimedRays,
+    prepareMs:prepared-started, kernelMs, waitMs:Math.max(0,performance.now()-prepared-kernelMs)};
 }
 
 export async function runNativeSpotRaytrace(
@@ -7106,11 +7118,16 @@ export async function runNativeFieldMtfMap(
 
 export async function runNativeDistortion(
   payload: NativeDistortionRequest,
+  { projectionOnly = false } = {},
 ): Promise<NativeDistortionResponse> {
   await prepareVersionedTrace(payload);
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const forceWebQconFallback = hasQconSurfaceNativeLike(opticalSystemRows);
-  if ((!hasOpticalHost() || needsSharedTrace(payload)) || forceWebQconFallback) {
+  // The shared distortion kernel receives wavelength-specific indices for
+  // model glasses as well. In the desktop host this runs in native Rust.
+  const modelGlass=opticalSystemRows.some(row=>row && typeof row==='object'
+    && 'material' in row && 'abbe' in row && Number(row.material)>1 && Number(row.abbe)>0);
+  if (!hasOpticalHost() || needsSharedTrace(payload) || forceWebQconFallback || modelGlass) {
     const onProgress = typeof (payload as any)?.onProgress === "function"
       ? (payload as any).onProgress as ((evt: { percent?: number; message?: string }) => void)
       : null;
@@ -7239,8 +7256,7 @@ export async function runNativeDistortion(
               ? (wasmResp as any).distortionPercent.map((v: any) => toFiniteNumberOrNull(v))
               : [];
 
-            // Keep direct-WASM path active even if coverage is sparse.
-            // We still report coverage for diagnostics, but do not force fallback.
+            // Count only traced field points before attempting individual recovery.
             const pairCount = Math.min(fieldValues.length, distortionPercent.length);
             let finitePairCount = 0;
             for (let i = 0; i < pairCount; i += 1) {
@@ -7275,7 +7291,7 @@ export async function runNativeDistortion(
             // continue to the spot-based fallback path.
             if (!hasSparseCoverage && finitePairCount > 0) {
               return {
-                backend: String((wasmResp as any).backend || kernelBackend()),
+                backend: lastKernelEngine() === "native-rust" ? kernelBackend() : String((wasmResp as any).backend || kernelBackend()),
                 fieldValues,
                 idealHeights,
                 realHeights,
@@ -7305,7 +7321,9 @@ export async function runNativeDistortion(
               }
 
               let perFieldRecoveryCount = 0;
-              for (let i = 0; i < unresolvedIndices.length; i += 1) {
+              // A feasibility probe must reject a missing edge chief. Retrying
+              // each sparse field and a full spot fan is reserved for reports.
+              for (let i = 0; !projectionOnly && i < unresolvedIndices.length; i += 1) {
                 const idx = unresolvedIndices[i];
                 const sample = fieldSamples[idx];
                 if (!Number.isFinite(Number(sample))) continue;
@@ -7349,7 +7367,10 @@ export async function runNativeDistortion(
                 }
               }
 
-              if (recoveredFinitePairs >= minimumFinitePairs) {
+              // A projection needs a reliable chief-ray derivative. If even
+              // individual chief rays fail, let SQP backtrack instead of
+              // differentiating the slower spot-diagram fallback.
+              if (recoveredFinitePairs >= minimumFinitePairs || projectionOnly) {
                 return {
                   backend: kernelBackend('-native-distortion-api-chief-direct'),
                   fieldValues: mergedFieldValues,

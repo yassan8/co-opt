@@ -3,6 +3,46 @@
 // deterministic packets can retry on timeout. Stateful jobs never do.
 type Slot = (name:string, bytes:Uint8Array) => Uint8Array | null;
 const signature = new TextEncoder();
+// Never retry operations that own or advance a solver session. This subset
+// computes only from its packet and is also allowlisted on the Rust side.
+const numericalCalls = new Set([
+  'OptimizerLoop.trial',
+  'OptimizerLoop.bounded_step',
+  'OptimizerLoop.difference_columns',
+  'OptimizerLoop.broyden',
+  'OptimizerLoop.merit',
+  'OptimizerLoop.accept',
+  'OptimizerLoop.better',
+  'OptimizerLoop.damping',
+  'OptimizerLoop.global_start_pool',
+  'OptimizerLoop.global_start_choice',
+  'OptimizerLoop.sqp_recovery',
+  'OptimizerLoop.bounded_al',
+  'OptimizerLoop.project_limits',
+  'OptimizerLoop.box_qp',
+  'OptimizerLoop.lm_step',
+  'OptimizerLoop.predict',
+  'OptimizerLoop.lm_accept',
+  'OptimizerLoop.lm_damping',
+  'OptimizerLoop.augmented',
+  'OptimizerLoop.al_update',
+  'OptimizerLoop.cd_candidates',
+  'OptimizerLoop.prefer',
+  'OptimizerLoop.cd_shrink',
+  'OptimizerLoop.cd_done',
+  'OptimizerLoop.recovery_probe',
+  'OptimizerLoop.relinearize',
+  'run_native_distortion_wasm_json',
+  'solve_linear_system',
+  'solve_spd_linear_system',
+  'build_normal_equations',
+  'normal_eq_matvec',
+  'assemble_fd_jacobian',
+  'assemble_fd_jacobian_grouped',
+  'solve_qp_subproblem_unconstrained',
+  'solve_qp_subproblem_kkt_equality',
+  'update_trust_region_radius',
+]);
 const shortCalls = /^(?:intersect_|surface_normal_|batch_mat3_|transform_|advance_ray|reflect_ray|refract_ray|trace_single_ray_hit_point_with_meta$|trace_ray_batch_(?:hit_point|spot_metrics|paths)_with_meta$|trace_fan_bounds_with_meta$|fan_best_focus$|longitudinal_fan$|chromatic_offsets$|solve_ray_origins|solve_image_height|trace_image_height|requirement_|generate_)/;
 
 function attach() {
@@ -59,7 +99,7 @@ function attach() {
 attach();
 
 export function shortPacket(name:string, input:Uint8Array) {
-  if(typeof window==='undefined'||!shortCalls.test(name))return null;
+  if(typeof window==='undefined'||(!shortCalls.test(name)&&!numericalCalls.has(name)))return null;
   try{
     const send:Slot|undefined=(window.top as any)?.__cooptOpticalSlot;
     return send?.(name,input)??null;

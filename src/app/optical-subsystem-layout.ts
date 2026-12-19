@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Configuration } from '../../data/table-configuration';
-import { type OpticalSubsystem, subsystemColors } from '../../data/optical-subsystems';
+import { type OpticalSubsystem, subsystemColors, surfaceIdentity } from '../../data/optical-subsystems';
 import { drawOpticalSystemSurfaces } from '../../optical/system-renderer';
 import { apertureOutlineColor } from '../../optical/surface';
 import { subsystemGeometry } from '../../data/subsystem-geometry';
@@ -23,7 +23,9 @@ export function buildSubsystemLayout(config: Configuration, groups: OpticalSubsy
     const part = new THREE.Group();
     part.name = group.name;
     part.userData.type = 'opticalSubsystem';
+    part.userData.layoutGroupId = group.id;
     if (group.source === 'rows') {
+      part.userData.layoutSurfaceIds = group.rows.map(surfaceIdentity);
       const scene = new THREE.Scene();
       drawOpticalSystemSurfaces({ scene, opticalSystemData: group.rows, surfaceOrigins: rowOrigins.get(group.id), prescribedLayout: true, showSemidiaRing: true, showSurfaceOrigins: false,
         showDesignIntentLabels:!!options.labels, showSurfaceNumberLabels:!!options.numbers,
@@ -45,6 +47,7 @@ export function buildSubsystemLayout(config: Configuration, groups: OpticalSubsy
       part.applyMatrix4(resolveFrames(group)!.pose);
     } else {
       const surfaces = routeFaces.get(group.id)!;
+      part.userData.layoutSurfaceIds = surfaces.map(surface => 'route:' + surface.id);
       const faces = new Map<number,RouteFace>();
       const faceMaterial = new THREE.MeshBasicMaterial({ color: 0x00ccff, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false });
       const outline = new THREE.LineBasicMaterial({ color: apertureOutlineColor });

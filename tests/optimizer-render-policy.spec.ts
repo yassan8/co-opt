@@ -14,6 +14,11 @@ test('failed native probes and fallback attempts never count as GPU or native re
   expect(optimizerCompute('shared', { nativeSpotBatches: 1 }).engines).toEqual(['TypeScript', 'Rust']);
   expect(optimizerCompute('shared', { kktParallelSpotColumns: 1 }).engines).toEqual(['TypeScript', 'WASM', 'Web Workers']);
   expect(optimizerCompute('native').engines).toEqual(['Rust']);
+  const dispatch={nativeSpotBatches:1,cubeclAimBatches:1};
+  expect(optimizerCompute('shared',dispatch).cudaUsed).toBe(false);
+  expect(optimizerCompute('shared',{...dispatch,cubeclAimedRays:500})).toMatchObject({
+    device:'CPU+GPU',cudaUsed:true,cubeclUsed:true,gpuAimedRays:500,gpuAimBatches:1,
+  });
   const cpu = optimizerCompute('shared', { kktNativeBatchFdHits: 2, kktWasmPilotHits: 3, kktMtfWorkerPoolCalls: 1 });
   expect(cpu.engines).toEqual(['TypeScript', 'Rust', 'WASM', 'Web Workers']);
   expect(reportOptimizerCompute({ onCompute() { throw new Error('detached observer'); } }, cpu)).toEqual(cpu);

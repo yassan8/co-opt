@@ -495,7 +495,7 @@ const deformable=['Conic','Biconic','Toroidal Y','NURBS XYZ','Radial','XY','Cheb
 const s1Types=nonzero?deformable:s1Matrix?
   ['Spherical','Toric','Aspheric even','Aspheric odd','Qcon','Plane',...deformable]:['Chebyshev'];
 const s1Methods=nonzero?['kkt','kkt-sqp','global-al']:
-  escapeRounds?['global-al','global-lm']:
+  escapeRounds?['global-sqp','global-al','global-lm']:
   s1Matrix?['kkt','kkt-sqp','global-al','lm','global-lm','cd']:['kkt'];
 function checkBaseShape(choice:string,start:any,end:any) {
   const before=start.shape?.base,base=end.shape?.base;
@@ -555,7 +555,7 @@ for(const choice of s1Types) for(const method of s1Methods) {
     await expect(frame.locator('[data-coopt-optimize-method]')).toHaveValue(method);
     await expect(iterations).toHaveValue(longS1Run?'40':'10');
     if(escapeRounds) {
-      const loops=frame.getByRole('spinbutton',{name:'最大脱出回数',exact:true});
+      const loops=frame.getByRole('spinbutton',{name:'探索回数',exact:true});
       await loops.fill('2');
       await expect(loops).toHaveValue('2');
     }
@@ -632,7 +632,7 @@ for(const choice of s1Types) for(const method of s1Methods) {
     }
     const limits=after.rows.filter(r=>r.sqpRole==='constraint');
     expect(limits.map(r=>r.operand)).toEqual(['EFL','EFL','FNO_IMG']);
-    if(['kkt','kkt-sqp','global-al'].includes(method)) {
+    if(['kkt','kkt-sqp','global-sqp','global-al'].includes(method)) {
       expect(Math.abs(displayedScore-after.rms)).toBeLessThanOrEqual(1e-6);
       expect(limits.every(r=>r.status==='OK')).toBe(true);
     } else {
@@ -716,7 +716,7 @@ test('XY retains the standard optimizer and all 24 annular spot measurements',as
   const select=frame.locator('[data-coopt-optimize-method]');
   await expect(select).toHaveValue('kkt-sqp');
   expect(await select.locator('option').evaluateAll(opts=>opts.map(o=>(o as HTMLOptionElement).value)))
-    .toEqual(['kkt-sqp','kkt','global-al','global-lm','lm','cd','shape-sqp']);
+    .toEqual(['kkt-sqp','kkt','global-search','global-sqp','global-al','global-lm','lm','cd','shape-sqp']);
   await expect(frame.getByRole('progressbar')).toBeVisible();
   await expect(frame.getByText(/光線追跡|変数ID|最低透過率|瞳の通過率の下限/)).toHaveCount(0);
   await select.selectOption('global-al');

@@ -10,8 +10,13 @@ test('OPT accepts an iteration cap and validates all options before starting', (
   expect(parse('opt 10  #最適化実施 最大反復回数 10回')).toEqual({action:'run',options:{maxIterations:10}});
   expect(parse('OPT')).toEqual({action:'run',options:{}});
   expect(parse('opt 4 grid 12 method sqp')).toEqual({action:'run',options:{method:'kkt-sqp',maxIterations:4,grid:12}});
+  expect(parse('opt 5 global-sqp rounds 2')).toEqual({action:'run',
+    options:{method:'global-sqp',maxIterations:5,maxEscapeLoops:2}});
   expect(parse('opt 10 al')).toEqual({action:'run',options:{method:'kkt',maxIterations:10}});
-  for(const args of ['0','-1','3.5','1foo','10 2','10 grid 3','10 grid 0','10 grid','10 lm al','stop 1','method bad','10 grid 8 grid 32']) {
+  expect(parse('OPT 3 GLOBAL-SEARCH ROUNDS 4 SEED 0 SPAN 12.5')).toEqual({action:'run',
+    options:{method:'global-search',maxIterations:3,maxEscapeLoops:4,searchSeed:0,searchSpan:12.5}});
+  for(const args of ['sqp seed 2','lm span 1','global-search seed 4294967296','global-search seed 3 seed 4',
+    'global-search span 0','global-search span 101','global-search seed 1.1','0','-1','3.5','1foo','10 2','10 grid 3','10 grid 0','10 grid','10 lm al','stop 1','method bad','10 grid 8 grid 32','lm rounds 2','global-sqp rounds 0','global-sqp rounds 2 rounds 3']) {
     expect(()=>parse('opt '+args)).toThrow(/HELP OPT/);
   }
 });

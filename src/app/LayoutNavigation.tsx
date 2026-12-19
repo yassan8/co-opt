@@ -5,6 +5,8 @@ import { subscribeLayoutDisplay } from '../shared/layout-display';
 import { useLabel } from '../ui/components/SurfaceControls';
 import { fitVisibleLayout } from './nonsequential-render-overlay';
 import { drawReferenceGrid, floorHeight, layoutScale } from './layout-reference-grid';
+import { layoutSelectionHost, projectSelection, watchLayoutSelection } from './layout-selection';
+import { layoutVisibilityEvent } from './optical-layout-visibility';
 import './layout-navigation.css';
 
 const axes=[
@@ -62,6 +64,7 @@ export function notifyLayoutView() { window.dispatchEvent(new Event(viewChanged)
 export function LayoutNavigation({grid,spatial}:{grid:boolean;spatial:boolean}) {
   const t=useLabel();
   const host=useRef<SVGSVGElement>(null);
+  const outline=useRef<SVGSVGElement>(null);
   const [scale,setScale]=useState<ReturnType<typeof layoutScale>>(null);
   const bg=useRef<HTMLCanvasElement>(null);
   const view=useRef<Pose|null>(null);
@@ -75,6 +78,7 @@ export function LayoutNavigation({grid,spatial}:{grid:boolean;spatial:boolean}) 
   useLayoutEffect(()=>{
     const viewport=host.current?.parentElement;
     if (!viewport) return;
+    const editor = layoutSelectionHost();
     if (!spatial) view.current=null;
     let controls:ReturnType<typeof orbit>,pending=0,retry=0;
     let floor=0,dirty=true;
@@ -90,6 +94,7 @@ export function LayoutNavigation({grid,spatial}:{grid:boolean;spatial:boolean}) 
       // The SVG uses fractional CSS pixels. A rounded clientHeight shifts its
       // projected ticks off the canvas grid in WebKit and zoomed windows.
       const bounds=(bg.current??viewport).getBoundingClientRect();
+      if (outline.current) projectSelection(outline.current, scene, camera, editor.__cooptLensTarget, bounds.width, bounds.height);
       const next=layoutScale(camera,bounds.width,bg.current ? bounds.height : undefined);
       if (bg.current && next) {
         if (dirty) {floor=floorHeight(scene,camera);dirty=false;}
@@ -121,6 +126,8 @@ export function LayoutNavigation({grid,spatial}:{grid:boolean;spatial:boolean}) 
     const geometry=()=>{dirty=true;queue();};
     const resize=new ResizeObserver(queue);
     resize.observe(viewport);
+    const stopSelection=watchLayoutSelection(editor,queue);
+    window.addEventListener(layoutVisibilityEvent,queue);
     const stopTheme=subscribeAppearance(queue);
     const stopDisplay=subscribeLayoutDisplay(queue);
     bind();
@@ -135,7 +142,8 @@ export function LayoutNavigation({grid,spatial}:{grid:boolean;spatial:boolean}) 
       window.removeEventListener('coopt:layout-geometry-ready',geometry);
       controls?.removeEventListener('change',queue);
       controls?.removeEventListener('start',release);
-      resize.disconnect();stopTheme();stopDisplay();
+      window.removeEventListener(layoutVisibilityEvent,queue);
+      resize.disconnect();stopTheme();stopDisplay();stopSelection();
       window.clearTimeout(retry);cancelAnimationFrame(pending);
     };
   },[grid,spatial]);
@@ -143,6 +151,10 @@ export function LayoutNavigation({grid,spatial}:{grid:boolean;spatial:boolean}) 
   const ruler=grid?scale?.ruler:undefined;
   return <>
     {grid && <canvas ref={bg} className="layout-reference-grid" aria-hidden="true"/>}
+    <svg ref={outline} className="layout-selected-surface" aria-hidden="true" fill="none" strokeLinejoin="round" strokeLinecap="round">
+      <path stroke="#fff5de" strokeWidth="4.5"/>
+      <path stroke="#f26400" strokeWidth="2.5"/>
+    </svg>
     <svg ref={host} className="layout-scale" aria-hidden="true" data-scale-axis={ruler?.axis}
       width={ruler?'100%':scale?.widthPx??0} height={ruler?'100%':29}
       data-pitch-mm={scale?.pitchMm} data-length-mm={scale?.lengthMm}>

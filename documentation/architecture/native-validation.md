@@ -8,7 +8,7 @@
 - TypeScriptはモデルの準備、画面、結果の合成、探索の制御などを担う。Rustで計算した範囲は画面の「計算経路」で確認する。WASM資材を同梱するオフライン画面もあるため、ファイルの有無だけでは判断できない。
 - 長時間の波長・視野計算はTauriコマンドを使う。同期演算は[型を限定した入力](../../src/desktop/ipc/kernel-signatures.ts)から[ホストの関数](../../rust-wasm/src/desktop.rs)へ渡す。外部にポートは開かない。Windowsの小さな反復計算にはWebView2共有バッファ、非対応時はアプリ内スキームを使う。
 - 相対照度、ゴースト、平面波信号は画面からホストに非同期で計算を依頼する。色収差マップは像面と焦点の断面を指定して複素瞳MTFと同じTauriコマンドを使う。ブラウザーのWorker環境を前提にしない。
-- CPUが標準。Rayonの数字は一つのバッチに参加したワーカー数の最大値。描画やライブラリの読み込みをGPU計算に数えない。FFTがGPUで完了したときだけ、方式をPSFの結果や演算記録に載せる。CUDAだけが使用ならcuFFT、両方が使用ならCubeCLのCUDAバックエンドを確認する。
+- CPUが標準。Rayonの数字は一つのバッチに参加したワーカー数の最大値。描画やライブラリの読み込みをGPU計算に数えない。FFTがGPUで完了したときだけ、方式をPSFの結果や演算記録に載せる。照準ではCPUの照合を通ったGPUの予測だけを数える。CUDAだけが使用ならcuFFT、両方が使用ならCubeCLのCUDAバックエンドを確認する。
 
 ## クックトリプレットの最適化
 
@@ -27,7 +27,7 @@
 
 ## 同じ光学条件で照合する
 
-`npm run build:desktop-ui` の後に `npm run verify:desktop` を実行する。ChromiumでWeb計算を別に行い、非公開の検証用ビルドだけがその参照値を読む。WebViewでは23解析とKKT-SQPのNative Rust実行を確認し、WASMの実行記録や光学WASMの読み込みがあれば失敗させる。試験データとモデルは[検証コード](../../diagnostics/ci/desktop.mjs)からたどれる。
+`npm run build:desktop-ui` の後に `npm run verify:desktop` を実行する。ChromiumでWeb計算を別に行い、非公開の検証用ビルドだけがその参照値を読む。WebViewでは24解析とKKT-SQPのNative Rust実行を確認し、WASMの実行記録や光学WASMの読み込みがあれば失敗させる。試験データとモデルは[検証コード](../../diagnostics/ci/desktop.mjs)からたどれる。
 
 | 比較 | 条件と判定 | Windows測定結果 |
 |---|---|---|
@@ -59,7 +59,7 @@ Windowsの同一PCで計測。単位はms。WebはEdge、DesktopはWebView2。�
 
 Windowsで `COOPT_DESKTOP_OPT_FULL=1` と `COOPT_VERIFY_SHARED_PSF=1` を併用すると、81枚すべての共有転送も検査する。CPU・CubeCL・cuFFTの各版で20,496,384画素を照合し、最大差は強度6.13×10⁻¹⁰未満、半値幅1.20×10⁻¹⁰ µm未満、OPD RMS 0 µm。各GPU版の81枚のうちGPUでFFTを実行したのは単レンズの3枚。残り78枚はCPUで計算した。
 
-Apple SiliconではCIの標準6枚を比較し、強度の最大差は4.56×10⁻¹⁵未満、半値幅とOPD RMSの差は0 µm。複素瞳MTF 96点は最大差5.56×10⁻¹¹未満。23解析、評価・制約75項目、Optiland参照80比較とKKT-SQPの実行も確認した。
+当時のApple Siliconの検証ではCIの標準6枚を比較し、強度の最大差は4.56×10⁻¹⁵未満、半値幅とOPD RMSの差は0 µm。複素瞳MTF 96点は最大差5.56×10⁻¹¹未満。23解析、評価・制約75項目、Optiland参照80比較とKKT-SQPの実行も確認した。
 
 ## 画面を通した測定
 
@@ -77,13 +77,43 @@ Cooke Triplet Start、KKT-SQP、8×8、2反復の評価値は移植前80.4525484
 
 | 演算 | 直列 | Rayon | 速度比 | 参加数 |
 |---|---:|---:|---:|---:|
-| 光線65,536本 | 25.9583 | 5.8115 | 4.47 | 16 |
-| 複素FFT 512² | 6.9884 | 5.6210 | 1.24 | 16 |
-| 歪曲補正 512² | 35.1356 | 6.3894 | 5.50 | 13 |
-| 畳み込み 512²・121点 | 37.5104 | 6.7681 | 5.54 | 16 |
+| 光線65,536本 | 27.7036 | 5.8084 | 4.77 | 15 |
+| 複素FFT 512² | 7.5170 | 5.7577 | 1.31 | 15 |
+| 歪曲補正 512² | 36.7435 | 4.8885 | 7.52 | 16 |
+| 畳み込み 512²・121点 | 38.8431 | 6.1702 | 6.30 | 16 |
 
 ```sh
 cargo test --locked --release --manifest-path rust-wasm/Cargo.toml --features native-rayon --lib benchmark_native_physics -- --ignored --nocapture --test-threads=1
+```
+
+## Windowsの最適化とGPU照準
+
+Windows x64では最適化の［実行オプション］で［瞳の照準にCUDAを使用］を選択できる。選択はウィンドウ内で有効。CPUが標準で、起動時に `COOPT_GPU=cubecl` を指定した場合は選択済み。設定の変更はほかの解析や保存処方に影響しない。［実行の詳細］で採用した照準予測の延べ光線数を確認する。
+
+- [同軸の前群](../../rust-shared/surface_v1/aim/prefix.rs)は、絞りまでの交点の枝と範囲を確認して球面・円錐面の2座標を計算する。偏心、反射、特殊面、範囲外などは汎用処理へ戻す。視野や波長をまたいだ推定値の再利用はしない。
+- [視野と波長のまとめ方](../../src/desktop/ipc/surface-spots.ts)は1要求4,096光線以下なら最大24件、超える場合は最大8件。CPUはRayonで束ごとに処理し、結果は入力順に返す。[Windowsの共有バッファ](../../src-tauri/src/optical_buffer.rs)で再試行できるのは、セッションを進めない演算に制限している。
+- [実面の評価](../../rust-shared/surface_v1/requirement/device.rs)でGPU予測の対象になるのは計4,096〜524,288本、1群4,096本以上の光線。絞りまでの同じ球面・平面列をまとめる。有限物体、非球面の前群など対象外の照準はCPUで実行する。CPUは[元の絞り方程式](../../rust-shared/surface_v1/aim.rs)で残差を照合し、2×10⁻⁷ mm以下の予測だけを初期値に使う。収束は通常計算と同じ基準。透過判定、微分、制約評価と求解はCPU。GPUが利用できない場合はCPUで再計算し、採用数は0本と表示する。
+- [NVIDIAの浮動小数点演算仕様](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/mathematical-functions.html)、[CubeCL](https://tracel.ai/cubecl/)、[Rayonのスレッド設定](https://docs.rs/rayon/latest/rayon/struct.ThreadPoolBuilder.html)を参照。光線の通過集合、微分、採択後の評価値も個別に照合する。
+
+### 速度と精度の測定
+
+2026年12月19日、Windows x64、Core Ultra 9 386H、GeForce RTX 5060 Laptop。50 mm、F1.665の4群6枚、8視野×3波長、各1,024光線、KKT-SQP 10反復。レンズの開口は固定し、球面10面の曲率半径と絞り半径を可変にした。各方式4回、実行順を巡回し、表示・転送込みで比較した。Webは開発サーバーをEdgeのヘッドレスモードで、WindowsはTauriの検証用実行形式を使用。Rustは検証用のrelease設定でLTO無効、codegen-units=8。インストーラーの速度を保証する試験ではない。
+
+| 方式 | 中央値（秒） | 終了時RMS（µm） | GPU予測を採用した光線数 |
+|---|---:|---:|---:|
+| Windows・Rayon 1スレッド | 20.9400 | 38.522596354 | 0 |
+| Windows・Rayon 16スレッド | 6.2370 | 38.522596354 | 0 |
+| Windows・Rayon 16＋CubeCL | 7.4505 | 38.522596327 | 887,283 |
+| Web・Rust-WASM | 6.6955 | 38.522596343 | 0 |
+
+WindowsのCPU並列は1スレッドに対して3.36倍。GPUの初期化、予測の転送・検証を含めるとこの処方ではCPU並列の方が速い。16回の実行すべてで10回採択、各方式内の終了処方は同一。4処方をOptiland 0.6.3で再追跡し、24条件ずつで通過本数の差は0、RMS半径差は最大1.21×10⁻¹¹ µm未満。探索が長くなると丸めによる制約の判定や探索方向の違いが累積しうる。異なる環境で比較するときは同じ処方を両方で評価する。
+
+[公開F2処方](optimization-benchmarks.md)とCooke Tripletを使った追試は以下の手順。入力ファイルには評価対象の処方が入るため、非公開の設計を指定した場合は共有しない。照準位置、RMS、最大径、勾配、正規行列と通過集合を既存WASMの計算と照合する。
+
+```powershell
+$batch = Join-Path $env:TEMP ('coopt-spots-' + [Guid]::NewGuid() + '.json')
+node --import tsx diagnostics/optimizer/surface-batches.mjs $batch
+cargo run --release --locked --manifest-path crates/co-opt-gpu/Cargo.toml --features cuda,cubecl-cuda --example compare_surface -- $batch 1
 ```
 
 ## GPUへの往復を含む比較
@@ -111,4 +141,4 @@ npm.cmd run verify:desktop
 Remove-Item Env:COOPT_GPU
 ```
 
-通常版はCPUのみ。Windowsでオプションをビルドするときは `cargo build --release --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol,cuda,cubecl-cuda` を使う。起動前の `COOPT_GPU` に `cufft` または `cubecl` を指定する。対象は一辺64〜4096の2のべき乗の正方複素FFT。非対応の形状、GPUがない場合、変換の失敗時は元の入力からRustFFTで計算する。検証モードでは要求したGPUの記録が欠ければ失敗させる。
+Windows x64配布ビルドはGPU機能を含み、初期設定はCPU。macOS arm64はCPU。Windowsで同じGPU機能をビルドするときは `cargo build --release --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol,cuda,cubecl-cuda` を使う。FFTでGPUを使うには起動前の `COOPT_GPU` に `cufft` または `cubecl` を指定する。対象は一辺64〜4096の2のべき乗の正方複素FFT。非対応の形状、GPUがない場合、変換の失敗時は元の入力からRustFFTで計算する。検証モードでは要求したGPUの記録が欠ければ失敗させる。

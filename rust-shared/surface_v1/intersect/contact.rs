@@ -62,7 +62,8 @@ pub(super) fn at<const N: usize>(
     (f.v.x.is_finite() && f.hess_ok()).then_some(f)
 }
 
-fn conic<const N: usize>(x: D<N>, y: D<N>, c: D<N>, k: D<N>) -> Option<Jet2<N>> {
+#[inline]
+pub(super) fn conic<const N: usize>(x: D<N>, y: D<N>, c: D<N>, k: D<N>) -> Option<Jet2<N>> {
     let r2 = x.x * x.x + y.x * y.x;
     let beta = (1. + k.x) * (c.x * c.x);
     let q = (1. - beta * r2).sqrt();

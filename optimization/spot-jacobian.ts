@@ -191,18 +191,78 @@ function projectSpot(r:Operand, plan:NonNullable<ReturnType<typeof surfaceColumn
   return {value:r.value,gradient,normal};
 }
 
+export function partitionJacobianRows(items:Item[],limit:(row:any)=>boolean) {
+  const select=items.map(it=>isRmsSpot(it.req));
+  for (const [i,{req}] of items.entries()) if (limit(req)) {
+    select.push(select[i]);
+    if (req.op==='=') select.push(select[i]);
+  }
+  return select;
+}
+
+export async function differenceRows(x:number[],steps:number[],base:number[],measure:(point:number[])=>Promise<number[]>,
+    batch?:import('./trial-series').ColumnBatch) {
+  if (!base.length || x.length!==steps.length || !steps.every(Number.isFinite)) return null;
+  const initial=await measure(x);
+  const valid=(v:number[])=>v.length===base.length && v.every(z=>Number.isFinite(z) && Math.abs(z)<1e8);
+  if (!valid(initial) || !base.every((b,i)=>Math.abs(b-initial[i])<=1e-7+1e-10*Math.abs(b))) return null;
+  const J=base.map(()=>new Array(x.length).fill(0));
+  const columns=steps.flatMap((h,i)=>h?[i]:[]);
+  const probes=columns.map(i=>{
+    const y=x.slice();
+    y[i]+=steps[i];
+    return y;
+  });
+  const samples=await batch?.(probes);
+  for (const [index,col] of columns.entries()) {
+    const y=probes[index];
+    const sample=samples?.[index] ?? await measure(y);
+    if (!valid(sample)) return null;
+    for (let i=0;i<J.length;i++) {
+      J[i][col]=(sample[i]-initial[i])/(y[col]-x[col]);
+      if (!Number.isFinite(J[i][col])) return null;
+    }
+  }
+  return J;
+}
+
 // Assemble the same weighted residuals as SQP. Verify the nominal result
 // against the accepted merit evaluator before using *any* gradient row.
-export async function spotJacobian({vars,x,config,project,items,groups,pool,editor,r0,limit,steps,checkpoint}:{
+export async function spotJacobian({vars,x,config,project,items,groups,pool,editor,r0,limit,steps,checkpoint,otherRows,otherBatch}:{
+  otherRows?:(point:number[],items:Item[])=>Promise<number[]>;
+  otherBatch?:(points:number[][],items:Item[])=>ReturnType<import('./trial-series').ColumnBatch>;
   vars:Variable[]; x:number[]; config:string; project:(point:number[])=>Design|null;
   items:Item[]; groups:Group[]; pool:OptimizerSpotPool|null; editor:any; checkpoint?:()=>Promise<void>; r0:number[]; limit:(row:any)=>boolean; steps:()=>number[];
 }) {
   const used=items.filter(active);
   const powers=used.filter(it=>isZoneMetric(it.req.operand));
   const onlyPower=!!powers.length && powers.length===used.length;
-  if (!used.length || (!groups.length&&!onlyPower) || !used.every(it=>!it.scenarioId && (isRmsSpot(it.req)
-    || ((isZoneMetric(it.req.operand) || firstOrder.includes(it.req.operand) || it.req.operand==='DIST') && ['=','<=','>='].includes(it.req.op))))) {
-    return {reason:'unsupported-operands'};
+  if (!used.length || (!groups.length&&!onlyPower) || used.some(it=>it.scenarioId)) return {reason:'unsupported-operands'};
+  if (!used.every(it=>isRmsSpot(it.req)
+    || ((isZoneMetric(it.req.operand) || firstOrder.includes(it.req.operand) || it.req.operand==='DIST') && ['=','<=','>='].includes(it.req.op)))) {
+    if (!otherRows || powers.length || !groups.length || groups.some(g=>g.some(e=>!isRmsSpot(e.item.req)))) {
+      return {reason:'unsupported-operands'};
+    }
+    // Do not let one scalar operand force a complete pupil trace for every
+    // finite-difference column. Keep the order of both residuals and signed
+    // limits. In particular an equality contributes two distinct limit rows.
+    const mixed=partitionJacobianRows(used,limit);
+    if (r0.length!==mixed.length || !mixed.some(Boolean)) return {reason:'residual-layout'};
+    const spots=used.filter(it=>isRmsSpot(it.req));
+    const others=used.filter(it=>!isRmsSpot(it.req));
+    const ad=await spotJacobian({vars,x,config,project,items:spots,groups,pool,editor,limit,steps,checkpoint,
+      r0:r0.filter((_,i)=>mixed[i])});
+    if (!ad.jacobian) return {reason:ad.reason};
+    const fd=await differenceRows(x,steps(),r0.filter((_,i)=>!mixed[i]),point=>otherRows(point,others),
+      otherBatch ? points=>otherBatch(points,others) : undefined);
+    if (!fd) return {reason:'scalar-mismatch'};
+    let s=0, f=0;
+    const jacobian=mixed.map(spot=>spot ? ad.jacobian![s++] : fd[f++]);
+    // Preserve the scalar RMS model for mixed optical/geometry rows.
+    // Changing to signed ray coordinates changes the curvature and the
+    // initial damping even for a hard row whose residual is zero.
+    return {...ad,jacobian,normal:null,fdScalarRows:fd.length,
+      fdDistortionRows:others.filter(it=>it.req.operand==='DIST').length};
   }
   const rows=project(x)?.[config];
   if (!rows) return {reason:'surface'};

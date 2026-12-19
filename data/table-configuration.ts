@@ -1,3 +1,4 @@
+import { resolveAutoRadii } from './auto-aperture';
 import { isCurrentProject } from './project-format';
 import { createSequentialPrescription, lensSurface, primaryTraceRows } from './optical-subsystems';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
@@ -528,7 +529,9 @@ export function saveSystemConfigurations(systemConfig: SystemConfiguration): voi
     }
     // Source-table edits and project imports also pass here, outside the LDE undo transaction.
     const solvedConfigs=new Set<string>();
-    for(const cfg of configToSave.configurations) if(resolvePickups(cfg)) {
+    for(const cfg of configToSave.configurations) {
+      const solved=resolvePickups(cfg);
+      if (!resolveAutoRadii(cfg) && !solved) continue;
       solvedConfigs.add(String(cfg.id));
       delete cfg.meridionalScan;
       delete cfg.meridionalScanComparison;

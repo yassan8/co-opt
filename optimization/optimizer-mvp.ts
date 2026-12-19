@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { lensLimitsError, intersectLensLimits } from '../data/lens-constraints';
 import {isZoneMetric,zoneKeys} from '../data/zone-operands';
+import { GlobalStarts } from './global-starts';
 import { storageGetItem } from '../utils/local-storage-gateway.ts';
 import { diagramMetrics } from '../data/curve-operand-definitions';
 import { optimizerCompute, reportOptimizerCompute } from './compute-report.ts';
@@ -23,6 +24,7 @@ import { newShape } from '../src/analysis/surface-contract.mjs';
 import { usesSurfaceSpot } from '../src/analysis/surface-spot.mjs';
 import { primaryTraceRows, surfaceIdentity } from '../data/optical-subsystems';
 import { resolvePickups } from '../data/lens-cell-controls';
+import { hasAutoRadii, resolveAutoRadii, stageAutoRadii } from '../data/auto-aperture';
 import {
   getAssemblyDesignVariableValue,
   getAssemblyVariableEntry,
@@ -54,8 +56,9 @@ import {
   solveQpSubproblemUnconstrainedWasm
 } from '../rust-wasm/ts/optimization/optimizer-wasm-bridge.ts';
 import { hasOpticalHost } from '../src/desktop/ipc/optical-invoke.ts';
-import { rustScore, primaryMetricKeys, dimensionOperations } from '../rust-wasm/ts/requirement-kernels.ts';
+import { rustScore, primaryMetricKeys, dimensionOperations, requirementWasm, limitCode } from '../rust-wasm/ts/requirement-kernels.ts';
 import { OptimizerSpotPool, rejectedSpotTrial } from './optimizer-spot-pool.ts';
+import {type ApertureLimit,followsAperture,restoreTracedEdges} from './auto-edge-limits';
 import { prepareTrialLimits } from './trial-limits';
 import { isRmsSpot, spotJacobian } from './spot-jacobian.ts';
 import { curvatureStart } from './sqp-curvature-start.ts';
@@ -81,7 +84,7 @@ import {
 import { equalityTolerance } from '../data/requirement-comparison.ts';
 import { boundedAlStep } from './al-gauss-newton.ts';
 import { displayRms, interiorStart, requirementRole, spotRmsWeight } from './sqp-spot-objective.ts';
-import { boundedDifferenceStep, probeDifference, needsSqpRelinearization, requirementConstraintResiduals, restoreSqpFeasibility, solveBoxSqpStep } from './sqp-feasibility.ts';
+import { boundedDifferenceStep, probeDifference, needsSqpRelinearization, requirementConstraintResiduals, restoreSqpFeasibility as restoreFeasibility, solveBoxSqpStep } from './sqp-feasibility.ts';
 import {
   initializeAdaptiveSqpDamping,
   withColumnDamping,
@@ -234,7 +237,7 @@ async function runOptimizationMvpnative(options = {}) {
 
   const methodRaw = String(opts.method || 'kkt').trim().toLowerCase();
   const normalizedMethod = methodRaw === 'global' || methodRaw === 'escape' || methodRaw === 'escapefunction' ? 'global-al' : methodRaw;
-  const method = (normalizedMethod === 'cd' || normalizedMethod === 'lm' || normalizedMethod === 'kkt' || normalizedMethod === 'kkt-sqp' || normalizedMethod === 'global-al' || normalizedMethod === 'global-lm') ? normalizedMethod : 'kkt';
+  const method = (normalizedMethod === 'cd' || normalizedMethod === 'lm' || normalizedMethod === 'kkt' || normalizedMethod === 'kkt-sqp' || normalizedMethod === 'global-al' || normalizedMethod === 'global-search' || normalizedMethod === 'global-sqp' || normalizedMethod === 'global-lm') ? normalizedMethod : 'kkt';
 
   const systemConfigSnapshot = (() => {
     if (opts.systemConfigSnapshot && typeof opts.systemConfigSnapshot === 'object') {
@@ -1104,8 +1107,8 @@ export async function profileOptimizationRun(baseOptions = {}) {
       ? 'kkt-sqp'
     : methodRaw === 'global' || methodRaw === 'escape' || methodRaw === 'escapefunction' || methodRaw === 'global-al'
       ? 'global-al'
-    : methodRaw === 'global-lm'
-      ? 'global-lm'
+    : methodRaw === 'global-lm' || methodRaw === 'global-sqp' || methodRaw === 'global-search'
+      ? methodRaw
     : methodRaw === 'lm'
       ? 'lm'
       : 'kkt';
@@ -3147,6 +3150,7 @@ function projectedPrescription(groups, source = undefined) {
 
 function updateExpandedOpticalSystemInConfig(config) {
   resolvePickups(config);
+  resolveAutoRadii(config);
   const rows = primaryTraceRows(config);
   if (rows) config.opticalSystem = rows;
 }
@@ -4274,6 +4278,9 @@ async function sanitizeAirMaterialsInDesignIntent({
 
 async function runCategoricalMaterialSweep({
   commitTrial = null,
+  stageApertures,
+  requireFeasibleEdges,
+  glassGeometry,
   acceptedSnapshot,
   progressMeasurements,
   rejectGlassTrial,
@@ -4340,7 +4347,7 @@ async function runCategoricalMaterialSweep({
 
       let e;
       try {
-        const trial = commitTrial ? await evalState(v.id, baseValue, cand) : await evalState?.();
+        const trial = await evalState?.(v.id, baseValue, cand, forceReplaceNonGlassBase ? null : bestLocalEval);
         // SQP trial geometry is temporary. Only snapshot the winning pair after applying both parts.
         e = commitTrial ? trial : withCurrentSweepSnapshot(trial);
       } catch (error) {
@@ -4395,9 +4402,36 @@ async function runCategoricalMaterialSweep({
       break;
     }
 
-    if (bestLocalEval && (forceReplaceNonGlassBase || compareEval(bestLocalEval, best))) {
+    let acceptGlass = bestLocalEval && (forceReplaceNonGlassBase || compareEval(bestLocalEval, best));
+    if (acceptGlass) {
       if (jointState) setJointDesignVariableValue(jointState, v.id, bestLocalValue);
       else setDesignVariableValue(activeCfg, v.id, bestLocalValue);
+      if (stageApertures) {
+        const trial = bestLocalEval;
+        glassGeometry?.apply(trial);
+        const stage = stageApertures();
+        acceptGlass = !!stage;
+        if (stage?.changed) {
+          try {
+            const actual = glassGeometry ? await glassGeometry.measure(trial) : await evalState();
+            acceptGlass = actual && (forceReplaceNonGlassBase || compareEval(actual, best));
+            if (acceptGlass) bestLocalEval = withCurrentSweepSnapshot(actual);
+          } catch (error) {
+            if (!rejectGlassTrial(error, v.id, baseValue, bestLocalValue)) throw error;
+            acceptGlass = false;
+          }
+        }
+        // An infeasible starting glass may otherwise let a smaller violation
+        // count as a winning exchange after the clear radii have changed.
+        if (acceptGlass && requireFeasibleEdges && !bestLocalEval.feasible) acceptGlass = false;
+        if (!acceptGlass) {
+          stage?.rollback();
+          glassGeometry?.restore();
+          if (forceReplaceNonGlassBase) throw Error('Unable to trace the replacement glass with automatic apertures.');
+        }
+      }
+    }
+    if (acceptGlass) {
       best = commitTrial ? commitTrial(bestLocalEval) : bestLocalEval;
       changed = true;
 
@@ -4406,7 +4440,7 @@ async function runCategoricalMaterialSweep({
           // Only the winner is installed here, including any adjusted radii.
           // Freeze it before testing the next glass mutates the working rows.
           const snapshot = acceptedSnapshot();
-          onProgress({
+          await onProgress({
             phase: 'accept',
             ...progressMeasurements(best),
             iter,
@@ -4728,32 +4762,6 @@ function normalizeEscapeMinima(rawMinima) {
     });
   }
   return minima;
-}
-
-function computeEscapePenaltyScore(point, minima) {
-  if (!Array.isArray(point) || point.length === 0 || !Array.isArray(minima) || minima.length === 0) {
-    return 0;
-  }
-  let penalty = 0;
-  for (const minimum of minima) {
-    const center = Array.isArray(minimum?.center) ? minimum.center : [];
-    if (center.length === 0) continue;
-    const scales = Array.isArray(minimum?.scales) ? minimum.scales : [];
-    const width = clampEscapePositive(minimum?.width, 0.75);
-    const height = clampEscapePositive(minimum?.height, 1);
-    let distanceSquared = 0;
-    const count = Math.min(point.length, center.length);
-    for (let index = 0; index < count; index++) {
-      const value = Number(point[index]);
-      const base = Number(center[index]);
-      if (!Number.isFinite(value) || !Number.isFinite(base)) continue;
-      const scale = clampEscapePositive(scales[index], 1) * width;
-      const delta = (value - base) / scale;
-      distanceSquared += delta * delta;
-    }
-    penalty += height * Math.exp(-distanceSquared);
-  }
-  return Number.isFinite(penalty) ? penalty : 0;
 }
 
 async function readCurrentRequirementScoreForEscapeSearch() {
@@ -5153,11 +5161,12 @@ async function listEscapeSnapshots() {
   };
 }
 
-async function runEscapeFunctionGlobalOptimization(options = {}) {
+async function runGlobalOptimization(options = {}) {
   const outerOpts = isPlainObject(options) ? { ...options } : {};
   const escapeSnapshotResetOnRun = outerOpts.escapeSnapshotResetOnRun !== false;
   const escapeSnapshotSaveMode = String(outerOpts.escapeSnapshotSaveMode || 'auto').trim().toLowerCase();
   const methodRaw = String(outerOpts.method || 'global-al').trim().toLowerCase();
+  const multistart = methodRaw === 'global-search';
   // Auto mode is default. Manual inner/outer loop settings are honored only when explicitly requested.
   const escapeIterationMode = String(
     outerOpts.escapeIterationMode
@@ -5171,10 +5180,10 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
     outerOpts.escapeInnerMethod
       || outerOpts.globalInnerMethod
       || outerOpts.escapeLocalMethod
-      || (methodRaw === 'global-lm' ? 'lm' : 'kkt')
+      || (methodRaw === 'global-lm' ? 'lm' : methodRaw === 'global-sqp' ? 'kkt-sqp' : 'kkt')
   ).trim().toLowerCase();
   
-  const innerMethod = innerMethodRaw === 'cd' || innerMethodRaw === 'lm' || innerMethodRaw === 'kkt'
+  const innerMethod = multistart ? 'kkt-sqp' : innerMethodRaw === 'cd' || innerMethodRaw === 'lm' || innerMethodRaw === 'kkt' || innerMethodRaw === 'kkt-sqp'
     ? innerMethodRaw
     : 'kkt';
   const targetIterations = Number.isFinite(Number(outerOpts.maxIterations))
@@ -5182,7 +5191,7 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
     : 24;
   const configuredOuterLoops = Number.isFinite(Number(outerOpts.escapeGlobalMaxRestarts))
     ? Math.max(1, Math.floor(Number(outerOpts.escapeGlobalMaxRestarts)))
-    : 1;
+    : 2;
   const activeCfgForEscape = getActiveConfigRef(loadSystemConfigurationsRaw());
   const escapeVariableCount = Math.max(0, captureEscapeVariableState(activeCfgForEscape).length);
   const autoInnerIterationsByBudget = Math.max(1, Math.ceil(targetIterations / Math.max(1, configuredOuterLoops)));
@@ -5195,7 +5204,7 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
   );
   const innerIterations = useManualEscapeIterations && Number.isFinite(Number(outerOpts.escapeGlobalLocalIterations))
     ? Math.max(1, Math.floor(Number(outerOpts.escapeGlobalLocalIterations)))
-    : innerIterationsDefault;
+    : outerOpts.escapeGlobalUseTotalIterationBudget === true ? innerIterationsDefault : targetIterations;
   const useTotalIterationBudget = (() => {
     if (outerOpts.escapeGlobalUseTotalIterationBudget === true) return true;
     if (outerOpts.escapeGlobalUseTotalIterationBudget === false) return false;
@@ -5212,17 +5221,21 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
   const escapeWidth = clampEscapePositive(outerOpts.escapeFunctionWidth ?? outerOpts.escapeGlobalWidth, 0.75);
   const escapeHeightFactor = clampEscapePositive(outerOpts.escapeFunctionHeight ?? outerOpts.escapeGlobalHeight, 4);
   const escapeHeightFloor = clampEscapePositive(outerOpts.escapeFunctionHeightFloor ?? outerOpts.escapeGlobalHeightFloor, 1);
-  const minima = normalizeEscapeMinima(outerOpts.__escapeGlobalMinima);
+  const minima = multistart ? [] : normalizeEscapeMinima(outerOpts.__escapeGlobalMinima);
   const progress = typeof outerOpts.onProgress === 'function' ? outerOpts.onProgress : null;
   const shouldStop = typeof outerOpts.shouldStop === 'function' ? outerOpts.shouldStop : null;
   await preloadOptimizerWasmBridge();
   const Search = getEscapeSearch();
-  const search = Search ? new Search(outerLoops, innerIterations, useTotalIterationBudget ? targetIterations : 0) : null;
+  if (!Search) throw new Error('Escape search requires the co-opt Rust solver');
+  const starts = multistart ? new GlobalStarts(getOptimizerLoop(),outerOpts.searchSeed,outerOpts.searchSpan) : null;
+  const rounds = [];
+  let winningRound = 0;
+  const search = new Search(outerLoops, innerIterations, useTotalIterationBudget ? targetIterations : 0);
   try {
     let readPoint = null;
     let interrupted = false;
     for (const seed of minima) {
-      if (search && !search.remember(Float64Array.from(seed.center), Float64Array.from(seed.scales),
+      if (!search.remember(Float64Array.from(seed.center), Float64Array.from(seed.scales),
           seed.width, seed.height, 1, seed.height)) throw new Error('Invalid escape seed');
     }
     const makeInnerOpts = (escapeMinima, iterBudget, onProgressProxy) => ({
@@ -5235,6 +5248,7 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
       kktUseMatrixFreeCore: outerOpts.kktUseMatrixFreeCore !== false,
       kktMatrixFreePriority: outerOpts.kktMatrixFreePriority === undefined ? true : !!outerOpts.kktMatrixFreePriority,
       __escapeSearch: search,
+      __globalStarts: starts,
       __registerEscapePoint: read => { readPoint = read; },
       __escapeGlobalMinima: escapeMinima,
       __escapeGlobalDepth: Number(outerOpts.__escapeGlobalDepth || 0) + 1
@@ -5255,9 +5269,7 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
 
     for (let loopIndex = 0; ; loopIndex++) {
       const stopped = !!shouldStop?.();
-      const iterBudget = search ? search.next_budget(stopped)
-        : stopped || loopIndex >= outerLoops ? 0
-        : useTotalIterationBudget ? Math.min(innerIterations, targetIterations - totalIterations) : innerIterations;
+      const iterBudget = search.next_budget(stopped);
       if (iterBudget <= 0) { interrupted ||= stopped; break; }
       readPoint = null;
 
@@ -5289,29 +5301,49 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
       const reportInner = progress ? event => progress({
         ...event, escapeProgress, escapeLoop: loopIndex + 1, escapeLoops: outerLoops
       }) : null;
+      // A later fit may have changed a glass choice as well as geometry.
+      // Restore the measured incumbent before taking its next start.
+      if (starts && bestSystemConfigSnapshot) {
+        saveSystemConfigurationsRaw(JSON.parse(JSON.stringify(bestSystemConfigSnapshot)));
+        const table = typeof window==='undefined' ? null : window.tableOpticalSystem;
+        if (table?.setData && bestOpticalSystemRowsSnapshot?.length)
+          await table.setData(JSON.parse(JSON.stringify(bestOpticalSystemRowsSnapshot)));
+      }
       const result = await runOptimizationMVP(makeInnerOpts(minima, iterBudget, reportInner));
       interrupted ||= !!result?.aborted;
       const innerProfile = outerOpts.profile ? getLastOptimizeProfile() : null;
-      if (search && innerProfile?.counts) innerProfile.counts.rustEscapeRounds = loopIndex + 1;
+      if (innerProfile?.counts) innerProfile.counts[starts ? 'rustGlobalRounds' : 'rustEscapeRounds'] = loopIndex + 1;
       const consumed = Number.isFinite(Number(result?.iterations))
         ? Math.max(0, Math.floor(Number(result.iterations)))
         : 0;
       totalIterations += consumed;
-      const rawScore = result?.rawRequirementScore;
+      let rawScore = result?.rawRequirementScore;
+      const savedRows=outerOpts.systemRequirementsRows;
+      const evaluateSaved=typeof window==='undefined' ? null : (window as any).__cooptEvaluateCommittedRequirements;
+      if (result?.ok && !interrupted && Array.isArray(savedRows) && savedRows.length && evaluateSaved) {
+        const table=await evaluateSaved(savedRows);
+        const measured=requirementTableScore(table);
+        if (!Number.isFinite(measured.score)) throw Error('Cannot verify the full-resolution score of the saved design');
+        rawScore=measured.score;
+        if (innerProfile?.counts) innerProfile.counts.escapeVerifiedRows=measured.reqCount;
+      }
       const actualScore = Number.isFinite(rawScore) ? rawScore : await readCurrentRequirementScoreForEscapeSearch();
       const candidateScore = Number.isFinite(actualScore) ? actualScore : Number(result?.objectiveScore ?? result?.best);
       const escapeLoopExternalBestScore = candidateScore;
       // Complete each round for the iteration budget. A smaller raw score
-      // cannot displace a feasible lens when AL is enforcing hard limits.
-      let improves = search ? search.complete(consumed, candidateScore, interrupted || !result?.ok)
-        : Number.isFinite(candidateScore) && candidateScore < bestScore;
-      if (innerMethod === 'kkt' && outerOpts.kktRequirementsAsConstraints && bestResult?.ok) {
+      // cannot displace a feasible lens when AL or SQP enforces hard limits.
+      let improves = search.complete(consumed,candidateScore,interrupted || !result?.ok);
+      if ((innerMethod === 'kkt' || innerMethod === 'kkt-sqp') && outerOpts.kktRequirementsAsConstraints && bestResult?.ok) {
         const feasible = result?.feasible === true, previous = bestResult.feasible === true;
         const violation = result?.violationScore ?? Infinity;
         const previousViolation = bestResult.violationScore ?? Infinity;
         improves = Number.isFinite(candidateScore) && (feasible !== previous ? feasible
           : !feasible && violation !== previousViolation ? violation < previousViolation : candidateScore < bestScore);
       }
+      if (interrupted && bestResult?.ok) improves=false;
+      if (result?.ok && improves) winningRound=loopIndex+1;
+      if (result?.ok) rounds.push({round:loopIndex+1,iterations:consumed,score:candidateScore,
+        feasible:result?.feasible,aborted:interrupted, start:starts?.summary});
       if (innerProfile?.counts) {
         innerProfile.counts.escapeRawScore = candidateScore;
         innerProfile.counts.escapeBestRawScore = improves ? candidateScore : bestScore;
@@ -5359,13 +5391,16 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
         const payload = {
           ...(baseSystemConfig as any),
           savedAt: new Date().toISOString(),
-          optimizer: 'global-escape',
+          optimizer: starts ? 'global-search' : 'global-escape',
           escapeLoop: loopIndex + 1,
           escapeLoops: outerLoops,
           loopScore: Number.isFinite(candidateScore) ? candidateScore : null,
           bestScoreAtSave: Number.isFinite(escapeLoopExternalBestScore) ? escapeLoopExternalBestScore : null,
           bestInternalScoreAtSave: Number.isFinite(escapeLoopBestScore) ? escapeLoopBestScore : null,
-          globalBestAtSave: Number.isFinite(bestScore) ? bestScore : null,
+          globalBestAtSave: improves ? candidateScore : Number.isFinite(bestScore) ? bestScore : null,
+          feasible: result?.feasible,
+          search: starts ? {...starts.summary,winningRound} : {penalty:result?.escapePenalty ?? 0, objective:result?.unpenalizedCost,
+            departed:(innerProfile?.counts?.escapeDeparturesTraced ?? 0)>0},
           innerMethod,
           maxIterations: plannedTotalIterations,
           totalIterations,
@@ -5411,14 +5446,19 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
       }
 
       if (interrupted || !result?.ok || !consumed || shouldStop?.()) break;
-      if (search ? !search.next_budget(false)
-          : loopIndex + 1 >= outerLoops || (useTotalIterationBudget && totalIterations >= targetIterations)) break;
+      if (!search.next_budget(false)) break;
       const variableState = readPoint?.() ?? captureEscapeVariableState(getActiveConfigRef(loadSystemConfigurationsRaw()));
       if (!variableState.length) break;
       const center = variableState.map(entry => entry.value);
+      if (starts) {
+        starts.finish(center,improves);
+        continue;
+      }
       const scales = variableState.map(entry => clampEscapePositive(entry.scale, 1));
-      const raw = Number.isFinite(candidateScore) ? candidateScore : bestScore;
-      if (search && !search.remember(Float64Array.from(center), Float64Array.from(scales),
+      // Height is a fraction of the unpenalized sum of squares. The
+      // displayed mean RMS has different dimensions and field count.
+      const raw = Number.isFinite(result?.unpenalizedCost) ? result.unpenalizedCost : candidateScore;
+      if (!search.remember(Float64Array.from(center), Float64Array.from(scales),
           escapeWidth, raw, escapeHeightFactor, escapeHeightFloor)) throw new Error('Invalid escape minimum');
       minima.push({center, scales, ids: variableState.map(entry => entry.id), width: escapeWidth,
         height: Math.max(escapeHeightFloor, Math.abs(raw) * escapeHeightFactor), label: 'escape-' + (loopIndex + 1)});
@@ -5445,7 +5485,8 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
       ok: !!bestResult?.ok,
       aborted: interrupted || !!bestResult?.aborted,
       method: 'global',
-      globalMethod: 'escape',
+      globalMethod: starts ? 'multistart' : 'escape',
+      rounds, winningRound,
       innerMethod,
       iterations: useTotalIterationBudget
         ? Math.max(0, Math.min(totalIterations, targetIterations))
@@ -5524,8 +5565,11 @@ export async function runOptimizationMVP(options = {}) {
   }
   const methodRaw = String(opts.method || '').trim().toLowerCase();
   const escapeGlobalDepth = Number(optsWithSpeedPreset.__escapeGlobalDepth || 0);
-  if (escapeGlobalDepth <= 0 && (methodRaw === 'global' || methodRaw === 'escape' || methodRaw === 'escapefunction' || methodRaw === 'global-al' || methodRaw === 'global-lm')) {
-    return runEscapeFunctionGlobalOptimization(optsWithSpeedPreset);
+  if (escapeGlobalDepth <= 0 && (methodRaw === 'global' || methodRaw === 'escape' || methodRaw === 'escapefunction' || methodRaw === 'global-al' || methodRaw === 'global-search' || methodRaw === 'global-sqp' || methodRaw === 'global-lm')) {
+    // Only local iterations may override pupil sampling. Compare every
+    // completed round at the grid saved on each evaluation row.
+    return runGlobalOptimization({...optsWithSpeedPreset,
+      systemRequirementsRows:opts.systemRequirementsRows ?? systemConfigForRoute?.systemRequirements});
   }
   const kktUseWasmPilotOptimizer = optsWithSpeedPreset?.kktUseWasmPilotOptimizer !== false;
   const categoricalMaterialVarsForRoute = activeCfgForRoute
@@ -5537,8 +5581,8 @@ export async function runOptimizationMVP(options = {}) {
     ? 'kkt'
     : (methodRaw === 'global-al' || methodRaw === 'global' || methodRaw === 'escape' || methodRaw === 'escapefunction')
     ? 'global-al'
-    : methodRaw === 'global-lm'
-    ? 'global-lm'
+    : methodRaw === 'global-lm' || methodRaw === 'global-sqp' || methodRaw === 'global-search'
+    ? methodRaw
     : (methodRaw === 'cd' || methodRaw === 'coordinatedescent')
     ? 'cd'
     : 'lm';
@@ -5680,7 +5724,8 @@ export async function runOptimizationMVP(options = {}) {
   const hasHeavyAsyncRequirementOperands = hasAsyncPreferredRequirementOperands(activeRequirementRows);
   const effectiveMethod = requestedMethod;
   const effectiveOpts = optsWithSpeedPreset;
-  const canAttemptNativeRoute = effectiveMethod !== 'kkt-sqp' && hasOpticalHost() && effectiveOpts.forceTs !== true;
+  // A whole-run shortcut cannot observe the outer search's additional residuals.
+  const canAttemptNativeRoute = !escapeGlobalDepth && effectiveMethod !== 'kkt-sqp' && hasOpticalHost() && effectiveOpts.forceTs !== true;
   // Never route a requirement set containing an unsupported operand to the
   // native optimizer.  `forceNative` used to bypass this guard; unsupported
   // operands then became a constant invalid-operand penalty, so KKT could
@@ -5694,7 +5739,8 @@ export async function runOptimizationMVP(options = {}) {
   const supportsNativePrescription = !hasFreeform && canAttemptNativeRoute && primary && groups.length === 1
     && systemConfigForRoute.configurations.length === 1 && !activeCfgForRoute.scenarios?.length
     && !activeCfgForRoute.opticalSurfaces?.length && !listAssemblyDesignVariables(activeCfgForRoute).length
-    && !primary.rows.some(r => Object.values(r.lensCellControls ?? {}).some(c => c.mode === 'S'))
+    && !hasAutoRadii(primary.rows)
+        && !primary.rows.some(r => Object.values(r.lensCellControls ?? {}).some(c => c.mode === 'S'))
     && numericRouteVars.every(v => /^(radius|thickness|conic|coef[0-9]+)$/.test(v.key));
   const shouldPreferNativeRoute = supportsNativePrescription
     && unsupportedNativeOperands.length === 0
@@ -6376,6 +6422,11 @@ export async function runOptimizationMVP(options = {}) {
     } catch (_) {}
   }
   const Core = getOptimizerLoop();
+  const restoreSqpFeasibility:typeof restoreFeasibility = (x,j,scales,bounds,evaluate,pairs,passes)=>
+    restoreFeasibility(x,j,scales,bounds,evaluate,pairs,passes, Core?.project_limits && ((...args)=>{
+      bumpOptimizerProfileCount('rustProjectedSteps');
+      return Core.project_limits(...args);
+    }));
   const adjustDamping = (state, update) => Core
     ? { damping: Core.damping(state.damping, update.hessianScale, update.accepted, update.gainRatio), rejectMultiplier: 2 }
     : updateAdaptiveSqpDamping(state, update);
@@ -6411,7 +6462,7 @@ export async function runOptimizationMVP(options = {}) {
         const t = nowMs();
         try {
           __profile.counts.onProgressCalls++;
-          onProgressRaw(payload);
+          return onProgressRaw(payload);
         } catch (_) {
         } finally {
           const dt = nowMs() - t;
@@ -6688,6 +6739,25 @@ export async function runOptimizationMVP(options = {}) {
       routeSets: cfg.routeSets ?? [],
     }));
   }
+
+  const autoConfigIds = targetConfigIds.filter(cid =>
+    hasAutoRadii(groupsByConfigId[cid].find(group => group.id === 'sequential')?.rows));
+  const autoRadii = autoConfigIds.length > 0;
+  const autoConfigs = () => autoConfigIds.map(cid => ({
+    ...configsById[cid], opticalSubsystems: groupsByConfigId[cid],
+  }));
+  // Rebind after best-state restores, which may replace the actual rows.
+  if (autoRadii) stageAutoRadii(autoConfigs());
+  const stageApertures = () => {
+    try {
+      bumpOptimizerProfileCount('autoApertureChecks');
+      return stageAutoRadii(autoConfigs());
+    } catch (error) {
+      bumpOptimizerProfileCount('autoApertureRejections');
+      if (__profile) __profile.lastRejectedAperture = String(error);
+      return null;
+    }
+  };
 
   let __prevPrescriptionOverride;
   let __prevAssemblyOverride;
@@ -7033,6 +7103,10 @@ export async function runOptimizationMVP(options = {}) {
     }
   };
 
+  const acceptedPrescription = () => {
+    const snapshot = buildOptimizerResultSnapshotForUi();
+    return {acceptedSystemConfig: snapshot?.systemConfigSnapshot, rows: snapshot?.opticalSystemRowsSnapshot ?? []};
+  };
   let __lastOptimizerResultSnapshotForUi = null;
 
   let bestFeasibleEval = null;
@@ -7091,18 +7165,43 @@ export async function runOptimizationMVP(options = {}) {
   // minima, including per-configuration parameters and assembly placements.
   const escapeMinima = opts.__escapeGlobalMinima ?? [];
   const escapeSearch = opts.__escapeSearch;
-  const escapeCost = (point?: number[]) => {
-    if (!escapeMinima.length) return 0;
-    const values = point ?? vars.map(v => Number(getJointCurrentValue(jointState, v.id)));
-    const penalty = escapeSearch
-      ? escapeSearch.penalty(Float64Array.from(values))
-      : computeEscapePenaltyScore(values, escapeMinima);
-    if (!Number.isFinite(penalty)) throw new Error('Invalid escape search point');
-    if (escapeSearch && __profile?.counts) {
-      bumpOptimizerProfileCount('rustEscapeEvaluations');
-      __profile.counts.rustPeakEscapePenalty = Math.max(__profile.counts.rustPeakEscapePenalty || 0, penalty);
+  const globalStarts: GlobalStarts | undefined = opts.__globalStarts;
+  const globalRestart = !!globalStarts?.round;
+  // The Rust kernel returns one scalar residual per minimum. Different
+  // basins must remain separate rows of J even when their gradients cancel.
+  const escapeCount = escapeMinima.length;
+  const escapePosition = () => vars.map(v => Number(getJointCurrentValue(jointState,v.id)));
+  const escapeCost = (point?:number[], residuals?:number[]) => {
+    if (!escapeCount) return 0;
+    const block = escapeSearch.terms(Float64Array.from(point ?? escapePosition()), false);
+    if (block.length !== 1+escapeCount) throw new Error('Invalid escape residuals');
+    if (residuals) for (let i=1;i<block.length;i++) residuals.push(block[i]);
+    bumpOptimizerProfileCount('rustEscapeEvaluations');
+    if (__profile?.counts) __profile.counts.rustPeakEscapePenalty =
+      Math.max(__profile.counts.rustPeakEscapePenalty || 0, block[0]);
+    return block[0];
+  };
+  const escapeJacobian = (x:number[]):number[][] => {
+    if (!escapeCount) return [];
+    const block = escapeSearch.terms(Float64Array.from(x),true);
+    if (block.length !== 1+escapeCount*x.length) throw new Error('Invalid escape gradient');
+    bumpOptimizerProfileCount('rustEscapeGradients');
+    return Array.from({length:escapeCount},(_,i) =>
+      Array.from(block.subarray(1+i*x.length,1+(i+1)*x.length)) as number[]);
+  };
+  // The local solve may start uphill. The outer search keeps the original,
+  // unpenalized winner and discards untraceable or infeasible departures.
+  const escapeDepartures = function* (x:number[], bounds:{min?:number;max?:number}[]) {
+    if (!escapeCount || !x.length) return;
+    const box = Float64Array.from(bounds.flatMap(b=>[b?.min ?? -Infinity,b?.max ?? Infinity]));
+    const current = Float64Array.from(x);
+    for (let trial=0;trial<6 && !shouldStop?.();trial++) {
+      const point=escapeSearch.departure(current,box,trial);
+      if (point.length === x.length) {
+        bumpOptimizerProfileCount('rustEscapeDepartures');
+        yield Array.from(point) as number[];
+      }
     }
-    return penalty;
   };
   const evalCompositeFromRequirements = () => {
     const req = evaluateRequirementsAllConfigsAllScenarios({
@@ -7159,7 +7258,11 @@ export async function runOptimizationMVP(options = {}) {
     .map(coerceBlankAsphereToZero)
     .filter(v => v && typeof v.value === 'number' && Number.isFinite(v.value));
   const catVars = Array.isArray(jointVars.categoricalMaterial) ? jointVars.categoricalMaterial : [];
-  const sweepMaterials = ({evalState, iter, bestEval, commitTrial = null}) => runCategoricalMaterialSweep({
+  const sweepMaterials = ({evalState, iter, bestEval, commitTrial = null, glassGeometry = null}) => runCategoricalMaterialSweep({
+    stageApertures: autoRadii ? stageApertures : null, glassGeometry,
+    requireFeasibleEdges: autoRadii && enforceRequiredLimits && activeRequirementRows.some(row =>
+      row?.enabled !== false && toFiniteNumber(row.weight, 1) > 0 &&
+      requirementRole(row) === 'constraint' && followsAperture(row)),
     activeCfg, systemConfig, jointState, categoricalVars: catVars,
     evalState, commitTrial, iter, bestEval, onProgress, shouldStop, multiScenario,
     acceptedSnapshot: buildOptimizerResultSnapshotForUi,
@@ -7677,18 +7780,26 @@ export async function runOptimizationMVP(options = {}) {
   // field, so no optical result survives a variable change or a restart.
   const openSpotPool = (seeds: Map<string, {x:number;y:number}>) => {
     const nativeSpotHost = hasOpticalHost();
-    const observed = (workers:number) => {
+    const observed = (workers:number, result:{gpuAimedRays:number;prepareMs:number;kernelMs:number;waitMs:number}) => {
+      if (result.gpuAimedRays) {
+        bumpOptimizerProfileCount('cubeclAimBatches');
+        bumpOptimizerProfileCount('cubeclAimedRays',result.gpuAimedRays);
+      }
+      bumpOptimizerProfileCount('nativeSpotPrepareMs', result.prepareMs);
+      bumpOptimizerProfileCount('nativeSpotKernelMs', result.kernelMs);
+      bumpOptimizerProfileCount('nativeSpotWaitMs', result.waitMs);
+      bumpOptimizerProfileCount('nativeSpotTimed');
       bumpOptimizerProfileCount('nativeSpotBatches');
       bumpOptimizerProfileCount('nativeSpotRayonCalls');
       if (__profile?.counts) __profile.counts.maxSpotRayonWorkers = Math.max(
         workers, Number(__profile.counts.maxSpotRayonWorkers) || 0);
     };
-    const surfaces = nativeSpotHost ? nativeSurfaceSpots(() => !!sqpSpotPool?.closed, observed) : undefined;
+    const surfaces = nativeSpotHost ? nativeSurfaceSpots(() => !!sqpSpotPool?.closed, observed, opts?.gpuAiming) : undefined;
     sqpSpotPool = new OptimizerSpotPool(seeds, nativeSpotHost
       ? async job => {
         if ('surfaceRequest' in job) return surfaces!(job);
-        const result = await runOptimizerSpotKernel(job);
-        observed(result.workers);
+        const result = await runOptimizerSpotKernel(job, opts?.gpuAiming);
+        observed(result.workers,result);
         return result.metrics;
       } : undefined);
   };
@@ -7944,10 +8055,9 @@ export async function runOptimizationMVP(options = {}) {
         } catch (_) {}
       }
 
-      const escapePenalty = escapeCost();
-      // Keep the residual count constant, even after the Gaussian underflows.
-      if (escapeMinima.length) residuals.push(Math.sqrt(escapePenalty));
-      const cost = norm2Squared(residuals);
+      const unpenalizedCost = norm2Squared(residuals);
+      const escapePenalty = escapeCost(undefined,residuals);
+      const cost = unpenalizedCost + escapePenalty;
 
       const tableScore = !nonFiniteCount && displayed.size
         ? Array.from(displayed.values()).reduce((sum, r) => sum + (r.rms ? Math.sqrt(r.sum / r.count) : r.sum), 0)
@@ -7963,8 +8073,9 @@ export async function runOptimizationMVP(options = {}) {
         feasible,
         violationScore,
         softPenalty,
-        score: violationScore + softPenalty + escapePenalty,
+        score: escapeCount ? Math.sqrt(cost) : violationScore + softPenalty,
         requirementScore: violationScore + softPenalty,
+        unpenalizedCost,
         readings,
         tableScore,
         escapePenalty,
@@ -8123,7 +8234,24 @@ export async function runOptimizationMVP(options = {}) {
       const ab = groupsByConfigId[String(activeConfigId)];
       if (Array.isArray(ab)) updateActivePrescriptionOverride(ab,configsById?.[String(activeConfigId)]?.source);
     } catch (_) {}
-    const initial = await evaluateBoxStart(evalResidualsNowProfiled, state => state.cost);
+    let initial = await evaluateBoxStart(evalResidualsNowProfiled, state => state.cost);
+    if (escapeCount) {
+      const start = escapePosition();
+      for (const point of escapeDepartures(start,vars.map(v=>resolveBoundsForVarId(v.id)))) {
+        setX(point.map((value,i)=>({id:vars[i].id,value})));
+        try {
+          const candidate=await evalResidualsNowProfiled();
+          if (Number.isFinite(candidate.cost) && candidate.residuals.every(v=>Number.isFinite(v) && Math.abs(v)<1e8)) {
+            initial=candidate;
+            bumpOptimizerProfileCount('escapeDeparturesTraced');
+            break;
+          }
+        } catch(error) {
+          if (!rejectOpticalProbe(error)) throw error;
+        }
+        setX(start.map((value,i)=>({id:vars[i].id,value})));
+      }
+    }
     const initialEval = (initial && initial.composite) ? initial.composite : evalCompositeFromRequirementsProfiled();
     recordEval(initialEval);
     before = initialEval.score;
@@ -8494,6 +8622,11 @@ export async function runOptimizationMVP(options = {}) {
         }
       }
 
+      if (escapeCount) {
+        const columns = ids.map(id => vars.findIndex(v => v.id===id));
+        const slopes = escapeJacobian(escapePosition());
+        for(let i=0;i<escapeCount;i++) J[m-escapeCount+i]=columns.map(k=>slopes[i][k]);
+      }
       if (__profile) {
         bumpOptimizerProfileCount('lmJacobianCalls');
         bumpOptimizerProfileCount('lmJacobianMs', nowMs() - lmJacobianStart);
@@ -8815,13 +8948,30 @@ export async function runOptimizationMVP(options = {}) {
         // Accept based on the LM objective we actually minimized (squared residual cost).
         // Use rho only for damping adaptation; do not reject true improvements.
         if (Core) bumpOptimizerProfileCount('rustTrialChecks');
-        const improved = Core ? Core.lm_accept(cost0, cost1) : Number.isFinite(cost1) && cost1 < cost0;
+        let improved = Core ? Core.lm_accept(cost0, cost1) : Number.isFinite(cost1) && cost1 < cost0;
+        let winner = candEval, winnerCost = cost1;
+        if (improved && autoRadii) {
+          const stage = stageApertures();
+          if (!stage) improved = false;
+          else if (stage.changed) {
+            const measured = await evalResidualsNowProfiled().catch(error => {
+              if (!rejectOpticalProbe(error)) throw error;
+              return null;
+            });
+            improved = !!measured && Number.isFinite(measured.cost) && measured.cost < cost0;
+            if (!improved) stage.rollback();
+            else {
+              winner = measured.composite ?? evalCompositeFromRequirementsProfiled();
+              winnerCost = measured.cost;
+            }
+          }
+        }
         if (improved) {
           accepted = true;
-          acceptedEval = candEval;
-          acceptedCost = cost1;
+          acceptedEval = winner;
+          acceptedCost = winnerCost;
           acceptedAlpha = alpha;
-          acceptedRho = rho;
+          acceptedRho = autoRadii && pred > 1e-30 ? (cost0 - winnerCost) / pred : rho;
           acceptedDxStep = dxStep.slice();
           break;
         }
@@ -8896,8 +9046,9 @@ export async function runOptimizationMVP(options = {}) {
 
         if (onProgress) {
           try {
-            onProgress({
+            await onProgress({
               phase: 'accept',
+              ...(autoRadii ? acceptedPrescription() : {}),
               iter,
               current: acceptedEval.score,
               requirementScore: acceptedEval.tableScore,
@@ -9147,7 +9298,10 @@ export async function runOptimizationMVP(options = {}) {
       softPenalty: finalSoftPenalty,
       objectiveScore: finalObjectiveScore,
       ...buildOptimizerResultSnapshotForUi(),
-      rawRequirementScore: finalEval?.requirementScore ?? finalCompositeEval?.requirementScore,
+      rawRequirementScore: Number.isFinite(finalEval?.tableScore) ? finalEval.tableScore
+        : finalEval?.requirementScore ?? finalCompositeEval?.requirementScore,
+      unpenalizedCost: finalEval?.unpenalizedCost,
+      escapePenalty: finalEval?.escapePenalty,
       hardViolations: finalEval ? finalEval.hardViolations : [],
       softViolations: finalEval ? finalEval.softViolations : []
     };
@@ -9169,7 +9323,7 @@ export async function runOptimizationMVP(options = {}) {
     const projectedAl = !useKktSqp && enforceRequiredLimits;
     // Compare all constrained escape rounds in the same units. The
     // artificial escape penalty is removed before selecting the winner.
-    const rmsWeight = hasHeavyAsyncRequirementOperands && (!escapeMinima.length || enforceRequiredLimits)
+    const rmsWeight = hasHeavyAsyncRequirementOperands
       ? spotRmsWeight(residualItems, isRequirementLimit) : 0;
     const scoreForSelection = (squaredError: number, requirementSum: number) =>
       rmsWeight > 0 ? Math.sqrt(squaredError / rmsWeight) : requirementSum;
@@ -9338,10 +9492,10 @@ export async function runOptimizationMVP(options = {}) {
         await nextFrame();
       }
 
-      let initialStateEval = hasHeavyAsyncRequirementOperands ? null : evalStateKKT();
+      let initialStateEval = hasHeavyAsyncRequirementOperands || escapeCount || globalRestart ? null : evalStateKKT();
       if (initialStateEval) recordEval(initialStateEval);
 
-      if (catVars.length > 0 && !hasHeavyAsyncRequirementOperands) {
+      if (catVars.length > 0 && !hasHeavyAsyncRequirementOperands && !escapeCount && !globalRestart) {
         const sweep = await sweepMaterials({
           evalState: evalStateKKT,
           iter: 0,
@@ -9358,7 +9512,7 @@ export async function runOptimizationMVP(options = {}) {
       initialScore = initialStateEval?.score ?? 1e9;
 
       // Refresh start phase with actual initial score once available.
-      if (onProgress && !hasHeavyAsyncRequirementOperands) {
+      if (onProgress && !hasHeavyAsyncRequirementOperands && !escapeCount && !globalRestart) {
         try {
           const initialRequirementScore = Number(initialStateEval?.requirementScore);
           const initialProgressScore = Number.isFinite(initialRequirementScore)
@@ -9406,6 +9560,7 @@ export async function runOptimizationMVP(options = {}) {
       };
 
       const varBounds = varIds.map(resolveBoundsForVarId);
+      globalStarts?.begin(varIds,initialX,vars.map((v,i)=>getScaleForVar({...v,value:initialX[i]})));
       const varScales = varIds.map((id, i) => resolveScaleForVarId(id, vars[i]?.key));
       const qconVariableFlags = varIds.map((id, i) => {
         try {
@@ -9461,7 +9616,7 @@ export async function runOptimizationMVP(options = {}) {
       // finite-difference pair. An expression must see its own candidate.
       const hasArithmetic = expandedRequirements.some(r => r.operand === 'REQMATH');
       const usesFieldTable = expandedRequirements.some(r => r.operand === 'HFOV');
-      const kktApproxEvalCacheEnabled = !enforceRequiredLimits && !hasArithmetic && !usesFieldTable
+      const kktApproxEvalCacheEnabled = !escapeCount && !enforceRequiredLimits && !hasArithmetic && !usesFieldTable
         && opts?.kktApproxEvalCache === true;
       const kktApproxEvalCacheMax = Number.isFinite(Number(opts?.kktApproxEvalCacheMax))
         ? Math.max(64, Math.floor(Number(opts.kktApproxEvalCacheMax)))
@@ -9566,6 +9721,8 @@ export async function runOptimizationMVP(options = {}) {
           objective: Number(out.objective),
           requirementScore: Number(out.requirementScore),
           escapePenalty: Number(out.escapePenalty) || 0,
+          rawRequirementScore:out.rawRequirementScore,
+          unpenalizedCost:out.unpenalizedCost,
           readings: out.readings,
           constraints: Array.isArray(out.constraints) ? out.constraints.slice() : [],
           feasible: !!out.feasible,
@@ -9674,6 +9831,71 @@ export async function runOptimizationMVP(options = {}) {
       // This is also used by the first KKT base evaluation below.  Keep its
       // initialization before that evaluation: a later lexical declaration
       // leaves the initial MTF prefetch in the temporal dead zone.
+      // Ordering is shared by the progress preview, native batch evaluation,
+      // full evaluations and scalar differences. Each wavelength/field is a
+      // distinct condition. Alternatives in a scenario share a worst value.
+      const meritSweep = (capacity:number) => {
+        const groups = new Map<string,number>();
+        const data = new Float64Array(capacity*7);
+        const slots:{index:number,key?:string}[]=[];
+        return {
+          add(index:number,r:any,configId:string,current:number,weight:number,key?:string){
+            const group=conditionKey(r,configId);
+            if (!groups.has(group)) groups.set(group,groups.size);
+            data.set([current,limitCode(r.op),toFiniteNumber(r.target,0),
+              Math.max(0,toFiniteNumber(r.tol,0)),weight,Number(isRequirementLimit(r)),groups.get(group)!],slots.length*7);
+            slots.push({index,key});
+          },
+          finish(readings?:Float64Array){
+            const buffer=data.subarray(0,slots.length*7);
+            const run=requirementWasm()?.requirement_sweep;
+            const measured=run && slots.length ? run(buffer,__INVALID_OPERAND_PENALTY_AMOUNT) : null;
+            const firstLimit=2+slots.length*3;
+            const constraints:number[]=[];
+            const residuals:number[]=[];
+            const worst=new Map<number,number>();
+            let objective=0, requirementScore=0;
+            if (measured) {
+              if(measured.length<firstLimit) throw Error('Invalid Rust merit sweep');
+              bumpOptimizerProfileCount('rustMeritSweeps');
+              bumpOptimizerProfileCount('rustMeritRows',slots.length);
+              objective=measured[0];
+              requirementScore=measured[1];
+              for(let i=firstLimit;i<measured.length;i++) constraints.push(measured[i]);
+            }
+            for(let i=0;i<slots.length;i++){
+              const {index,key}=slots[i], current=buffer[7*i];
+              const valid=Number.isFinite(current);
+              let amount:number, contribution:number;
+              if(measured){
+                amount=measured[2+3*i];
+                contribution=measured[3+3*i];
+                residuals.push(measured[4+3*i]);
+              }else{
+                // Reference evaluator retained for explicit Rust-off comparisons.
+                const op=['=','<=','>='][buffer[7*i+1]];
+                const target=buffer[7*i+2],tol=buffer[7*i+3],weight=buffer[7*i+4],group=buffer[7*i+6];
+                amount=valid ? computeViolationAmount(op,current,target,tol) : __INVALID_OPERAND_PENALTY_AMOUNT;
+                contribution=weight*amount;
+                const residual=Math.sqrt(weight)*(valid ? amount/Math.max(1,tol) : amount);
+                residuals.push(residual);
+                objective+=residual*residual;
+                worst.set(group,Math.max(worst.get(group)??0,contribution));
+                if(buffer[7*i+5]) {
+                  for(const limit of requirementConstraintResiduals(op,current,target,tol))
+                    constraints.push(valid ? Math.sqrt(weight)*limit : __INVALID_OPERAND_PENALTY_AMOUNT);
+                }
+              }
+              if(!valid) continue;
+              if(readings){readings[2*index]=current;readings[2*index+1]=amount;}
+              if(key!=null) kktOperandPriorityScores.set(key,Math.max(kktOperandPriorityScores.get(key)||0,contribution));
+            }
+            for (const v of worst.values()) requirementScore+=v;
+            return {objective,requirementScore,residuals,constraints};
+          },
+        };
+      };
+
       const buildNativeCandidateRows = (candidateX: number[]): Record<string, any[]> | null => {
         try {
           const candidateGroupsByConfigId = snapshotGroupsByConfigId(groupsByConfigId);
@@ -9741,7 +9963,8 @@ export async function runOptimizationMVP(options = {}) {
       }
       const spotGroups = Array.from(optimizerSpotGroups(residualItems, new Map()).values());
       const parallelOperands = new Set<string>([...primaryMetricKeys, ...Object.keys(dimensionOperations),
-        'EFFL', 'PP1', 'PP2', 'DIST', 'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT']);
+        'EFFL', 'PP1', 'PP2', 'DIST', 'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT',
+        'TA_RMS_UM', 'TOT3_PETZ', 'TOT_LCA']);
       const fastSampling = (globalThis as any).__cooptMeritFastMode;
       const nativeSpotHost = hasOpticalHost();
       if ((nativeSpotHost || (opticalWorkersEnabled() && navigator.hardwareConcurrency > 1))
@@ -9820,6 +10043,7 @@ export async function runOptimizationMVP(options = {}) {
         evalPolicy: {
           forceFullOperandEval?: boolean;
           constraintsOnly?: boolean;
+          nonSpotRows?: typeof residualItems;
           priorityOperandKeys?: Set<string> | null;
           mtfOperandKeys?: Set<string> | null;
         } | null = null,
@@ -9849,10 +10073,10 @@ export async function runOptimizationMVP(options = {}) {
 
         let objective = 0;
         let requirementScore = 0;
-        const constraints: number[] = [];
-        const residuals: number[] = [];
+        let constraints: number[] = [];
+        let residuals: number[] = [];
         const trialKind = evalPolicy?.constraintsOnly ? 'limits' : evalPolicy?.forceFullOperandEval ? 'full' : 'objective';
-        const readings = onProgress && !evalPolicy?.constraintsOnly
+        const readings = onProgress && !evalPolicy?.constraintsOnly && !evalPolicy?.nonSpotRows
           ? new Float64Array(2 * residualItems.length).fill(NaN) : undefined;
 
         try {
@@ -9893,9 +10117,9 @@ export async function runOptimizationMVP(options = {}) {
           }
 
           const refs = hasArithmetic ? referencePass(expandedRequirements) : null;
-          const items = evalPolicy?.constraintsOnly && !refs
-            ? residualItems.filter(it => isRequirementLimit(it.req)) : residualItems;
-          const worstContributionByRequirement = new Map<string, number>();
+          const items = evalPolicy?.nonSpotRows ?? (evalPolicy?.constraintsOnly && !refs
+            ? residualItems.filter(it => isRequirementLimit(it.req)) : residualItems);
+          const totals = meritSweep(items.length);
           const operandValueCache = seededOperandValues instanceof Map
             ? new Map<string, number>(seededOperandValues)
             : new Map<string, number>();
@@ -9963,7 +10187,7 @@ export async function runOptimizationMVP(options = {}) {
             await prefetchOptimizerAsyncRequirementGroups(editor, items, operandValueCache, taPool, checkpoint);
             // Other operands (e.g. DIST) may already have been prefetched.
             // Only a seeded spot column should bypass the worker batch.
-            if (!evalPolicy?.constraintsOnly && sqpSpotPool && !sqpSpotPool.closed
+            if (!evalPolicy?.constraintsOnly && !evalPolicy?.nonSpotRows && sqpSpotPool && !sqpSpotPool.closed
                 && spotGroups.every(g=>g.every(e=>!operandValueCache.has(e.cacheKey)))) {
               const columns = await parallelSpots([undefined]);
               columns?.[0].forEach((value, key) => operandValueCache.set(key, value));
@@ -10020,63 +10244,11 @@ export async function runOptimizationMVP(options = {}) {
                 s.ok ? computeViolationAmount(r.op, s.current, r.target, r.tol) : null);
               if (evalPolicy?.constraintsOnly && !isRequirementLimit(r)) continue;
             }
-            const requirementKey = conditionKey(r, cfgId);
-            if (!s.ok || !Number.isFinite(s.current)) {
-              const penalty = __INVALID_OPERAND_PENALTY_AMOUNT;
-              const contribution = w * penalty;
-              worstContributionByRequirement.set(
-                requirementKey,
-                Math.max(worstContributionByRequirement.get(requirementKey) || 0, contribution)
-              );
-              const weightedResidual = Math.sqrt(w) * penalty;
-              objective += weightedResidual * weightedResidual;
-              residuals.push(weightedResidual);
-              if (isRequirementLimit(r)) {
-                constraints.push(penalty);
-                if (r.op === '=') constraints.push(penalty);
-              }
-              kktNeighborOperandCache.delete(opCacheKey);
-              continue;
-            }
-
-            const current = s.current;
-            if (kktNeighborOperandCacheEnabled) {
-              kktNeighborOperandCache.set(opCacheKey, current);
-            }
-            const target = toFiniteNumber(r.target, 0);
-            const tol = Math.max(0, toFiniteNumber(r.tol, 0));
-            const score = rustScore(current, r.op, target, tol, w);
-            const amount = score?.amount ?? computeViolationAmount(r.op, current, target, tol);
-            if (readings) {
-              readings[2*index] = current;
-              readings[2*index+1] = amount;
-            }
-            const violationAmount = Number.isFinite(amount) ? Math.max(0, amount) : __INVALID_OPERAND_PENALTY_AMOUNT;
-            const contribution = score?.contribution ?? w * violationAmount;
-            worstContributionByRequirement.set(
-              requirementKey,
-              Math.max(worstContributionByRequirement.get(requirementKey) || 0, contribution)
-            );
-            kktOperandPriorityScores.set(
-              opCacheKey,
-              Math.max(Number(kktOperandPriorityScores.get(opCacheKey)) || 0, contribution)
-            );
-            const scale = Math.max(1, Math.abs(tol));
-            const weightedResidual = score?.residual ?? Math.sqrt(w) * (violationAmount / scale);
-            objective += weightedResidual * weightedResidual;
-            residuals.push(weightedResidual);
-
-            // Every scoped inequality remains a separate feasibility test.
-            if (isRequirementLimit(r)) {
-              for (const limit of score?.constraints ?? requirementConstraintResiduals(r.op, current, target, tol)) {
-                constraints.push(Math.sqrt(w) * limit);
-              }
-            }
+            if (!s.ok) kktNeighborOperandCache.delete(opCacheKey);
+            else if (kktNeighborOperandCacheEnabled) kktNeighborOperandCache.set(opCacheKey,s.current);
+            totals.add(index,r,cfgId,s.current,w,opCacheKey);
           }
-
-          for (const contribution of worstContributionByRequirement.values()) {
-            requirementScore += contribution;
-          }
+          ({objective,requirementScore,residuals,constraints}=totals.finish(readings));
           while (kktNeighborOperandCache.size > kktNeighborOperandCacheMax) {
             const first = kktNeighborOperandCache.keys().next();
             if (!first || first.done) break;
@@ -10109,10 +10281,14 @@ export async function runOptimizationMVP(options = {}) {
         }
 
         const feasible = constraints.every(c => c <= 0);
-        const escapePenalty = evalPolicy?.constraintsOnly ? 0 : escapeCost(xClamped);
-        if (escapeMinima.length && !evalPolicy?.constraintsOnly) residuals.push(Math.sqrt(escapePenalty));
-        observeEvaluation?.(trialKind, {readings, feasible});
-        return { objective: objective + escapePenalty, requirementScore: scoreForSelection(objective, requirementScore) + escapePenalty,
+        const probe = evalPolicy?.constraintsOnly || evalPolicy?.nonSpotRows;
+        const escapePenalty = probe ? 0 : escapeCost(xClamped,residuals);
+        if (!evalPolicy?.nonSpotRows) observeEvaluation?.(trialKind, {readings, feasible});
+        const raw = scoreForSelection(objective,requirementScore);
+        const score = !escapeCount || probe ? raw
+          : Math.sqrt((objective+escapePenalty)/(rmsWeight || 1));
+        return { objective:objective+escapePenalty, requirementScore:score,
+          rawRequirementScore:raw, unpenalizedCost:objective,
           constraints, feasible, residuals, readings, escapePenalty };
       };
 
@@ -10122,9 +10298,12 @@ export async function runOptimizationMVP(options = {}) {
       // exact hit) carries this flag. Final verification always traces again.
       const singlePassSpots = commonSpots && hasHeavyAsyncRequirementOperands && !multiScenario
         && residualItems.some(({req}) => !isRequirementLimit(req) && isRmsSpot(req))
-        && targetConfigIds.length === 1 && !catVars.length && !escapeMinima.length
+        && targetConfigIds.length === 1 && !catVars.length
         && residualItems.every(({req}) => isRequirementLimit(req)
-          ? (primaryMetricKeys.includes(req.operand) || req.operand === 'DIST')
+          ? (primaryMetricKeys.includes(req.operand) || req.operand === 'DIST'
+            // With fixed apertures these are calculated from the current
+            // prescription alone. Adaptive apertures require their own trace.
+            || (!autoRadii && Object.prototype.hasOwnProperty.call(dimensionOperations,req.operand)))
           : isRmsSpot(req) || req.operand === 'DIST');
       const restoreEdgeLimit = useKktSqp && singlePassSpots
         && residualItems.some(({req}) => req.operand === 'DIST' && isRequirementLimit(req));
@@ -10133,7 +10312,13 @@ export async function runOptimizationMVP(options = {}) {
       // Check the first projected point against the complete evaluator before
       // enabling this path. All line search and final scores remain independent.
       let trialLimits: ReturnType<typeof prepareTrialLimits> = null;
-      let canPrepareLimits = singlePassSpots && enforceRequiredLimits && !hasArithmetic
+      const dynamicEdges = autoRadii && useKktSqp && !multiScenario && targetConfigIds.length===1 &&
+        residualItems.some(({req})=>isRequirementLimit(req) && req.operand==='ALL_EDGE_ELEMENT');
+      const dimensionChecks = commonSpots && !multiScenario && targetConfigIds.length===1
+        && !catVars.length && residualItems.some(({req}) => isRequirementLimit(req)
+          && Object.prototype.hasOwnProperty.call(dimensionOperations,req.operand));
+      const directLimits = residualItems.filter(it=>isRequirementLimit(it.req));
+      let canPrepareLimits = (singlePassSpots || dimensionChecks || dynamicEdges) && enforceRequiredLimits && !hasArithmetic
         && groupsByConfigId[String(targetConfigIds[0])]?.length === 1 && opts?.kktDirectLimits !== false;
       const projectLimits = async (candidate: number[]): Promise<number[]> => {
         const full = async () => (await evalSQPAtXUncached(candidate,null,{
@@ -10144,15 +10329,23 @@ export async function runOptimizationMVP(options = {}) {
           canPrepareLimits = false;
           trialLimits = prepareTrialLimits(candidate,{
             variables:vars, config:String(targetConfigIds[0]), project:buildNativeCandidateRows,
-            limits:residualItems.filter(it=>isRequirementLimit(it.req)),
+            limits:directLimits,
+            series:!catVars.length && groupsByConfigId[String(targetConfigIds[0])]?.[0]?.id==='sequential'
+              && opts?.kktBatchLimits!==false ? {
+                train:(rows,dist)=>window.meritFunctionEditor.trialTrain(String(targetConfigIds[0]),rows,dist),
+                live:()=>groupsByConfigId[String(targetConfigIds[0])]?.[0]?.rows,
+                bounds:varBounds, count:bumpOptimizerProfileCount,
+              } : undefined,
+            dimensions:rows=>window.meritFunctionEditor.trialDimensions(rows),
             measure:(req,rows)=>window.meritFunctionEditor.surfaceFirstOrder(req,rows),
             distortion:(req,rows)=>window.meritFunctionEditor.calculateDistortionAtMaxFieldAsync(
-              req, rows, undefined, {candidate:true}),
+              req, rows, undefined, {candidate:true,projectionOnly:true}),
           });
         }
         if (!trialLimits) return full();
         await checkpoint();
         const direct = await trialLimits(candidate);
+        if (direct?.length===0 && !verify) bumpOptimizerProfileCount('kktUntraceableProjections');
         if (!direct) {
           // A singular trial (e.g. a vanishing pupil) need not invalidate
           // a cell mapping already verified at a regular point.
@@ -10162,11 +10355,27 @@ export async function runOptimizationMVP(options = {}) {
         }
         if (verify) {
           const values = await full();
-          if (values.length!==direct.length || !direct.every((v,i)=>v===values[i])) trialLimits=null;
+          if (values.length!==direct.length || !direct.every((v,i)=>v===values[i])) {
+            trialLimits=null;
+            bumpOptimizerProfileCount('kktLimitProjectionMismatches');
+          }
           return values;
         }
         bumpOptimizerProfileCount('kktDirectLimitTrials');
         return direct;
+      };
+      projectLimits.batch=async (points:number[][])=>{
+        if(!trialLimits) return null;
+        await checkpoint();
+        const result=trialLimits.batch(points);
+        if(result) bumpOptimizerProfileCount('kktDirectLimitTrials',result.filter(Boolean).length);
+        return result;
+      };
+
+      projectLimits.restore=async (...args:Parameters<import('./trial-series').Restoration>)=>{
+        if (!trialLimits) return;
+        await checkpoint();
+        return trialLimits?.restore(...args);
       };
 
       const evalSQPAtX = async (x: number[]) => {
@@ -10198,7 +10407,8 @@ export async function runOptimizationMVP(options = {}) {
           __profile.counts.kktEvalCacheMisses = (Number(__profile.counts.kktEvalCacheMisses) || 0) + 1;
         }
         const __evalT0 = (__profile) ? nowMs() : 0;
-        const strictSpot = singlePassSpots && kktStrictRefineAcceptedCandidates
+        const strictSpot = (singlePassSpots || (dynamicEdges && commonSpots && !hasArithmetic &&
+          residualItems.every(it=>parallelOperands.has(it.req.operand)))) && kktStrictRefineAcceptedCandidates
           && activeSpotRayCount === kktStrictSpotRayCount;
         const value = strictSpot ? await evalSQPAtXStrict(x) : await evalSQPAtXUncached(x, null, {
           forceFullOperandEval: kktForceFullOperandSweep,
@@ -10246,7 +10456,8 @@ export async function runOptimizationMVP(options = {}) {
         const constraints = Array.isArray(evaluation?.constraints) ? evaluation.constraints : [];
         return {
           score,
-          requirementScore: score - (evaluation?.escapePenalty ?? 0),
+          requirementScore: evaluation?.rawRequirementScore ?? score,
+          unpenalizedCost: evaluation?.unpenalizedCost ?? evaluation?.objective,
           escapePenalty: evaluation?.escapePenalty ?? 0,
           feasible: evaluation?.feasible !== false,
           violationScore: constraints.reduce((sum, value) => {
@@ -10382,11 +10593,17 @@ export async function runOptimizationMVP(options = {}) {
       const kktUseAnalyticAsphereConstraintJacobian = opts?.kktUseAnalyticAsphereConstraintJacobian !== false;
       const oppositeEqualityLimit = new Map<number, number>();
       const exactEqualityStarts = new Set<number>();
+      const apertureLimits:ApertureLimit[]=[];
       let kktRequirementIneqCount = 0;
       for (const item of residualItems) {
         const row = item.req;
         if (!row?.enabled || !row.operand || !isRequirementLimit(row)
             || toFiniteNumber(row.weight, 1) <= 0 || toFiniteNumber(item.scenarioWeight, 1) <= 0) continue;
+        if (autoRadii && enforceRequiredLimits && followsAperture(row)) {
+          const scale = Math.sqrt(toFiniteNumber(row.weight,1)*toFiniteNumber(item.scenarioWeight,1));
+          apertureLimits.push({index:kktRequirementIneqCount,scale,req:row});
+          if (row.op==='=') apertureLimits.push({index:kktRequirementIneqCount+1,scale});
+        }
         if (row.op === '=') {
           if (toFiniteNumber(row.tol, 0) <= 0) exactEqualityStarts.add(kktRequirementIneqCount);
           oppositeEqualityLimit.set(kktRequirementIneqCount, kktRequirementIneqCount + 1);
@@ -10396,6 +10613,11 @@ export async function runOptimizationMVP(options = {}) {
           kktRequirementIneqCount++;
         }
       }
+
+      // Changing a radius also shifts the footprint. During edge restoration
+      // give thickness a useful share of the correction instead of repeatedly
+      // flattening the same pair and following its intersection outwards.
+      const edgeScales=trustScales.map((s,i)=>vars[i]?.key==='radius'?s/4:s);
 
       const buildActiveAsphereMonotonicConstraints = (_xClamped: number[]): Array<{ prevIdx: number; currIdx: number; value: number }> => {
         return [];
@@ -10641,7 +10863,7 @@ export async function runOptimizationMVP(options = {}) {
       // if the native subset then fails the strict parity check, that first batch
       // is pure overhead.  Use the already-parity-validated Web batch by default
       // and retain the native route only as an explicit diagnostic opt-in.
-      const kktNativeBatchFdEnabled = useKktSqp && !commonSpots
+      const kktNativeBatchFdEnabled = useKktSqp && !commonSpots && !escapeCount
         && hasOpticalHost()
         && (opts?.kktUseNativeBatchFd === true
           || (opts?.kktUseNativeBatchFd !== false && !kktHasMtfResidualItems));
@@ -10858,11 +11080,7 @@ export async function runOptimizationMVP(options = {}) {
       };
 
       const buildKktEvaluationFromNativeCurrents = (currents: Array<number | null>) => {
-        let objective = 0;
-        let requirementScore = 0;
-        const constraints: number[] = [];
-        const residuals: number[] = [];
-        const worstContributionByRequirement = new Map<string, number>();
+        const totals=meritSweep(nativeBatchResidualItems.length);
         const readings = onProgress && nativeBatchCoversAllResidualItems
           ? new Float64Array(2 * currents.length).fill(NaN) : undefined;
 
@@ -10871,40 +11089,10 @@ export async function runOptimizationMVP(options = {}) {
           const requirement = item.req;
           const weight = Math.max(0, toFiniteNumber(requirement.weight, 1))
             * Math.max(0, toFiniteNumber(item?.scenarioWeight, 1));
-          const sanitized = sanitizeOperandCurrentForScore(currents[index]);
-          const current = sanitized.ok && Number.isFinite(sanitized.current)
-            ? sanitized.current
-            : Number.NaN;
-          const target = toFiniteNumber(requirement.target, 0);
-          const tolerance = Math.max(0, toFiniteNumber(requirement.tol, 0));
-          const score = rustScore(current, requirement.op, target, tolerance, weight);
-          const violationAmount = Number.isFinite(current)
-            ? score?.amount ?? Math.max(0, computeViolationAmount(requirement.op, current, target, tolerance))
-            : __INVALID_OPERAND_PENALTY_AMOUNT;
-          if (readings && sanitized.ok) {
-            readings[2*index] = current;
-            readings[2*index+1] = violationAmount;
-          }
-          const requirementKey = conditionKey(requirement, item.configId);
-          const contribution = score?.contribution ?? weight * violationAmount;
-          worstContributionByRequirement.set(
-            requirementKey,
-            Math.max(worstContributionByRequirement.get(requirementKey) || 0, contribution),
-          );
-          const scale = Math.max(1, Math.abs(tolerance));
-          const weightedResidual = score?.residual ?? Math.sqrt(weight) * (violationAmount / scale);
-          objective += weightedResidual * weightedResidual;
-          residuals.push(weightedResidual);
-
-          if (isRequirementLimit(requirement)) {
-            for (const limit of score?.constraints ?? requirementConstraintResiduals(requirement.op, current, target, tolerance)) {
-              constraints.push(Number.isFinite(limit) ? Math.sqrt(weight) * limit : __INVALID_OPERAND_PENALTY_AMOUNT);
-            }
-          }
+          const {current}=sanitizeOperandCurrentForScore(currents[index]);
+          totals.add(index,requirement,item.configId,current,weight);
         }
-        for (const contribution of worstContributionByRequirement.values()) {
-          requirementScore += contribution;
-        }
+        const {objective,requirementScore,residuals,constraints}=totals.finish(readings);
         return {
           objective,
           requirementScore: scoreForSelection(objective, requirementScore),
@@ -11352,7 +11540,7 @@ export async function runOptimizationMVP(options = {}) {
       // later residual evaluations.  Initialize it only after the evaluator
       // and its native-batch dependencies above exist; doing this earlier
       // silently fell back from the first MTF batch through a TDZ error.
-      if (hasHeavyAsyncRequirementOperands) {
+      if (hasHeavyAsyncRequirementOperands || escapeCount || globalRestart) {
         // A box projection creates a trial design, not the user's lens.
         // If it cannot be aimed, try an interior point or feasibility repair.
         // An in-bounds start, a worker failure or a bad model must still fail.
@@ -11432,6 +11620,53 @@ export async function runOptimizationMVP(options = {}) {
           }
         }
         if (!initialBase) throw projectionError;
+        // Map the supported train on the measured design. A wide proposal
+        // can reverse a gap or lose a chief ray even with valid box bounds.
+        if (canPrepareLimits && kktRequirementIneqCount && (dynamicEdges || (globalStarts && globalRestart))) {
+          await projectLimits(clampToBounds(initialX));
+        }
+        if (globalStarts && globalRestart) {
+          // Project variable bounds and cheap geometric constraints before
+          // the strict ray trace. Only an actually measured point may win.
+          const selected=await globalStarts.choose(varBounds,enforceRequiredLimits,
+            proposal=>tryOpticalStep(async()=>enforceRequiredLimits && kktRequirementIneqCount
+              ? restoreSqpFeasibility(proposal,null,trustScales,varBounds,projectLimits,exactEqualityStarts,8)
+              : proposal),
+            point=>tryOpticalStep(()=>evalSQPAtXStrict(point)),checkpoint);
+          if (selected) {
+            for (let i=0;i<varIds.length;i++) {
+              if (!setJointDesignVariableValue(jointState,varIds[i],selected.x[i]))
+                throw new Error('Unable to apply global variable '+varIds[i]);
+              initialX[i]=selected.x[i];
+            }
+            initialBase=selected.measured;
+          }
+          if (__profile?.counts) {
+            const {proposed,checked,usable}=globalStarts.summary;
+            Object.assign(__profile.counts,{rustGlobalProposals:proposed,globalTraces:checked,
+              globalUsableStarts:usable,globalSelectedStarts:selected?1:0});
+          }
+        }
+        if (escapeCount) {
+          const x = clampToBounds(initialX);
+          for (const proposed of escapeDepartures(x,varBounds)) {
+            await checkpoint();
+            const point = enforceRequiredLimits && kktRequirementIneqCount
+              ? await restoreSqpFeasibility(proposed,null,trustScales,varBounds,projectLimits,exactEqualityStarts,8)
+              : proposed;
+            if (!point || point.every((v,i)=>v===x[i])) continue;
+            const trial = await tryOpticalStep(()=>evalSQPAtXStrict(point));
+            if (!trial || (enforceRequiredLimits && !trial.feasible)
+                || !Number.isFinite(trial.objective) || !trial.residuals.every(v=>Number.isFinite(v)&&Math.abs(v)<1e8)) continue;
+            for (let i=0;i<varIds.length;i++) {
+              setJointDesignVariableValue(jointState,varIds[i],point[i]);
+              initialX[i]=point[i];
+            }
+            initialBase=trial;
+            bumpOptimizerProfileCount('escapeDeparturesTraced');
+            break;
+          }
+        }
         captureResiduals('initialConditions', initialBase);
         initialStateEval = kktEvaluationToComposite(initialBase);
         initialScore = initialStateEval.score;
@@ -12570,7 +12805,7 @@ export async function runOptimizationMVP(options = {}) {
       let lastAnalytic = false;
       // One exact local model for a retry at the same point. No ray buffers
       // or surface traces survive a step or leave this optimization call.
-      let retryModel: {x:number[]; r:number[]; J:number[][]; H:number[][]} | null = null;
+      let retryModel: {x:number[]; r:number[]; J:number[][]; H:number[][]|null; analytic:boolean} | null = null;
       let qconStagnationRestartIndex = 0;
       
       // 【重要】Stop後のRun時に現在のシステム状態から再開するため、
@@ -12586,7 +12821,10 @@ export async function runOptimizationMVP(options = {}) {
       }
 
       // 初期値が悪いケース向け: AL開始前に軽量な近傍探索で開始点を補正
-      const kktInitProbeEnabled = !hasHeavyAsyncRequirementOperands && opts?.kktInitProbe !== false;
+      // The initial coordinate probes use fixed apertures. They cannot
+      // become the saved best design without retracing the stop: a small
+      // thickness change can move the limiting rim to another element.
+      const kktInitProbeEnabled = !globalRestart && !apertureLimits.length && !hasHeavyAsyncRequirementOperands && opts?.kktInitProbe !== false;
       if (kktInitProbeEnabled && currentX.length > 0) {
         const kktInitProbeMaxVars = Number.isFinite(Number(opts?.kktInitProbeMaxVars))
           ? Math.max(1, Math.floor(Number(opts.kktInitProbeMaxVars)))
@@ -12793,7 +13031,28 @@ export async function runOptimizationMVP(options = {}) {
 
       // Keep the existing fixed-geometry search during SQP. Only try coupled
       // glass and radius changes once, starting from its best accepted design.
-      const evaluateGlassAtBest = async (id:string, from:string, to:string) => {
+      const inexpensiveLimits = residualItems.filter(it => isRequirementLimit(it.req));
+      const canScreenGlass = !hasArithmetic && inexpensiveLimits.length > 0 &&
+        inexpensiveLimits.every(({req}) => primaryMetricKeys.includes(req.operand)
+          || Object.prototype.hasOwnProperty.call(dimensionOperations,req.operand) || req.operand === 'DIST');
+      const measureGlass = async (x, incumbent) => {
+        bumpOptimizerProfileCount('kktGlassEvaluations');
+        // compareEval always prefers feasibility, then squared violation.
+        // Only skip the heavy objectives when no score could win. A tie
+        // still requires the complete measurement and all field conditions.
+        if (incumbent && canScreenGlass) {
+          const limits = kktEvaluationToComposite(await evalSQPAtXUncached(
+            x, null, {constraintsOnly:true, forceFullOperandEval:true}));
+          if (!limits.feasible && (incumbent.feasible ||
+            limits.violationScore > incumbent.violationScore + 1e-12)) {
+            bumpOptimizerProfileCount('kktGlassLimitRejections');
+            return null;
+          }
+        }
+        const trial = await evalSQPAtXUncached(x, null, {forceFullOperandEval:true});
+        return kktEvaluationToComposite(trial);
+      };
+      const evaluateGlassAtBest = async (id:string, from:string, to:string, incumbent) => {
         const {configId,baseId} = parseJointVariableId(id);
         const cfgId = String(configId || activeConfigId);
         const param = findPrescriptionParameter({opticalSubsystems:groupsByConfigId[cfgId]},baseId);
@@ -12809,14 +13068,16 @@ export async function runOptimizationMVP(options = {}) {
         // Different glass means different constraint gradients. Recalculate
         // them at the candidate rather than using the last numeric Jacobian.
         const projected = kktRequirementIneqCount
-          ? await restoreSqpFeasibility(bounded, null, trustScales, varBounds, async candidate =>
-              (await evalSQPAtXUncached(candidate, null, { constraintsOnly: true, forceFullOperandEval: true })).constraints,
+          ? await restoreSqpFeasibility(bounded, null, trustScales, varBounds,
+              // The direct edge evaluator always reprojects the complete
+              // prescription, including the material currently under test.
+              dynamicEdges && trialLimits ? projectLimits : async candidate =>
+                (await evalSQPAtXUncached(candidate, null, {constraintsOnly:true, forceFullOperandEval:true})).constraints,
               exactEqualityStarts)
           : bounded;
         const glassX = projected ?? bestScoreXSnapshot;
-        const trial = await evalSQPAtXUncached(glassX, null, { forceFullOperandEval: true });
-        bumpOptimizerProfileCount('kktGlassEvaluations');
-        return { ...kktEvaluationToComposite(trial), glassX };
+        const trial = await measureGlass(glassX, incumbent);
+        return trial ? { ...trial, glassX } : null;
       };
 
       const kktLimit = kktAutoStopEnabled ? Math.min(maxIterations, kktHardIterCap) : maxIterations;
@@ -12830,6 +13091,7 @@ export async function runOptimizationMVP(options = {}) {
         // 【高速化】受理時に評価した composite を反復末尾の進捗評価で再利用するためのキャッシュ。
         // 設計変数が変化する経路（stagnation auto-restart）では null に戻して無効化する。
         let iterAcceptedCompositeEval: any = null;
+        let publishedBeforeGlass = false;
         try {
           await maybeYieldKktCpu();
           if (shouldStopKKT()) {
@@ -12982,7 +13244,8 @@ export async function runOptimizationMVP(options = {}) {
             currentX.every((v,i)=>v === retry.x[i]) && r0.every((v,i)=>v === retry.r[i])) {
           J = retry.J;
           rayNormal = retry.H;
-          bumpOptimizerProfileCount('kktAdRetryReuses');
+          lastAnalytic = retry.analytic;
+          bumpOptimizerProfileCount(lastAnalytic ? 'kktAdRetryReuses' : 'kktFdRetryReuses');
         }
         retryModel = null;
         if (!J && mode === 3 && prevJ && prevX && prevR) {
@@ -13012,20 +13275,52 @@ export async function runOptimizationMVP(options = {}) {
             lastAnalytic = false;
             const surfaceAd = commonSpots && targetConfigIds.length===1 && !multiScenario && spotGroups.length>0;
             if ((useKktSqp || projectedAl) && opts?.kktUseAutoDiff !== false && (powerObjectives || surfaceAd || (sqpSpotPool && !sqpSpotPool.closed))
-                && !escapeMinima.length && !kktHasMtfResidualItems) {
+                && !kktHasMtfResidualItems) {
               const t = nowMs();
               let reason = 'error';
               const pool = sqpSpotPool?.closed ? null : sqpSpotPool;
               const cancel = pool ? setInterval(() => { if (shouldStopKKT() && !pool.closed) pool.dispose('stop'); }, 50) : undefined;
               try {
+                const opticalRowCount=baseCount-escapeCount;
+                const opticalR=escapeCount ? r0.slice(0,opticalRowCount).concat(r0.slice(baseCount)) : r0;
                 const result = await spotJacobian({
                   vars, x: currentX, config: String(targetConfigIds[0]), project: buildNativeCandidateRows,
                   items: residualItems, groups: spotGroups, pool, editor: window.meritFunctionEditor,
-                  r0, limit: isRequirementLimit, steps: () => boundedSqpSteps(currentX), checkpoint,
+                  r0:opticalR, limit: isRequirementLimit, steps: () => boundedSqpSteps(currentX), checkpoint,
+                  otherBatch:async (points,rows)=>{
+                    if (!trialLimits || rows.length!==directLimits.length || rows.some((row,i)=>row!==directLimits[i])) return null;
+                    await checkpoint();
+                    const batch=trialLimits.batch(points,true);
+                    if (batch) bumpOptimizerProfileCount('kktScalarProbes',batch.filter(Boolean).length);
+                    return batch;
+                  },
+                  otherRows: surfaceAd && !hasArithmetic && !hasFreeform && residualItems.every(it=>parallelOperands.has(it.req.operand))
+                    ? async (point,rows)=>{
+                        // Reuse only the verified mapping of the same hard rows.
+                        // Never reuse a value between two projected prescriptions.
+                        if (trialLimits && rows.length===directLimits.length && rows.every((row,i)=>row===directLimits[i])) {
+                          await checkpoint();
+                          const vector=await trialLimits(point,true);
+                          if (vector?.length) {
+                            bumpOptimizerProfileCount('kktScalarProbes');
+                            return vector;
+                          }
+                        }
+                        const scalar=await evalSQPAtXUncached(point,null,{nonSpotRows:rows,forceFullOperandEval:true});
+                        return scalar.residuals.concat(scalar.constraints);
+                      } : undefined,
                 });
                 if (result.jacobian) {
                   J = result.jacobian;
                   rayNormal = result.normal ?? null;
+                  if (escapeCount) {
+                    const grad=escapeJacobian(currentX);
+                    J.splice(opticalRowCount,0,...grad);
+                    // The optical block may use signed rays for JᵀJ. Add
+                    // only the missing rank-one Gaussian terms to that block.
+                    if (rayNormal) for (const row of grad) for(let i=0;i<n;i++)
+                      for(let j=0;j<n;j++) rayNormal[i][j]+=row[i]*row[j];
+                  }
                   lastAnalytic = true;
                   powerAd = !!result.adPowerRows;
                   if (!kktRejectStreak) center = result.center;
@@ -13036,7 +13331,8 @@ export async function runOptimizationMVP(options = {}) {
                   bumpOptimizerProfileCount('kktAdSpotRows', result.adSpotRows);
                   bumpOptimizerProfileCount('kktFdSpotRows', result.fdSpotRows);
                   if (result.fdDistortionRows) bumpOptimizerProfileCount('kktFdDistortionRows', result.fdDistortionRows);
-                  if (result.fdSpotRows || result.fdDistortionRows) bumpOptimizerProfileCount('kktMixedJacobianCalls');
+                  if (result.fdScalarRows) bumpOptimizerProfileCount('kktScalarFdRows',result.fdScalarRows);
+                  if (result.fdSpotRows || result.fdDistortionRows || result.fdScalarRows) bumpOptimizerProfileCount('kktMixedJacobianCalls');
                   if (surfaceAd) bumpOptimizerProfileCount('kktAdSurfaceRows', result.adSpotRows);
                   else if (!pool?.native) bumpOptimizerProfileCount('kktAdWasmJobs', spotGroups.length);
                 } else {
@@ -13328,7 +13624,8 @@ export async function runOptimizationMVP(options = {}) {
             sqpModelGradient = g;
           }
           dx = boundedAlStep(currentX, varBounds, system, g, scale ? 1e-12 : lmDamp, hardConstraintRows,
-            currentConstraints, exactEqualityStarts, solveLinearSystemWithOptionalWasm);
+            currentConstraints, exactEqualityStarts, solveLinearSystemWithOptionalWasm, Core?.bounded_al);
+          if (Core?.bounded_al) bumpOptimizerProfileCount('rustBoundedAlCalls');
           if (!dx) {
             lmDamp = Math.min(1e12, lmDamp * 10);
             continue;
@@ -13593,9 +13890,17 @@ export async function runOptimizationMVP(options = {}) {
         }
 
         // Line search requests one optical evaluation at a time.
+        // With physical constraints, try a second, independently regularized
+        // direction before spending more optical evaluations on the first.
+        const canRecoverSqp = useKktSqp && !!Core?.sqp_recovery && commonSpots && preFeasible
+          && hardConstraintRows.length > 0 && hardConstraintRows.length === currentConstraints.length
+          && !!sqpModelHessian && !!sqpModelGradient;
+        // A smaller step on the same line may keep the actual edge envelope
+        // feasible when clear apertures are recomputed at every trial.
+        const earlyRecovery = canRecoverSqp && !autoRadii && singlePassSpots;
         const kktSqpLineSearchMaxBacktrack = Number.isFinite(Number(opts?.kktSqpLineSearchMaxBacktrack))
           ? Math.max(1, Math.floor(Number(opts.kktSqpLineSearchMaxBacktrack)))
-          : Math.min(rayNormal && kktRejectStreak > 0 ? 2 : 5, lineSearchMaxBacktrack);
+          : Math.min(earlyRecovery || (rayNormal && kktRejectStreak > 0) ? 2 : 5, lineSearchMaxBacktrack);
         // With signed ray coordinates, accept a successful Newton step.
         // Rejected proposals still use the normal backtracking checks.
         const kktSqpStepLookahead = useKktSqp && (opts?.kktSqpStepLookahead ?? !freshModel);
@@ -13855,12 +14160,23 @@ export async function runOptimizationMVP(options = {}) {
         if (!accepted && useKktSqp && n > 0) {
           const currentXKey = lineSearchCurrentXKey;
           const recoveryTriedKeys = new Set<string>(lineSearchTriedKeys);
-          const scoreDirection = buildSqpModelGradientFallbackDirection(
+          // Both steps use the same linearization and trust radius. A change
+          // of direction must pass the full nonlinear feasibility and score
+          // checks below. No successful trial is inferred from the AL solve.
+          const alternate = canRecoverSqp
+            ? Core.sqp_recovery(Float64Array.from(currentX),
+                Float64Array.from(currentX.flatMap((_,i)=>[varBounds[i]?.min ?? -Infinity,varBounds[i]?.max ?? Infinity])),
+                Float64Array.from(sqpModelHessian.flat()), Float64Array.from(sqpModelGradient),
+                lmDamp, Float64Array.from(hardConstraintRows.flat()), Float64Array.from(currentConstraints),
+                Uint32Array.from(exactEqualityStarts), Float64Array.from(trustScales), trustRegionDeltaEff)
+            : null;
+          if (alternate?.length === n) bumpOptimizerProfileCount('rustSqpRecoveryDirections');
+          const scoreDirection = alternate?.length === n ? Array.from(alternate) : buildSqpModelGradientFallbackDirection(
             sqpModelGradient,
             trustScales,
             trustRegionDeltaEff,
           );
-          if (__profile && __profile.counts) {
+          if (__profile && __profile.counts && alternate?.length !== n) {
             __profile.counts.kktSqpModelGradientFallbacks = (Number(__profile.counts.kktSqpModelGradientFallbacks) || 0) + 1;
             __profile.counts.kktSqpCentralDifferenceProbesAvoided = (Number(__profile.counts.kktSqpCentralDifferenceProbesAvoided) || 0) + 2 * n;
           }
@@ -13882,6 +14198,7 @@ export async function runOptimizationMVP(options = {}) {
               const score1 = recoveryScore(aug1.base);
               lastAlpha = alpha;
               if (Core ? !Core.lm_accept(score0 - 1e-12, score1) : !Number.isFinite(score1) || score1 >= score0 - 1e-12) continue;
+              if (alternate?.length === n) bumpOptimizerProfileCount('rustSqpRecoveryAccepts');
               accepted = true;
               nextX = trialX;
               acceptedCost = evaluateSqpFilterMerit(aug1.base, mu);
@@ -14113,12 +14430,71 @@ export async function runOptimizationMVP(options = {}) {
           }
         }
         
+        // Keep the Jacobian, backtracking and rejected probes on one
+        // aperture. Recheck a proposed winner with its traced apertures
+        // before recording it. This includes edge-thickness constraints.
+        if (accepted && autoRadii) {
+          applyXToDesignState(nextX);
+          const stage = stageApertures();
+          if (!stage) accepted = false;
+          else if (stage.changed) {
+            accepted = false;
+            try {
+              const projected = !apertureLimits.length ? nextX : await tryOpticalStep(() =>
+                restoreTracedEdges(nextX,apertureLimits,edgeScales,varBounds,exactEqualityStarts,
+                  projectLimits, candidate=>{
+                    bumpOptimizerProfileCount('kktEdgeRetraces');
+                    applyXToDesignState(candidate);
+                    return !!stageApertures();
+                  }, (x,req)=>{
+                    const rows=buildNativeCandidateRows(x)?.[String(req.configId || targetConfigIds[0])];
+                    return rows ? window.meritFunctionEditor.elementEdges(req,rows).map(edge=>edge.current) : [];
+                  },restoreSqpFeasibility));
+              if (projected && projected!==nextX) {
+                nextX = projected;
+                acceptedDxStep = nextX.map((value,i)=>value-currentX[i]);
+                bumpOptimizerProfileCount('kktEdgeRepairs');
+              }
+              const measured = projected && await tryOpticalStep(() =>
+                evalSQPAtXUncached(nextX, null, { forceFullOperandEval: true }));
+              if (measured) {
+                const {residuals} = buildAugmentedResidualsFromBase(measured, lambdaVec, mu, currentMaxViol);
+                const cost = useKktSqp || projectedAl ? evaluateSqpFilterMerit(measured, mu)
+                  : 0.5 * residuals.reduce((sum, v) => sum + v * v, 0);
+                const score = measured.requirementScore;
+                const violation = Math.max(0, ...measured.constraints);
+                if (passesFilter(measured, cost, score, violation)) {
+                  accepted = true;
+                  acceptedCost = cost;
+                  acceptedScore = score;
+                  acceptedMaxViolation = violation;
+                  acceptedBaseEval = measured;
+                  const pred = predictedReductionForStep(acceptedDxStep || dx.map(v => acceptedAlpha * v));
+                  acceptedRho = pred > 1e-30 ? (cost0 - cost) / pred : 0;
+                  kktEvalCache.clear();
+                  kktApproxEvalCache.clear();
+                  kktNeighborOperandCache.clear();
+                }
+              }
+            } finally {
+              if (!accepted) stage.rollback();
+            }
+          }
+          if (!accepted || stage?.changed) {
+            forceJacobianRefreshNextIter = true;
+            lastJ = lastX = lastR = null;
+            resetSqpBfgsState();
+          }
+        }
         // 【修正】ステップが受け入れられたかどうかで、Nielsenの適応的ダンピングを行う
         bumpOptimizerProfileCount(accepted ? 'kktAcceptedSteps' : 'kktRejectedSteps');
         if (!accepted) {
           // 失敗：進まない。ダンピングを増やして次回はより安全な歩幅にする
-          if (rayNormal && singlePassSpots && !kktApproxEvalCacheEnabled) {
-            retryModel = {x:currentX.slice(), r:r0.slice(), J, H:rayNormal};
+          // A rejected edge correction restores the identical aperture set.
+          // Only a full, unchanged linearization can be used for a retry.
+          if (!kktApproxEvalCacheEnabled && ((rayNormal && singlePassSpots) ||
+              (apertureLimits.length && mode===0 && !hasArithmetic && !multiScenario && !kktHasMtfResidualItems))) {
+            retryModel = {x:currentX.slice(), r:r0.slice(), J, H:rayNormal, analytic:lastAnalytic};
           }
           kktRejectStreak++;  // 【追加】Consecutive rejection counter
           if (qconVariableFlags.some(Boolean)
@@ -14404,15 +14780,24 @@ export async function runOptimizationMVP(options = {}) {
           }
 
           if (catVars.length > 0 && (iter % kktCategoricalSweepInterval === 0)) {
+            // A material sweep may take longer than the entire numeric
+            // step. Show the committed numeric result before walking the
+            // glass list, even if the user stops during the sweep.
+            if (onProgress) {
+              publishedBeforeGlass = true;
+              await onProgress({
+                phase: 'numeric-accepted', method: constrainedMethod, iter,
+                current: currentScore, best: bestScore, accepted: true,
+                feasible: currentEvalWithSnapshot.feasible,
+                ...acceptedPrescription(), ...progressMeasurements(currentEvalWithSnapshot),
+              });
+              await nextFrame();
+            }
             const bestEvalBeforeMaterialSweep = getBestScoreEvalSoFar();
             const sweep = await sweepMaterials({
               // Use the same RMS normalization, constraints and field/wavelength sampling as the accepted step.
               evalState: hasHeavyAsyncRequirementOperands
-                ? async () => {
-                    const trial = await evalSQPAtXUncached(currentX, null, { forceFullOperandEval: true });
-                    bumpOptimizerProfileCount('kktGlassEvaluations');
-                    return kktEvaluationToComposite(trial);
-                  }
+                ? (_id, _from, _to, incumbent) => measureGlass(currentX, incumbent)
                 : evalStateKKT,
               iter,
               bestEval: bestEvalBeforeMaterialSweep || currentEval
@@ -14829,6 +15214,7 @@ export async function runOptimizationMVP(options = {}) {
               violationScore: iterCompositeEval?.violationScore,
               softPenalty: iterCompositeEval?.softPenalty,
               accepted,
+              publishedBeforeGlass,
               rows: acceptedSnapshot?.opticalSystemRowsSnapshot ?? [],
               acceptedSystemConfig: acceptedSnapshot?.systemConfigSnapshot,
               activeViolations: activeViolations,
@@ -14860,6 +15246,14 @@ export async function runOptimizationMVP(options = {}) {
         applyXToDesignState(bestScoreXSnapshot);
         const sweep = await sweepMaterials({
           evalState: evaluateGlassAtBest,
+          glassGeometry: {
+            apply: ({glassX}) => applyXToDesignState(glassX),
+            restore: () => applyXToDesignState(bestScoreXSnapshot),
+            measure: async ({glassX}) => ({
+              ...kktEvaluationToComposite(await evalSQPAtXUncached(glassX, null, {forceFullOperandEval: true})),
+              glassX,
+            }),
+          },
           commitTrial: ({glassX, ...result}) => {
             applyXToDesignState(glassX);
             bestScoreXSnapshot = glassX.slice();
@@ -15075,11 +15469,13 @@ export async function runOptimizationMVP(options = {}) {
         violationScore: finalViolationScore,
         softPenalty: finalSoftPenalty,
         objectiveScore: finalObjectiveScore,
-        rawRequirementScore: bestFinalEval?.requirementScore ?? verificationEval?.requirementScore,
+        rawRequirementScore: verificationEval?.requirementScore ?? bestFinalEval?.requirementScore,
+        unpenalizedCost: verificationEval?.unpenalizedCost ?? bestFinalEval?.unpenalizedCost,
+        escapePenalty: verificationEval?.escapePenalty,
         hardViolations: bestFinalEval?.hardViolations ?? [],
         softViolations: bestFinalEval?.softViolations ?? [],
         strictValidation,
-        ...(noFeasibleStep && !finalFeasible && !shouldStopKKT() ? {
+        ...((noFeasibleStep || apertureLimits.length > 0) && !finalFeasible && !shouldStopKKT() ? {
           termination:'no-feasible-step',
           unmetOperands:Array.from(new Set(residualItems.filter(({req},i)=>
             isRequirementLimit(req) && verificationEval?.readings?.[2*i+1] > 0).map(({req})=>req.operand))),
@@ -15381,6 +15777,19 @@ export async function runOptimizationMVP(options = {}) {
         break;
       }
 
+      if (autoRadii && compareEval(bestLocalEval, baseEvalVar)) {
+        setJointDesignVariableValue(jointState, v.id, bestLocalValue);
+        const stage = stageApertures();
+        if (!stage) bestLocalEval = baseEvalVar;
+        else if (stage.changed) {
+          bestLocalEval = await evalStateCD().catch(error => {
+            if (!rejectOpticalProbe(error)) throw error;
+            return baseEvalVar;
+          });
+          if (!compareEval(bestLocalEval, baseEvalVar)) stage.rollback();
+        }
+        if (!compareEval(bestLocalEval, baseEvalVar)) setJointDesignVariableValue(jointState, v.id, baseValue);
+      }
       if (compareEval(bestLocalEval, baseEvalVar)) {
         // Accept improvement
         const applied = setJointDesignVariableValue(jointState, v.id, bestLocalValue);
@@ -15393,8 +15802,9 @@ export async function runOptimizationMVP(options = {}) {
 
         if (onProgress) {
           try {
-            onProgress({
+            await onProgress({
               phase: 'accept',
+              ...(autoRadii ? acceptedPrescription() : {}),
               iter,
               variableId: v.id,
               acceptedValue: bestLocalValue,

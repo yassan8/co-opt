@@ -1,0 +1,170 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {prepareTrialLimits} from '../optimization/trial-limits.ts';
+import {applyDistortionHorizontalOffset} from '../evaluation/aberrations/distortion-display.ts';
+import {edgeProjection,followsAperture,restoreTracedEdges} from '../optimization/auto-edge-limits.ts';
+import {spotJacobian,differenceRows} from '../optimization/spot-jacobian.ts';
+
+const edge={operand:'ALL_EDGE_ELEMENT',param1:'MIN',op:'>=',target:0.5};
+test('an underflowing aperture backtracks but a regular missing measurement still requests a full trace',async()=>{
+  const trial=prepareTrialLimits([2],{
+    config:'1',variables:[{id:'d',key:'semidia'}],
+    project:([d])=>({1:[{'object type':'Object'},{'object type':'Stop',semidia:d},{'object type':'Image'}]}),
+    limits:[{req:{operand:'FNO_IMG',enabled:true,op:'=',target:1.4,weight:1}}],
+    measure:()=>null,distortion:async()=>NaN,
+  });
+  assert.deepEqual(await trial([Number.MIN_VALUE]),[]);
+  assert.equal(await trial([2]),null);
+  assert.equal(await trial([1e-10]),null);
+});
+test('missing chief rays stay missing in the distortion fit and cannot satisfy a limit',async()=>{
+  const original=[null,3,null,7,0,null];
+  const [curve]=applyDistortionHorizontalOffset([{fieldValues:[0,1,2,3,4,5],distortionPercent:original}]);
+  assert.deepEqual(curve.distortionPercent,[null,2,null,6,-1,null]);
+  assert.deepEqual(original,[null,3,null,7,0,null]);
+  const trial=prepareTrialLimits([2],{
+    config:'1',variables:[{id:'t',key:'thickness'}],
+    project:([t])=>({1:[{'object type':'Object'},{surfType:'Spherical',thickness:t},{'object type':'Image'}]}),
+    limits:[{req:{operand:'DIST',enabled:true,op:'<=',target:5,weight:1}}],
+    measure:()=>null,distortion:async()=>NaN,
+  });
+  assert.ok(trial);
+  const missing=await trial([2]);
+  assert.deepEqual(missing,[]);
+  const band={index:0,scale:1,req:edge};
+  assert.deepEqual(edgeProjection(missing,[band],()=>[4,6]).values,[]);
+  const restored=await restoreTracedEdges([2],[band],[1],[{}],new Set(),trial,()=>true,()=>[4,6]);
+  assert.equal(restored,null);
+});
+
+test('each signed lower/upper edge limit keeps the other constraint indices and weights',()=>{
+  const band={index:1,scale:2,req:edge};
+  assert.equal(followsAperture(edge),true);
+  assert.equal(followsAperture({...edge,param2:'4'}),false);
+  const a=edgeProjection([-1,1,-2],[band],()=>[1,0,3]);
+  assert.deepEqual(a.values,[-1,-1,-2,1,-5]);
+  assert.deepEqual(a.edges.map(b=>b.index),[1,3,4]);
+  const upper={...band,req:{...edge,param1:'MAX',op:'<=',tol:0.25}};
+  assert.deepEqual(edgeProjection([0,4.5],[upper],()=>[1,0,3]).values,[0,0.5,-1.5,4.5]);
+  for(const change of [{param1:'MAX'},{op:'<='},{op:'='}]) {
+    const unchanged=edgeProjection([0,1],[{...band,req:{...edge,...change}}],()=>[1,0,3]);
+    assert.deepEqual(unchanged.values,[0,1]);
+  }
+});
+
+test('retrace both limiting elements before accepting, including switching minima',async()=>{
+  let rim=[1,1], count=0;
+  const thickness=x=>rim.map((radius,i)=>x[i]-radius);
+  const evaluate=async x=>[0.5-Math.min(...thickness(x))];
+  const result=await restoreTracedEdges([1,1.1],[{index:0,scale:1,req:edge}],[1,1],[{},{}],
+    new Set(),evaluate,()=>{rim=[1.1,1.65]; count++;return true;},thickness);
+  assert.ok(result && count>=2);
+  assert.ok(thickness(result).every(v=>v>=0.5));
+});
+
+test('an infeasible box or failed trace cannot produce an accepted edge',async()=>{
+  const solve=(max,trace)=>restoreTracedEdges([0],[{index:0,scale:1,req:edge}],[1],[{max}],
+    new Set(),async x=>[0.5-x[0]],trace,x=>x);
+  assert.equal(await solve(0.2,()=>true),null);
+  assert.equal(await solve(1,()=>false),null);
+  const near=await solve(0.51,()=>true);
+  assert.ok(near && near[0]>=0.5 && near[0]<=0.51);
+});
+
+test('spot AD and scalar differences retain interleaved residuals and both signs of equality',async()=>{
+  const spot={req:{operand:'SPOT_SIZE_ANNULAR',enabled:true,weight:4,op:'<=',target:1}};
+  const scalar={req:{operand:'THIC',enabled:true,weight:1,op:'=',target:1}};
+  const elements={req:{...edge,enabled:true,weight:1}};
+  const calls=[];
+  const options={vars:[{id:'surface.thickness',key:'thickness'}],x:[4],config:'1',
+    project:([t])=>({1:[{'object type':'Object'},{surfType:'Spherical',thickness:t},{'object type':'Image'}]}),
+    items:[scalar,spot,elements],groups:[[{item:spot}]],pool:null,
+    editor:{usesSurfaceSpot:()=>true,surfaceSpotGradient:()=>({value:3,gradient:[7]})},
+    r0:[3,4,0,3,-3,-3.5],limit:r=>r.operand!==spot.req.operand,steps:()=>[-0.125],
+    otherRows:async([t],items)=>{calls.push(items);return [t-1,0,t-1,1-t,0.5-t];}};
+  const z=await spotJacobian(options);
+  assert.deepEqual(z.jacobian.map(row=>row.map(v=>v===0?0:v)),[[1],[14],[0],[1],[-1],[-1]]);
+  assert.equal(z.adSpotRows,1);
+  assert.equal(z.fdScalarRows,5);
+  assert.deepEqual(calls,[[scalar,elements],[scalar,elements]]);
+  assert.equal((await spotJacobian({...options,r0:[3,9,0,3,-3,-3.5]})).reason,'nominal-mismatch');
+  assert.equal(await differenceRows([4],[.1],[1],async()=>[3]),null);
+  assert.equal(await differenceRows([4],[.1],[1],async([t])=>[t===4?1:NaN]),null);
+});
+
+test('bounded differential batches preserve column order and only retry missing slots',async()=>{
+  const singles=[];
+  const J=await differenceRows([1,2,3],[-.25,0,.125],[6],async p=>{
+    singles.push(p);
+    return [p.reduce((s,v)=>s+v,0)];
+  },async pts=>{
+    assert.deepEqual(pts,[[.75,2,3],[1,2,3.125]]);
+    return [[5.75],null];
+  });
+  assert.deepEqual(J,[[1,0,1]]);
+  assert.deepEqual(singles,[[1,2,3],[1,2,3.125]]);
+});
+
+test('verified Rust constraint probes track replacement automatic apertures and reject stale or invalid columns',async()=>{
+  const {preloadRustRayTracingWasm}=await import('../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts');
+  const wasm=await preloadRustRayTracingWasm();
+  assert.ok(wasm?.requirement_trials);
+  const rows=['Object','','','Stop','Image'].map((role,id)=>({
+    id,'object type':role,surfType:'Spherical',material:id===1?'1.5':'AIR',
+    radius:[Infinity,50,-50,Infinity,Infinity][id],
+    thickness:[Infinity,5,2,40,0][id],semidia:[20,8,10,4,12][id],
+  }));
+  rows[1].lensCellControls={semidia:{mode:'A'}};
+  let active=rows;
+  const project=([r,t])=>{
+    const copy=active.map(s=>({...s}));
+    copy[1].radius=r;
+    copy[2].thickness=t;
+    return {one:copy};
+  };
+  const dimensions=surfaces=>{
+    const data=new Float64Array(16*surfaces.length);
+    for(const {id,radius,thickness,semidia} of surfaces)
+      data.set([[0,29,11,11,0][id],radius,thickness,thickness,semidia],16*id);
+    return {data,select:()=>({op:8,start:0,end:0,maximum:false,height:0})};
+  };
+  const config={config:'one',variables:[{id:'r',key:'radius'},{id:'t',key:'thickness'}],
+    project,limits:[{req:{...edge,enabled:true,weight:4}}],dimensions};
+  const trace=prepareTrialLimits([50,2],config);
+  const series={live:()=>active,bounds:[{min:-80,max:80},{}],count:()=>{},
+    train:()=>({stop:3,media:Float64Array.of(1,1.5,1,1,1),fields:new Float64Array(),wavelength:.5875618})};
+  const run=prepareTrialLimits([50,2],{...config,series});
+  const {restoreSqpFeasibility}=await import('../optimization/sqp-feasibility.ts');
+  const correction=(r=17,steps=12)=>[[r,2],null,[50,2],series.bounds,new Set(),steps];
+  assert.equal(run.restore(...correction()),undefined);
+  assert.equal(run.batch([[50,2]]),null);
+  const initial=await trace([50,2],true);
+  assert.deepEqual(await run([50,2],true),initial);
+  assert.equal(run.batch([[81,2]]),null);
+  const probes=[[48,2],[55,-.5],[61,1]];
+  const verified=()=>Promise.all(probes.map(p=>trace(p,true)));
+  assert.deepEqual(run.batch(probes,true),await verified());
+  const first=run.batch(probes);
+  active=rows.map(r=>r.id===1?{...r,semidia:12}:r);
+  assert.notDeepEqual(run.batch(probes),first);
+  assert.deepEqual(run.batch(probes,true),await verified());
+  assert.deepEqual(run.batch([[48,2],[1e-14,2],[61,1]]),
+    [await trace([48,2]),null,await trace([61,1])]);
+  const attempt=async (r,steps)=>{
+    const [x,j,s,b,p,m]=correction(r,steps);
+    const expected=await restoreSqpFeasibility(x,j,s,b,trace,p,m,wasm.OptimizerLoop.project_limits);
+    const answer=run.restore(x,j,s,b,p,m);
+    assert.deepEqual(answer,{point:expected});
+    return answer.point;
+  };
+  assert.ok((await trace([17,2]))[0]>0);
+  assert.equal(await attempt(17,1),null);
+  const fixed=await attempt(17,12);
+  assert.ok(fixed && fixed[0]>17 && (await trace(fixed))[0]<=0);
+  assert.deepEqual(await attempt(60,12),[60,2]);
+  assert.equal(run.restore(...correction(81)),undefined);
+  assert.equal(run.restore(...correction(1e-14)),undefined);
+  active[1].id=100;
+  assert.equal(run.restore(...correction()),undefined);
+  assert.equal(run.batch(probes),null);
+});

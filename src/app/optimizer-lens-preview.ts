@@ -39,8 +39,19 @@ export function useLensOptimizationRunning() {
   return useSyncExternalStore(subscribe, () => activeRun!==null);
 }
 
-export function useRequirementPreview() {
-  return useSyncExternalStore(subscribe, () => measurements);
+// The table and status bar must apply exactly the same accepted measurements.
+export function useVisibleRequirements(rows: Record<string, any>[]) {
+  const preview = useSyncExternalStore(subscribe, () => measurements);
+  const measurement = (row: Record<string, any>) => {
+    const item = preview?.get(String(row.id));
+    return item && item.operand === row.operand && row.enabled !== false && Number(row.weight ?? 1) > 0 ? item : undefined;
+  };
+  const visibleRows = preview ? rows.map(row => {
+    const item = measurement(row);
+    return item ? {...row, current: item.current, status: item.ok && item.amount === 0 ? 'OK' : 'NG',
+      _violation: item.amount, _contribution: item.contribution} : row;
+  }) : rows;
+  return {preview, visibleRows, measurement};
 }
 
 export function useAcceptedLensConfiguration(configId?: Configuration['id']) {

@@ -1,4 +1,4 @@
-export type OptimizerMethod = "cd" | "lm" | "kkt" | "kkt-sqp" | "global-al" | "global-lm";
+export type OptimizerMethod = "cd" | "lm" | "kkt" | "kkt-sqp" | "global-search" | "global-sqp" | "global-al" | "global-lm";
 
 export interface OptimizeStepRequest {
   opticalSystemRows: unknown[];

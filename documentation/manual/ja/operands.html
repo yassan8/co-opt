@@ -85,9 +85,10 @@ EVAL SPOT_SIZE_ANNULAR param1=1 param2=2 param3=rms param4=101</code></pre>
 </table>
 </div>
 <h3>形状と三次収差</h3>
-<p>RADI、THIC、GAP、EDGE、EDGE_AIR、ALL_EDGE_ELEMENT、ALL_EDGE_AIRなどは曲率や肉厚、空気間隔、縁厚の条件に使います。SDISTは面間距離の評価に使います。TOT3_SPH、TOT3_COMA、TOT3_ASTI、TOT3_FCUR、TOT3_DIST、TOT3_PETZは三次収差とPetzvalに関する量で、モードと正規化を合わせます。</p>
+<p>RADI、THIC、GAP、EDGE、EDGE_AIR、ALL_EDGE_ELEMENT、ALL_EDGE_AIRなどは曲率や肉厚、空気間隔、コバ厚の条件に使います。SDISTは面間距離の評価に使います。TOT3_SPH、TOT3_COMA、TOT3_ASTI、TOT3_FCUR、TOT3_DIST、TOT3_PETZは三次収差とPetzvalに関する量で、モードと正規化を合わせます。</p>
 <p>この表は代表項目です。param番号の意味はoperandごとに異なるため、別operandの引数をコピーした後はDetailsを確認します。UIに表示されない定義や将来用の項目を、利用可能な機能として扱いません。</p>
 <h2 id="s5-26">Route operandの定義</h2>
+<p>制約の一覧では「経路・検出面」を開きます。このグループの光路長、スポットRMS、波面RMS、MTFなどは指定した経路を対象にします。</p>
 <p>光路を評価する項目では、保存したOptical RouteまたはRoute Setを指定します。光路が無効な場合や光線が検出器に届かない場合は、有効な計算値が得られません。多くの項目では、param1が対象、param4が空間方向の光線数、param5がスペクトルのサンプル数です。</p>
 <div class="table-wrap"><table>
 

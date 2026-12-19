@@ -608,6 +608,30 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
   const [lateralSmoothN, setLateralSmoothN] = useState(0);
 
   const [transverseRayCount, setTransverseRayCount] = useRayCount(21);
+  const [fanScaleText, setFanScaleText] = useState(() => {
+    const value = readStoredNumber('coopt.transverse.limitMm', 0);
+    return value > 0 && Number.isFinite(2 * value) ? String(value) : '';
+  });
+  const fanScale = fanScaleText === '' ? undefined : Number(fanScaleText);
+  const invalidFanScale = type === 'transverse-aberration' && fanScale !== undefined &&
+    (!(fanScale > 0) || !Number.isFinite(2 * fanScale));
+
+  // A different display range must not retrace the rays or trim exported samples.
+  useEffect(() => {
+    if (type !== 'transverse-aberration' || invalidFanScale || busy) return;
+    try {
+      if (fanScale === undefined) localStorage.removeItem('coopt.transverse.limitMm');
+      else localStorage.setItem('coopt.transverse.limitMm', String(fanScale));
+    } catch { /* The range still works without storage. */ }
+    const host = chartRef.current;
+    const optics = (host as any)?.layout?.optics;
+    if (!host || !Number.isFinite(optics?.autoLimit)) return;
+    const limit = fanScale ?? optics.autoLimit;
+    if (optics.limit === limit) return;
+    const chart = (window as any).OpticsChart;
+    chart?.relayout(host, {optics: {...optics, limit}});
+    chart?.reset(host);
+  }, [busy, type, fanScale, invalidFanScale]);
   const [opdFanGridSize, setOpdFanGridSize] = useSamplingDefault<number>('pupil', 129, n => Math.min(513,n+1));
   const [integratedFields,setIntegratedFields] = useSamplingDefault<number | null>('fields',null);
   const [integratedRays,setIntegratedRays] = useSamplingDefault<number | null>('rays',null);
@@ -783,6 +807,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
           } catch (_) { return false; }
         })();
         await Promise.resolve(fn({
+          fixedScaleMm: fanScale,
           rayCount: Math.round(clampNumber(transverseRayCount, 21, 9)),
           containerElement,
           onKernel: currentExecution()?.response, onProgress: reportProgress,
@@ -857,6 +882,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
     throughFocusSteps,
     throughFocusWavelength,
     transverseRayCount,
+    fanScale,
     type,
   ]);
 
@@ -957,6 +983,14 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
             <>
               <AnalysisOptions>
                 <AnalysisRayCountField value={transverseRayCount} min={9} onValueChange={(value) => setTransverseRayCount(Number(value))} />
+                <label className="analysis-window-field">
+                  <span>{uiText('Vertical range (± mm)')}</span>
+                  <input type="number" id="transverse-limit" placeholder={uiText('Auto')} step="any" min="0"
+                    aria-invalid={invalidFanScale} value={fanScaleText}
+                    onChange={event => setFanScaleText(event.target.value)} />
+                </label>
+                <button type="button" onClick={() => setFanScaleText('')} disabled={!fanScaleText}>{uiText('Auto')}</button>
+                {invalidFanScale && <span role="alert">{uiText('Enter a positive range or leave blank for Auto.')}</span>}
                 <span className="analysis-window-status">{uiText("(Always normalized by stop diameter)")}</span>
               </AnalysisOptions>
             </>
@@ -987,7 +1021,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
           ) : null}
 
           <AnalysisRunButton busy={busy} title={actionTitle && uiText(actionTitle)} run={runAnalysis}
-            disabled={type === 'spot-diagram' && !selectedSurface} />
+            disabled={invalidFanScale || (type === 'spot-diagram' && !selectedSurface)} />
         </div>
         <ExecutionPanel />
         {power.note}

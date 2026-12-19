@@ -1,14 +1,20 @@
 import { migrateLensLimits } from './lens-constraints';
 import { validGlassRange, type GlassRange } from './glass-range';
 import { findCatalogGlass } from './glass';
-import { isApertureField } from './lens-aperture';
+import { isApertureField, lensApertureShape } from './lens-aperture';
+import { isStopRow } from '../src/analysis/surface-contract.mjs';
 import { asphereFamily, lensValue, lensValueState, supportsLensField, surfaceIdentity, type LensField } from './configuration-lens-values';
 import type { RowSubsystem } from './optical-subsystems';
 import type { Configuration } from './table-configuration';
 import { calculateImageDistance } from '../raytracing/core/ray-paraxial';
 
-export type CellControl = {mode:'V'; scale?:number; glassRange?:GlassRange} | {mode:'S'; kind?:'pickup'; sourceId:string; scale:number; offset:number} | {mode:'S'; kind:'focus'};
+export type CellControl = {mode:'A'; issue?:string} | {mode:'V'; scale?:number; glassRange?:GlassRange} | {mode:'S'; kind?:'pickup'; sourceId:string; scale:number; offset:number} | {mode:'S'; kind:'focus'};
 type Row = RowSubsystem['rows'][number];
+export function canAutoRadius(group:RowSubsystem,row:Row,field:LensField) {
+  return field==='semidia' && group.id==='sequential' && group.rows[0]!==row && group.rows[group.rows.length-1]!==row
+    && !isStopRow(row) && !/^(object|image|gap)$/i.test(String(row['object type']??'').trim())
+    && !/coord/i.test(row.surfType) && lensApertureShape(row)==='circular';
+}
 export function canVaryGlass(row:Row) {
   if (!supportsLensField(row,'material') || /^(object|image)$/i.test(String(row['object type'] ?? '').trim())
     || row.interaction === 'reflect') return false;
@@ -29,7 +35,7 @@ export function cellControl(row:Row,field:LensField):CellControl|undefined {
 }
 export function pickupSources(group:RowSubsystem,row:Row,field:LensField) {
   if (field === 'material') return [];
-  return group.rows.filter(other=>other!==row && canControl(other,field) && lensControlKey(row,field)===lensControlKey(other,field)
+  return group.rows.filter(other=>other!==row && canControl(other,field) && cellControl(other,field)?.mode!=='A' && lensControlKey(row,field)===lensControlKey(other,field)
     && Number.isFinite(Number(lensValue(other,field))));
 }
 export function canFocus(group:RowSubsystem,row:Row,field:LensField) {
@@ -40,6 +46,7 @@ export function canFocus(group:RowSubsystem,row:Row,field:LensField) {
 }
 export function setCellControl(group:RowSubsystem,row:Row,field:LensField,control:CellControl|undefined) {
   if (!canControl(row,field)) throw Error('この項目に V／S は設定できません。');
+  if (control?.mode==='A' && !canAutoRadius(group,row,field)) throw Error('A はストップ面以外の円形レンズ面の開口半径に指定してください。');
   if (field === 'material') {
     if (control?.mode === 'S') throw Error('ガラスには固定または最適化変数を指定してください。');
     if(control?.mode==='V' && control.glassRange!==undefined && !validGlassRange(control.glassRange)) throw Error('ガラスの範囲を確認してください。');
@@ -96,6 +103,7 @@ export function resolvePickups(config:Configuration) {
       if(visiting.has(row)) throw Error('参照面が循環しています。');
       const source=byId.get(control.sourceId);
       if(!source || !canControl(source,field) || lensControlKey(source,field)!==lensControlKey(row,field)) throw Error('参照元の面または項目がありません。先に連動を解除してください。');
+      if (cellControl(source,field)?.mode==='A') throw Error('A の半径を参照すると通過瞳が循環します。先に開口の連動を解除してください。');
       visiting.add(row);
       const value=evaluate(source,field)*control.scale+control.offset;
       if(lensValue(row,field)!==value) {setEffectiveNumber(row,field,value);changed=true;}
@@ -106,6 +114,7 @@ export function resolvePickups(config:Configuration) {
       const field=key.split(':').pop() as LensField;
       if(lensControlKey(row,field)!==key || !canControl(row,field)) throw Error('面形状を変更する前に V／S を解除してください。');
       const rule=cellControl(row,field);
+      if (rule?.mode==='A' && !canAutoRadius(group,row,field)) throw Error('面を変更する前に自動開口 A を解除してください。');
       if(field==='material' && rule?.mode==='S') throw Error('ガラスには参照面を指定できません。');
       if(rule?.mode==='S' && rule.kind==='focus') {
         if(!canFocus(group,row,field)) throw Error('この面に設定した近軸合焦を解除してから処方を変更してください。');

@@ -58,7 +58,7 @@ await build({
 
 const requested = process.env.COOPT_GPU;
 const expectedGpu = requested==='cufft' ? 'cuda-cufft' : requested==='cubecl' ? 'cubecl-cuda' : undefined;
-const features = expectedGpu ? 'tauri/custom-protocol,cuda,cubecl-cuda' : 'tauri/custom-protocol';
+const features = expectedGpu || process.env.COOPT_BUNDLE_GPU==='1' ? 'tauri/custom-protocol,cuda,cubecl-cuda' : 'tauri/custom-protocol';
 const cargo = spawnSync('cargo', [
   'build', '--release', '--locked', '--manifest-path', 'src-tauri/Cargo.toml',
   '--features', features, '--example', 'verify_desktop',
@@ -156,10 +156,22 @@ assert.deepEqual(optimizer.before, ['main']);
 assert.deepEqual(optimizer.after, optimizer.before, 'optimization opened a native window');
 assert.equal(optimizer.renderFrames, 0);
 assert.ok(optimizer.accepted > 0);
-assert.equal(optimizer.device, 'CPU');
-assert.equal(optimizer.cuda, 'false');
+const hasGpuAim=optimizer.profile.gpuAimedRays>0 && optimizer.profile.gpuAimBatches>0;
+assert.equal(optimizer.device, hasGpuAim?'CPU+GPU':'CPU');
+assert.equal(optimizer.cuda, String(hasGpuAim));
 assert.equal(optimizer.profile.device, optimizer.device);
-assert.equal(optimizer.profile.cudaUsed, false);
+assert.equal(optimizer.profile.cudaUsed, hasGpuAim);
+assert.equal(optimizer.profile.cubeclUsed, hasGpuAim);
+assert.equal(optimizer.execution.steps.some(s=>s.stage==='Pupil aiming' && s.accelerator==='cubecl-cuda'),hasGpuAim);
+if (win && (expectedGpu || process.env.COOPT_BUNDLE_GPU==='1')) {
+  assert.equal(optimizer.gpuToggle, expectedGpu==='cubecl-cuda');
+  assert.equal(optimizer.gpuCount, String(optimizer.profile.gpuAimedRays));
+} else {
+  assert.equal(optimizer.gpuToggle, null);
+  assert.equal(optimizer.gpuCount, null);
+}
+if(expectedGpu!=='cubecl-cuda')assert.equal(hasGpuAim,false);
+if(full&&expectedGpu==='cubecl-cuda')assert.ok(hasGpuAim,'No stop launches were accepted from CUDA');
 assert.ok(optimizer.profile.adJacobianCalls > 0, 'Cooke KKT-SQP did not consume an AD Jacobian');
 assert.ok(optimizer.profile.nativeSpotBatches > 0 && optimizer.profile.nativeRayonBatches > 0);
 if (full) {
@@ -169,7 +181,7 @@ if (full) {
   assert.equal(adSpotRows, 24 * adJacobianCalls);
   assert.equal(optimizer.profile.adFallbacks, 0);
 }
-assert.ok(optimizer.profile.rayonWorkers >= 1 && optimizer.profile.rayonWorkers <= 8);
+assert.ok(optimizer.profile.rayonWorkers >= 1 && optimizer.profile.rayonWorkers <= 24);
 assert.equal(optimizer.profile.workerSpotColumns, 0, 'Desktop unexpectedly ran spot FD jobs on Web workers');
 assert.equal(native.backend, 'native-rust-mtf-map');
 assert.deepEqual(native.sampledFrequenciesLpmm, [0, 25, 50]);

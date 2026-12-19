@@ -43,7 +43,7 @@ model {
         description '数値変数の下限と上限を面ごとに編集。旧Vの上下限をlensConstraintsへ移し、重み付き評価と別に保存。焦点距離や収差を評価する条件もここで指定。'
       }
       verified evaluate '02 共通の評価と最適化' {
-        description '評価・制約の数値処理をRustで共通化。WebはWASM、DesktopはNative。変数の範囲を探索に適用。共通値は対象構成の共通範囲を使用。数値反復とガラスの採否を別に記録。'
+        description '評価・制約の数値核は共通Rust。WebはWASM、DesktopはNative。探索制御にTypeScriptを併用。変数の範囲を探索に適用。共通値は対象構成の共通範囲を使用。数値反復とガラスの採否を別に記録。'
       }
       verified proof '08 保存と再計算' {
         description 'PCとタッチの入力、旧変数範囲の移行と片側だけの解除、採択したガラス、保存した要件の数値、画像の倍率と比較位置、2D配色の変更と復元をCIで検査。最適化の採択時は測定済みの各条件を表と進捗へ同時に反映。棄却時は維持し、終了時は適用した設計を再評価。別タブの視野と干渉計の通知が混ざらないことも確認。'
@@ -64,7 +64,7 @@ model {
     }
     component desktop 'Desktop' {
       technology 'Tauri IPC'
-      description 'Windows x64・Apple Silicon。画面からRustに直接要求。MCPサーバーの起動は不要。'
+      description 'Windows x64・Apple Silicon。Tauriコマンドと同期バインディングでNative Rustへ。MCP中継は不要。'
     }
     component cli 'CLI（AI契約不要）' {
       technology 'Node.js 24'
@@ -92,7 +92,7 @@ model {
         description 'Rust-WASM。Webの編集画面はWorker、ローカルの2入口はNode.jsで実行。'
       }
       verified native 'Desktop' {
-        description 'Tauri IPCでNative Rustへ。Windows x64で照合。Mac実機は未検証。'
+        description 'ホスト用Rustで実行。Windows x64とMac arm64をCIの対象にする。個別環境の実測結果は検証記録で区別。'
       }
       task core '02 自由曲面と設計感度' {
         description 'rust-shared/surface_v1/。FP64の逐次追跡、製造性、前進モード自動微分とKKT-SQP。'
@@ -111,7 +111,7 @@ model {
     }
     component workspace '07 オフライン解析' {
       technology 'Playwright Core'
-      description 'tools/local/workspace.mjs。PC上のEdge・Chrome・Chromiumで24解析、最適化、連続操作を実行。呼び出しごとに分離。'
+      description 'tools/local/workspace.mjs。通常の24解析、最適化、連続操作はPCのブラウザーを分離起動。surfaceV1指定の専用解析と最適化は保存設計APIへ。'
     }
     component wasm 'Web・保存設計の計算経路' {
       technology 'TypeScript / Rust WASM'
@@ -225,9 +225,9 @@ model {
     }
     component gpu '04 Windows GPU（選択式）' {
       technology 'CubeCL / CUDA・cuFFT'
-      description 'crates/co-opt-gpu/。FP64複素FFT。計算失敗時はCPUで再実行。NVIDIAライブラリは同梱しない。'
+      description 'crates/co-opt-gpu/。FP64の瞳照準予測と複素FFT。標準はCPU。失敗時はCPUで解く。NVIDIAライブラリは同梱しない。'
       source profile '演算ごとの実測' {
-        description 'Windows x64・RTX 5060 Laptop。FP64複素瞳512²。変換と転送込み。準備後の9回の中央値。'
+        description 'Windows x64・RTX 5060 Laptop。共通処方の輪帯スポットと、複素瞳512²のFFTを個別評価。FFTは準備後の9回の中央値。'
       }
       verified cpu '標準 CPU' {
         description '直列8.56 ms、Rayon 7.29 ms。対応する光線束、画像処理、視野や波長も並列化。'
@@ -238,14 +238,19 @@ model {
       verified cufft 'cuFFT / CUDA' {
         description 'プラン・転送領域を再利用して6.96 ms。初回は初期化時間が加わる。'
       }
+      verified aim '最適化の瞳照準' {
+        description '球面列の照準予測をCPUで検証。10反復の中央値はRayon 6.24秒、GPU併用7.45秒。予測採用887,283本。'
+      }
       task output '実行結果' {
-        description '実行した方式と強度を返す。未対応・失敗時は元の入力をCPUに戻す。画面描画は計算に含めない。'
+        description '視野と波長の順に返す。対応外や失敗時はCPUで計算。画面描画は計算に含めない。'
       }
       verified validation '08 数値と速度' {
         description '128²〜2048²のFFTは振幅・強度の正規化誤差10⁻¹⁰未満。PSFの拡張試験では回折FFTの3枚でGPUを確認。併用方式78枚はCPU。'
       }
       profile -> cpu '通常'
       profile -> cube 'Windowsで選択'
+      profile -> aim '光線束ごとに選択'
+      aim -> output '採用した光線数'
       profile -> cufft 'Windowsで選択'
       cpu -> output
       cube -> output
@@ -278,7 +283,7 @@ model {
       description '初期表示は通常の計算。瞳の計算法を切り替えると、求積の通過面積率や制限面も確認できる。'
     }
     task solver '最適化' {
-      description '通常の6方式と監視表示を維持。目標は評価・制約、Vは各エディタ。面係数だけの試算も選択可能。'
+      description '通常の8方式と監視表示を提供。目標は評価・制約、Vは各エディタ。面係数だけの試算も選択可能。'
     }
     lens -> coefficients
     lens -> project
@@ -331,23 +336,33 @@ model {
     source variables 'LDE・拡張データエディタ' {
       description '面種を変更。半径のVと評価・制約で指定した上下限を基底曲率へ対応づけ、トーリックはX・Yに分ける。面の追加係数と円錐定数は個別指定。'
     }
+    task aperture '開口半径 A と選択面の輪郭' {
+      description '固定開口と絞りを残し、全有効視野・波長で像面まで通過する光線の局所半径を求める。候補は再追跡後に全レンズのコバ厚を確認・補正。棄却時は復元。行選択は輪郭のみ再描画。'
+    }
     source objectives '評価・制約' {
-      description '視野・波長と目標。輪帯と格子は指定の本数を維持。状態別の重み変更は不適合1、適合0.1。無効・未計算・FAIL・目標を持たない最小化は維持。面係数の試算は別の条件。'
+      description '制約の選択はPCとスマートフォンで10分類を共有。視野・波長と目標を設定し、輪帯と格子は指定の本数を維持。状態別の重み変更は不適合1、適合0.1。無効・未計算・FAIL・目標を持たない最小化は維持。面係数の試算は別の条件。'
     }
     task panel '最適化ウインドウ' {
-      description '採択した設計と評価・制約の値を同時に更新。保存時の条件に戻して最終評価。設定の表示タブでデバッグを有効にすると次回から計測を表示。'
+      description '採択した設計、評価・制約の各行とメイン下部の評価値合計を同時に更新。表を開く前は初期評価を共有し、終了時は保存条件に戻して再評価。設定の表示タブでデバッグを有効にすると次回から計測を表示。'
     }
     review monitor '05・08 デバッグ' {
-      description 'ナビゲーターと設定を連動。時間内訳と評価回数、採否、確定値、微分、追跡不能と縮小の回数を可視化。設計を履歴に保持せず、直近500行をCSV、時間を含めてJSONで保存。'
+      description 'ナビゲーターと設定を連動。時間、採否、確定値、微分、制約の点数と一括計算回数、絞り径の数値限界での棄却や縮小を表示。設計を履歴に保持せず、直近500行をCSV、時間を含めてJSONで保存。'
+    }
+    task multistart 'グローバルサーチ' {
+      description 'シードと探索幅からRustで最大8個の開始点を作成。制約を補正し実測した有効な候補を最大3個比較。重複を除いた点からKKT-SQPを実行し、保存条件で最良設計を選ぶ。'
     }
     task standard '光学系全体を調整' {
-      description 'KKT-SQP・AL-GN・大域探索ALは必須制約を共有。LM系・座標降下法も対応するスポットを一括計算。座標降下法では同じ設計の基準評価を再利用。'
+      description 'KKT-SQPとAL-GNは脱出関数の有無にかかわらず必須制約を共有。Rustで各局所解のガウス型残差と勾配を計算し、保存した光線数で各周を再評価。LM系・座標降下法も対応するスポットを一括計算。座標降下法では同じ設計の基準評価を再利用。'
+    }
+    task trialLimits '制約の一括計算' {
+      technology 'Rust / Rayon / WASM'
+      description '同軸球面で近軸量、歪曲、コバ厚を差分列ごとにまとめる。初回は通常評価に照合。32変数・32行・必須64条件までの反復補正をRust内で処理。負の面間隔を含む歪曲は通常の主光線追跡を使う。絞り径の逆数が発散する候補は棄却。自動開口は採択候補の再追跡で更新。'
     }
     task spot '輪帯・格子の実光線' {
-      description '同軸系と特殊面の照準・遮光をRustで判定。球面・円錐面は交点なしを区間演算で証明できる場合だけ探索を省略。独立したWebの計算は光線数・像高の順に空いたWorkerへ配分。評価表の1行に最大2個、最適化中は最大6個。DesktopはRayonで視野・波長別に計算。'
+      description '同軸系と特殊面の照準・遮光をRustで判定。球面・円錐面は交点なしを区間演算で証明できる場合だけ探索を省略。独立したWebの計算は光線数・像高の順に空いたWorkerへ配分。評価表の1行に最大2個、最適化中は最大6個。Desktopは最大24件をRayonで並列処理。Windows版は瞳照準にCUDAを選択可能。'
     }
     task rayStep 'KKT-SQP・AL + GNの更新量' {
-      description '対応する残差では自動微分。16変数までは光線ごとのX・Y偏差の感度を集計。単位や感度に応じて列ごとに減衰を調整。未対応項目や脱出項には差分を使う。'
+      description '対応する残差では自動微分。16変数までは光線ごとのX・Y偏差の感度を集計。単位や感度に応じて列ごとに減衰を調整。脱出項はRustで解析微分し、未対応項目を数値微分。KKT-SQPの更新棄却時には、同じ微分から拡張ラグランジュ法で別の方向を計算し、光線と必須制約を再検査。'
     }
     task coefficients 'KKT-SQP（面係数の試算）' {
       description '拡張データのVと専用の試算条件を使用。視野と波長を表示。反復の停止理由、瞳積分の安定性、制約を個別に確認。適用までは元の設計を維持。'
@@ -356,11 +371,13 @@ model {
       description '検証用の1試行を300秒で停止。初期値・最終採択・最良値・最後の試算を区別して記録。Optilandは独立環境で照合。実像高、開口、瞳、焦点、必須条件の差を記録し、通常利用の反復時間は制限しない。'
     }
     verified proof '保存と再評価' {
-      description '読込時に前の評価を止めて照準キャッシュを破棄。クックトリプレットS1の18面種×6方式で反復上限を10回と40回に設定し、各24条件のRMSと制約を照合。共通の絞り照準で再計算。平面の解析解で8視野の通過本数とRMSを検査。公開サンプル Double Gauss Optimization Start（F2.8、像高0〜21.633 mmの等間隔8視野、21変数、S11の像距離は主波長で近軸合焦）で開口による主光線の遮光と復帰、上下限上からの最適化を検査。F2.8と焦点距離を必須にし、合焦を含む24条件のスポットは自動微分、歪曲は範囲内差分。歪曲1.5%を重み1の目標として採択ごとに合計を両画面と照合。主光線で遮光を先に確認し、必須制約未達時は原因を表示。8視野×3波長の通過本数とRMS半径を独立環境のOptilandと照合。'
+      description '読込時に前の評価を止めて照準キャッシュを破棄。クックトリプレットS1の18面種×6方式で反復上限を10回と40回に設定し、各24条件のRMSと制約を照合。共通の絞り照準で再計算。平面の解析解で8視野の通過本数とRMSを検査。公開サンプル Double Gauss Optimization Start（F2.8、像高0〜21.633 mmの等間隔8視野、21変数、S11の像距離は主波長で近軸合焦）で開口による主光線の遮光と復帰、上下限上からの最適化を検査。F2.8と焦点距離を必須にし、合焦を含む24条件のスポットは自動微分、歪曲は範囲内差分。歪曲1.5%を重み1の目標として採択ごとに合計を両画面と照合。主光線で遮光を先に確認し、必須制約未達時は原因を表示。US2194413実施例1から構成したF2の別サンプルでも、24条件のRMS半径、通過本数、歪曲率、コバ厚を検査。8視野×3波長の通過本数とRMS半径を独立環境のOptilandと照合。'
     }
     variables -> panel
     objectives -> panel
-    panel -> standard
+    panel -> standard '局所・脱出関数'
+    panel -> multistart '複数の開始点'
+    multistart -> standard '候補ごとにKKT-SQP'
     panel -> monitor '有効時に進捗を送信'
     monitor -> timed '履歴・時間内訳'
     proof -> timed '同一条件で照合'
@@ -368,8 +385,12 @@ model {
     task bounds '初期候補と差分の再試行' {
       description '範囲内に移した候補の照準失敗時は内点を試す。差分点では方向と幅を変更。評価条件は固定し、再試行でも失敗すれば診断を返す。'
     }
+    standard -> aperture '数値・ガラスの採択候補'
+    aperture -> proof 'LDE・光学配置・評価値を照合'
     standard -> bounds
     bounds -> spot
+    bounds -> trialLimits '位置と有効径を反映'
+    trialLimits -> rayStep '符号付き制約・残差'
     spot -> rayStep '微分がそろう場合'
     rayStep -> proof
     spot -> proof '最終再計算'
@@ -622,7 +643,7 @@ model {
       description 'WindowsとMac arm64のWebViewから計算。光学WASMの読み込みを禁止。'
     }
     verified regression '85項目の回帰試験' {
-      description 'ENPD × HFOVの行参照、構成や検出面を含む固定ケース。失敗や無効値をゼロ扱いしない。'
+      description '個別計算と一括した寄与・残差・等式両側の符号を照合。ENPD × HFOVの行参照、構成や検出面を含む固定ケース。失敗や無効値をゼロ扱いしない。'
     }
     source optiland 'Optiland 0.6.3' {
       description '実光線と近軸量から独立に再計算し、61項目を含む80比較の参照値を固定。'
@@ -651,15 +672,15 @@ model {
     planned cli '07 CLI' { description '複数モデルの一括処理。ジョブを読み、結果ファイルと終了コードを返す。' }
     planned mcp '07 MCP' { description 'tools/mcp/。Codexのツール要求を共通APIに変換。' }
     planned api '02 共通光学計算API' {
-      description '同じ入力条件と結果形式を共有。最初は波面RMSとMTF。'
+      description '波面RMS・MTFなどの既存APIを拡張。解析と最適化で条件、単位、結果、診断を共有する。'
     }
     planned cpu '03 CPU基準' {
       technology 'Rust + Rayon / FP64'
-      description 'crates/co-opt-core/。精度比較の基準。'
+      description 'crates/co-opt-core/ は移行候補。現在はrust-shared/、rust-wasm/、src-tauri/の共通化できる処理から集約。'
     }
     planned gpu '04 GPU' {
       technology 'CubeCL'
-      description 'Windows版の選択式FFTから開始。大規模な光線束と他環境は精度・転送時間を比較して判断する。'
+      description 'Windowsの選択式FFTは実装済み。光線追跡、Metal、WebGPUは精度・転送時間と処理全体の速度で判断。'
       planned cuda 'Windows / CUDA'
       planned metal 'Mac / Metal'
       planned webgpu 'ブラウザー / WebGPU'
@@ -675,6 +696,7 @@ model {
   client developer '開発者・Codex'
 
   planned entry 'コマンドと実行方法の選び方' {
+    description '対話はWeb、繰り返す計算はCLI、Codexからの操作はMCP。'
     source draft 'AIによる下書き（任意）' {
       description 'カタログから使う操作を示してJSONを依頼する。利用者が条件と操作を確認。'
     }
@@ -697,7 +719,7 @@ model {
       description '各入口で同じ計算と条件を使う。'
     }
     verified result '結果と保存形式' {
-      description '条件・数値・単位・警告を含むJSONを保存。表は共通処理でCSVに変換する。'
+      description 'CLIはJSON・CSV。Webコンソールは結果JSON。表の共通CSV変換と操作横断の出力統一は未完了。'
     }
     draft -> job '確認後に使用'
     author -> job
@@ -710,6 +732,7 @@ model {
   }
 
   planned routing '00｜運用・Codexへの依頼先' {
+    description '担当が明確なら02〜09へ。共通方針や依頼先に迷う場合は01へ。'
     source start 'やりたいことを1件依頼' {
       description '目的、対象モデルと条件、完了の判断基準を伝える。'
     }
@@ -790,7 +813,7 @@ model {
       description 'Windows x64とMac arm64でWebViewとRust IPCを検査。'
     }
     task parity '4つの入口で照合' {
-      description '4入口で波面4条件とMTF 96値を照合。19計算器の数値応答、24解析、KKT-SQPを検査。'
+      description '4入口で波面とMTFの固定例を照合。19計算器と24解析は数値応答や実行経路も検査。全出力の数値同等性は別途検証。'
     }
     task typecheck '型検査とテストの判定' {
       description '診断の内容と件数を比較。新規のエラー・試験の欠落を検出。'
@@ -1003,20 +1026,113 @@ model {
     prepare -> release '版タグのみ'
   }
 
-  component roadmap '導入の優先順位' {
-    description '検証を先に整え、共通APIから各製品、配布まで順に接続する。'
-    task verify '① 08 検証基盤（導入済み）' { description '型エラーの増加、MTF・波面RMSのずれを検出。' }
-    task gate '② 09 公開条件（導入済み）' { description '検査の成功を公開の前提にする。' }
-    task adapters '③ 07 CLI・MCP（導入済み）' { description '保存モデルと条件を共通APIへ渡す。' }
-    task desktop '④ 06 Desktop（導入済み）' { description 'Windows x64とMacのApple Silicon版を検査。' }
-    task web '⑤ 05 ダウンロード（導入済み）' { description '日英で案内。配布物がそろうまでWeb・ソースの利用先を示す。' }
-    verified releases '⑥ 09 配布（導入済み）' { description '手動で公開前の試験。正式な版タグでGitHub Releasesへ自動配布。' }
-    verify -> gate
-    gate -> adapters
-    adapters -> desktop
-    desktop -> web
-    web -> releases
+  component audit '実装状況と不足点' {
+    description '2026年12月19日。入口、計算、検証を分け、利用できる機能から次の課題をたどる。'
+    verified access '07　CLI・MCPの9操作' {
+      description '保存設計の5操作、一覧、解析、最適化、連続操作。CLIはAI契約不要。MCPは同じ登録表からstdioで公開。'
+    }
+    verified host '03・06　Native Rust' {
+      description 'Windowsの24解析でNative Rust、うち5解析でRayonを観測。Tauriから直接実行。MCP中継は不要。'
+    }
+    verified testing '08・09　回帰試験と配布' {
+      description '85項目を内部検査。61項目はOptiland固定値とも照合。ActionsでWeb、Windows x64、Mac arm64を検証。'
+    }
+    review browsers '一部はブラウザーが必要' {
+      description '19計算器は直接実行。通常の24解析・最適化・連続操作は同梱画面を使用。surfaceV1の専用要求は直接処理。'
+    }
+    review reuse '計算の共通化は途中' {
+      description '探索制御と再追跡の判断は主にTypeScript。共通Rustは複数箇所。Windowsで選択式の瞳照準と複素FFTを使用。'
+    }
+    review coverage '比較範囲に限りがある' {
+      description '残る24項目は専用検算。ネイティブ型から生成する契約は波面RMS。全操作の単位・既定値・計算経路の同等性は未確認。'
+    }
+    task shared '02・07　共通ジョブ' {
+      description '保存モデルから同じ条件を解決し、画面なしで一括実行。結果に実行先・単位・診断を記録する。'
+    }
+    task performance '03・04　時間と精度' {
+      description 'まずCPUで再追跡と転送の重複を削減。大量光線のGPU、Metal、WebGPUは計算全体の実測で採否を決める。'
+    }
+    task quality '08　照合と差分検出' {
+      description '保存処方の18項目をCLI・MCPで確認。次は4入口の採択・棄却後と再読込時の値を自動照合する。'
+    }
+    access -> browsers
+    browsers -> shared
+    host -> reuse
+    reuse -> performance
+    testing -> coverage
+    coverage -> quality
   }
+
+  component edgeAudit '02・08　自動開口とコバ厚' {
+    description 'KKT-SQPで全レンズの最小コバ厚を必須としたときの処理。'
+    source design 'A・V・必須制約' {
+      description '絞りと固定開口を残し、MIN ≧ 下限を指定。中心厚と空気間隔の下限は別に設定する。'
+    }
+    task trial '現在の半径で候補を計算' {
+      description '対応するスポットは自動微分。他の残差は必要な分だけ差分。同一処方・同一開口の再試行で微分を再利用。'
+    }
+    task trace '全視野・全波長を再追跡' {
+      description '固定の開口を通過し像面へ届く光線からAを更新。半径は0.001 mm単位で外側に丸める。'
+    }
+    task compare '各レンズのコバ厚を確認' {
+      description '前面の評価半径で中心厚に後面と前面のサグ差を加算。接合レンズもガラスごとに分ける。'
+    }
+    review repair '必要なら補正して再追跡' {
+      description '下限を外れたときは各レンズに下限を課し、許された変数で補正。再追跡して半径と厚さを更新する。'
+    }
+    task decide '元の条件で採否を判定' {
+      description '全必須制約と評価値を再計算。最大視野の主光線が欠けた歪曲を0%にしない。開口の切り詰めも行わない。'
+    }
+    verified commit '採択した処方を共有' {
+      description 'LDE・光学配置・内訳の面別コバ厚・評価値合計を同じ処方に更新。終了時に保存条件で再計算。'
+    }
+    review rollback '棄却・追跡不能' {
+      description '未採択の初期探索は保存しない。全棄却なら元の寸法を保ち、未達の制約名を返す。'
+    }
+    design -> trial
+    trial -> trace
+    trace -> compare
+    compare -> repair
+    repair -> decide
+    decide -> commit '採択'
+    decide -> rollback '棄却・補正不能'
+  }
+
+  component roadmap '今後の開発優先順位' {
+    description '既存の検査に、同じ設計を複数の入口で再現できる条件を追加する。'
+    task verify 'P0　08　採択結果の再現' {
+      description 'Web・Windowsの相互照合を4入口の採択・棄却試験へ。コバ厚・中心厚・空気間隔を区別。300秒で記録して停止。'
+    }
+    task timing 'P1　03・06　時間の内訳' {
+      description '横収差24条件の微分・歪曲の再試行・転送を優先測定。追跡、補正、硝材交換、再描画も区別。'
+    }
+    task core 'P1　02・03　共通Rust' {
+      description '時間のかかる処理から一括化。FP64基準で直列とRayonを比較し、WebとDesktopで同じ核を使う。'
+    }
+    task jobs 'P2　02・07　画面なしの実行' {
+      description '最適化と評価の共通ジョブを定義。CLI・MCPから同じ入力で実行し、個別の失敗も返す。'
+    }
+    task contracts 'P2　05・08　契約と検証' {
+      description '型・単位・既定値・公開先の照合を拡大。影響が不明な変更と配布前は全経路を確認する。'
+    }
+    review gpu 'P3　04・09　GPUの採否' {
+      description '初回・反復・転送込みでFP64基準と比較。Windowsの瞳照準とFFTを計測し、Metal・WebGPUは別途判断。有料署名・公証は保留。'
+    }
+    verify -> timing
+    timing -> core
+    core -> jobs
+    jobs -> contracts
+    contracts -> gpu
+  }
+  // Navigation paths on the index. Runtime calls are shown in implemented and commonApi.
+  routing -> audit '現状を見る'
+  audit -> roadmap '次に進めること'
+  current -> entry '使える操作'
+  entry -> target '移行先'
+  pipeline -> automation '検証と配布'
+  automation -> delivery '変更を反映する案'
+
+  developer -> audit '設計との差'
   developer -> automation '検証・公開の流れ'
   developer -> roadmap '着手する順序'
 
@@ -1038,8 +1154,8 @@ model {
   current.desktop -> current.psf '波長別解析'
   current.psf -> current.wasm 'Web・CLI・MCP'
   current.psf -> current.rust '対応するDesktop計算'
-  current.rust -> current.gpu '対応するFFTを選択時のみ'
-  current.gpu -> current.execution '完了したFFTの方式'
+  current.rust -> current.gpu '瞳照準とFFTを選択時のみ'
+  current.gpu -> current.execution '照準採用数とFFTの方式'
   current.cli -> current.saved 'ファイルを読み取り'
   current.cli -> current.workspace '解析・最適化・連続操作'
   current.mcp -> current.workspace '同じ入力定義'
@@ -1071,17 +1187,28 @@ model {
 views {
   view index {
     title '01｜開発方針'
-    description '利用時の計算経路と開発時の変更反映。各項目を開くと詳細に移動します。'
-    autoLayout LeftRight 84 44
-    include user, codex, developer, script
+    description '依頼先と優先順位、製品の計算経路、検証と配布の3列。各項目から詳細図へ移動できます。'
+    autoLayout TopBottom 72 60
+    rank same { routing, current, pipeline }
+    rank same { audit, entry, automation }
+    rank same { roadmap, target, delivery }
     include entry with { navigateTo commands }
     include routing with { navigateTo instructions }
     include current with { navigateTo implemented }
     include target with { navigateTo commonApi }
     include pipeline with { navigateTo ciToday }
     include automation with { navigateTo automationFlow }
+    include audit with { navigateTo implementationStatus }
     include roadmap with { navigateTo priorities }
     include delivery with { navigateTo changeFlow }
+    style routing, audit, roadmap, current, entry, target, pipeline, automation, delivery {
+      textSize lg
+      padding sm
+    }
+    style routing, current, pipeline { color slate }
+    style audit, roadmap { color indigo }
+    style entry, target { color blue }
+    style automation, delivery { color green }
   }
   view automationFlow of automation {
     title '08・09｜検証と公開の自動化'
@@ -1102,27 +1229,67 @@ views {
     include physics with { navigateTo checks }
     include decision with { navigateTo ciToday }
     include prepare with { navigateTo ciToday }
-    include release with { navigateTo priorities }
+    include release with { navigateTo ciToday }
+  }
+  view implementationStatus of audit {
+    title '01｜実装状況と不足点'
+    description '各列を上から読むと、実装済みの範囲、制限、次に開発する候補の順にたどれます。'
+    autoLayout TopBottom 60 52
+    rank same { access, host, testing }
+    rank same { browsers, reuse, coverage }
+    rank same { shared, performance, quality }
+    include *
+    style access, host, testing, browsers, reuse, coverage, shared, performance, quality {
+      textSize lg
+      padding sm
+    }
+    include access with { navigateTo implemented }
+    include host with { navigateTo executionUi }
+    include testing with { navigateTo ciToday }
+    include browsers with { navigateTo commands }
+    include reuse with { navigateTo nativeFft }
+    include coverage with { navigateTo requirementPath }
+    include shared with { navigateTo commonApi }
+    include performance with { navigateTo priorities }
+    include quality with { navigateTo autoEdgeChecks }
+  }
+  view autoEdgeChecks of edgeAudit {
+    title '02・08｜自動開口と全レンズのコバ厚'
+    description 'KKT-SQPの採択前に開口半径を更新し、処方に対応するコバ厚を確かめます。'
+    autoLayout TopBottom 68 56
+    rank same { design, trial, trace }
+    rank same { compare, repair, decide }
+    rank same { commit, rollback }
+    include *
+    style design, trial, trace, compare, repair, decide, commit, rollback {
+      textSize lg
+      padding sm
+    }
+    include design with { navigateTo optimizerWorkflow }
+    include trial with { navigateTo surfaceCalculation }
+    include trace with { navigateTo pupilAiming }
+    include commit with { navigateTo requirementPath }
   }
   view priorities of roadmap {
-    title '01｜導入の優先順位'
-    description '08から順に導入した6工程です。正式版の指定は手動です。有料の署名・公証は保留します。'
-    autoLayout TopBottom 74 72
-    rank same { verify, gate, adapters }
-    rank same { desktop, web, releases }
+    title '01｜今後の開発優先順位'
+    description 'P0から順に進める提案。導入済みの検証・配布工程は「現在のビルドと検証」にまとめています。'
+    autoLayout TopBottom 68 56
+    rank same { verify, timing, core }
+    rank same { jobs, contracts, gpu }
     include *
-    style verify, gate, adapters, desktop, web, releases {
+    style verify, timing, core, jobs, contracts, gpu {
       textSize lg
       size lg
+      padding sm
     }
-    style verify, gate { color indigo }
-    style web, releases { color green }
-    include verify with { navigateTo checks }
-    include gate with { navigateTo automationFlow }
-    include adapters with { navigateTo commonApi }
-    include desktop with { navigateTo implemented }
-    include web with { navigateTo implemented }
-    include releases with { navigateTo automationFlow }
+    style verify { color indigo }
+    style jobs, contracts { color sky }
+    include verify with { navigateTo autoEdgeChecks }
+    include timing with { navigateTo optimizerWorkflow }
+    include core with { navigateTo engines }
+    include jobs with { navigateTo commonApi }
+    include contracts with { navigateTo contracts }
+    include gpu with { navigateTo nativeFft }
   }
   view implemented {
     title '実装を確認した入口と計算経路'
@@ -1225,15 +1392,19 @@ views {
   }
   view optimizerWorkflow of optimizerStudy {
     title '02・05・06・08｜自由曲面の最適化と評価・制約'
-    description '通常の6方式は評価・制約の表と両エディタのVを使う。面係数の試算は専用の条件を使い、適用と破棄を選べる。'
+    description '通常の8方式は評価・制約の表と両エディタのVを使う。面係数の試算は専用の条件を使い、適用と破棄を選べる。'
     autoLayout TopBottom 34 25
     rank same { variables, objectives }
-    rank same { standard, coefficients }
+    rank same { panel, monitor }
+    rank same { standard, aperture, coefficients }
+    rank same { bounds, trialLimits, spot, rayStep }
+    rank same { proof, timed }
     include *
-    style variables, objectives, panel, standard, spot, rayStep, coefficients, monitor, proof, timed {
+    style variables, objectives, panel, multistart, standard, spot, rayStep, coefficients, monitor, proof, timed, aperture, bounds, trialLimits {
       textSize lg
       padding sm
     }
+    include aperture with { navigateTo autoEdgeChecks }
     include objectives with { navigateTo requirementPath }
     include panel with { navigateTo surfaceEditing }
     include coefficients with { navigateTo surfaceCalculation }
@@ -1318,7 +1489,7 @@ views {
   }
   view requirementPath of merit {
     title '02・08｜評価・制約と外部ソフトの照合'
-    description '85項目を両環境で確認。波面はOptilandの実光線から再構成し、半画角・屈折力・像面・分岐光路・位相・カメラ・式の24項目は個別に検査します。'
+    description '85項目をWebとNativeで検証。共通Rustで制約の判定と一括集計、同軸球面系で主光線の高速照準を行います。波面はOptilandの実光線から再構成し、半画角・屈折力・像面・分岐光路・位相・カメラ・式の24項目は個別に検査します。'
     autoLayout TopBottom 34 27
     rank same { browser, host }
     rank same { regression, optiland, external }
@@ -1330,12 +1501,12 @@ views {
     include decision with { navigateTo checks }
   }
   view nativeFft of current.gpu {
-    title '03・04・06・08｜Desktopの複素FFT'
-    description '512角の測定。初期化と繰り返しの時間を分け、実行記録と光学精度を確認します。'
+    title '03・04・06・08｜Desktopの瞳照準と複素FFT'
+    description 'FP64で光線ごとの予測と512角のFFTを測定。CPUと照合し、初回・反復と転送の時間を確認します。'
     autoLayout TopBottom 36 30
-    rank same { cpu, cube, cufft }
+    rank same { cpu, aim, cube, cufft }
     include *
-    style profile, cpu, cube, cufft, output, validation {
+    style profile, cpu, aim, cube, cufft, output, validation {
       textSize lg
       padding sm
     }
@@ -1343,7 +1514,7 @@ views {
   }
   view spectralPsf of current.psf {
     title '02・03・08｜PSFと多視野PSF'
-    description '実装済みの経路。Web WorkerとRayonの記録は別に扱います。GPUによるFFTの完了も記録します。'
+    description '実装済みの経路。Web WorkerとRayonの記録は別に扱います。GPUによる照準予測の採用とFFTの完了も記録します。'
     autoLayout TopBottom 40 32
     rank same { browser, native, general }
     include *
@@ -1382,7 +1553,7 @@ views {
     include target.web with { navigateTo commands }
   }
   view commands of entry {
-    title '移行案｜コンソール・CLI・MCPの使い分け'
+    title '07｜コンソール・CLI・MCPの使い分け'
     description 'AIは任意の下書き支援。現行WebはJSONの実行と保存に対応。各入口でのジョブ共通化と汎用CSV変換は今後の案。'
     autoLayout TopBottom 48 32
     include *

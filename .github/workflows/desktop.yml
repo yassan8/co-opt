@@ -26,13 +26,18 @@ jobs:
           - runner: windows-2025
             platform: windows-x64
             bundle: nsis
+            native: '--features cuda,cubecl-cuda'
           - runner: macos-26
             platform: macos-arm64
             bundle: app
+            native: ''
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: '0'
+      # Compile both optional backends. The hosted runner exercises the CPU
+      # path and must be able to start without an NVIDIA device or driver.
+      COOPT_BUNDLE_GPU: ${{ matrix.platform == 'windows-x64' && '1' || '0' }}
       EXPECTED_OPTICS: ${{ inputs.digest }}
       COOPT_PLATFORM: ${{ matrix.platform }}
     steps:
@@ -65,7 +70,7 @@ jobs:
       - name: Extract the kit and verify its launcher, CLI and stdio MCP
         run: npm run verify:package
       - name: Build the desktop application
-        run: npm run build:desktop -- --ci --bundles ${{ matrix.bundle }} -- --locked
+        run: npm run build:desktop -- --ci --bundles ${{ matrix.bundle }} ${{ matrix.native }} -- --locked
       - run: node diagnostics/ci/optics-package.mjs check-desktop
       - name: Exercise native Rust IPC and the embedded WebView
         run: npm run verify:desktop

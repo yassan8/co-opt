@@ -21,7 +21,7 @@ pub struct Frame<const N: usize> {
     pub origin: V<N>,
     pub axes: [V<N>; 3],
     // A zero tilt can still be an active optimization variable.
-    aligned: bool,
+    pub(super) aligned: bool,
     clear_sag: Option<super::spatial::I>,
 }
 impl Placement {
@@ -131,7 +131,7 @@ pub struct Face {
     pub pose: Placement,
     pub range: Range,
     // An explicit search range is a constraint, including during aiming.
-    default_range: bool,
+    pub(super) default_range: bool,
     pub action: Action,
     pub nout: Option<Key>,
     pub aperture: Option<Aperture>,
@@ -567,6 +567,17 @@ impl System {
         for (idx, (surface, f)) in self.faces.iter().zip(frames).enumerate() {
             let id = &surface.shape.id;
             let local = f.ray(ray);
+            // Test before consuming a root from the derivative tape. Do
+            // not take shortcuts during aiming or a boundary derivative.
+            if !ignore
+                && probe.is_none()
+                && surface.action == Action::Refract
+                && self.stop.as_ref().is_some_and(|s| idx > s.at)
+                && super::boundary::outside_on_sag_side(surface, local, x).is_some()
+            {
+                path.blocked = Some(id.clone());
+                return Ok(path);
+            }
             let mut fallback = None;
             if let (Some(z), Some(reference), Some(ap)) =
                 (f.clear_sag, &surface.aim_reference, &surface.aperture)

@@ -3,7 +3,7 @@ import { useState, useId, useEffect, type ReactNode } from 'react';
 import { getActiveConfiguration } from '../../../data/table-configuration';
 import { getPrimaryWavelength } from '../../app/psf-input';
 import { uiText as t } from '../../shared/ui-language';
-import type { SheetCell, SheetEdit } from './LensSheet';
+import { SheetOptions, type SheetCell, type SheetEdit } from './LensSheet';
 import './PhoneRequirements.css';
 
 type Req = Record<string,any>;
@@ -32,7 +32,7 @@ export function PhoneField({cell,label,change}:{cell:SheetCell;label:string;chan
   return <label className="target-field"><span>{label}</span>
     {cell.toggle?<input type="checkbox" checked={cell.value==='1'} onChange={e=>change(e.target.checked?'1':'0')}/>
      :cell.choices?<select value={cell.value} onChange={e=>change(e.target.value)}>
-       {cell.choices.map(v=><option value={v} key={v}>{name(v)||'—'}</option>)}
+       <SheetOptions choices={cell.choices} groups={cell.choiceGroups} label={v=>name(v)||'—'}/>
      </select>
      :<><input list={cell.suggestions?id:undefined} value={input}
        aria-invalid={cell.numeric && !!input.trim() && !Number.isFinite(Number(input))}

@@ -9,6 +9,8 @@ use super::{
     Result,
 };
 use serde_json::{json, Value};
+mod prefix;
+pub(super) use prefix::Prefix;
 type Four = [f64; 4];
 type Mat = [Four; 4];
 pub struct Stop {
@@ -44,7 +46,7 @@ impl Stop {
         }))
     }
 }
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Report {
     pub count: usize,
     iterations: usize,
@@ -53,11 +55,12 @@ pub struct Report {
     reseeds: usize,
     reductions: usize,
     pub(super) stop_recoveries: usize,
+    pub(super) front_shadows: usize,
     pub(super) last_residual: f64,
 }
 impl Report {
     pub fn meta(&self) -> Value {
-        json!({"solves":self.count,"iterations":self.iterations,"initialGuessRetries":self.reseeds,"backtracks":self.reductions,"recoveredStopAims":self.stop_recoveries,"maximumResidualMm":self.max,"minimumRcond":if self.count>0{Some(self.worst)}else{None}})
+        json!({"solves":self.count,"iterations":self.iterations,"initialGuessRetries":self.reseeds,"backtracks":self.reductions,"recoveredStopAims":self.stop_recoveries,"frontShadows":self.front_shadows,"maximumResidualMm":self.max,"minimumRcond":if self.count>0{Some(self.worst)}else{None}})
     }
 }
 #[derive(Clone, Copy, PartialEq)]
@@ -145,8 +148,8 @@ fn inverse(a: Mat, n: usize) -> Result<(Mat, f64)> {
     Ok((b, rc))
 }
 pub struct Layout<'a, const N: usize> {
-    sys: &'a System,
-    x: &'a [D<N>],
+    pub(super) sys: &'a System,
+    pub(super) x: &'a [D<N>],
     pub f: Vec<Frame<N>>,
     pub det: Frame<N>,
     pub plane: Frame<N>,
@@ -267,22 +270,30 @@ impl<'a, const N: usize> Layout<'a, N> {
 pub struct Solver<'a> {
     work: Option<Layout<'a, 4>>,
     scratch: Tape,
+    prefix: Option<Prefix>,
     // Joint image-height and stop aiming already found a valid launch.
     // It is a fallback Newton seed, never a substitute for a pupil sample.
     joint_origin: Option<[f64; 2]>,
     pub report: Report,
+    #[cfg(feature = "native-rayon")]
+    pub(super) prediction: Option<[f64; 2]>,
+    #[cfg(feature = "native-rayon")]
+    pub(super) accepted_predictions: usize,
 }
 impl<'a> Solver<'a> {
     pub fn new(sys: &'a System, x: &'a [D<4>]) -> Self {
+        let work = (!x.is_empty()).then(|| Layout::new(sys, x));
+        let prefix = work.as_ref().and_then(Prefix::new);
         Self {
-            work: if x.is_empty() {
-                None
-            } else {
-                Some(Layout::new(sys, x))
-            },
+            work,
+            prefix,
             scratch: Tape::default(),
             joint_origin: None,
             report: Report::default(),
+            #[cfg(feature = "native-rayon")]
+            prediction: None,
+            #[cfg(feature = "native-rayon")]
+            accepted_predictions: 0,
         }
     }
     // Boundary search and its derivative pass use independent tapes and
@@ -309,13 +320,25 @@ impl<'a> Solver<'a> {
         self.scratch.value_only = tape.value_only;
         let mut evaluate = |h: Four| -> Result<([D<4>; 4], f64)> {
             self.scratch.records.clear();
-            let z = w.residual(
-                g,
-                std::array::from_fn(|i| D::seed(h[i], i)),
-                dir.map(D::constant),
-                target.map(D::constant),
-                &mut self.scratch,
-            )?;
+            let fast = if g == Goal::Stop {
+                self.prefix
+                    .as_ref()
+                    .and_then(|p| p.residual(h, dir, target, &mut self.scratch))
+            } else {
+                None
+            };
+            let z = if let Some(answer) = fast {
+                answer
+            } else {
+                self.scratch.records.clear();
+                w.residual(
+                    g,
+                    std::array::from_fn(|i| D::seed(h[i], i)),
+                    dir.map(D::constant),
+                    target.map(D::constant),
+                    &mut self.scratch,
+                )?
+            };
             let norm = z.iter().map(|a| a.x * a.x).sum::<f64>().sqrt();
             if !norm.is_finite() {
                 return Err(error("Non-finite aim"));
@@ -325,6 +348,27 @@ impl<'a> Solver<'a> {
         // A straight line to an outer stop sample can miss a preceding
         // powered surface. Move only the Newton seed towards the geometric
         // centre. Never change the requested stop coordinate or the pupil.
+        // A predictor has to solve the *original* stop equation within
+        // a sub-nanometre trust radius before it can initialize Newton.
+        // Only the converged host solution contributes its tape and count.
+        #[cfg(feature = "native-rayon")]
+        let predicted = self
+            .prediction
+            .take()
+            .filter(|_| g == Goal::Stop)
+            .and_then(|[x, y]| {
+                let trial = [x, y, 0., 0.];
+                let response = evaluate(trial).ok()?;
+                (response.1 <= 2e-7).then_some((trial, response))
+            });
+        #[cfg(feature = "native-rayon")]
+        let mut first = if let Some((trial, response)) = predicted {
+            h = trial;
+            Ok(response)
+        } else {
+            evaluate(h)
+        };
+        #[cfg(not(feature = "native-rayon"))]
         let mut first = evaluate(h);
         if first.is_err() && g != Goal::Height {
             let centre = w.guess(w.target([D::default(); 2]), dir.map(D::constant), g);
@@ -352,6 +396,10 @@ impl<'a> Solver<'a> {
             let (m, rc) = inverse(y.map(|d| d.d), n)
                 .map_err(|e| e.at("iterations", it).at("residualMm", norm))?;
             if norm <= 2e-12 + 1e-13 * target[0].abs().max(target[1].abs()) {
+                #[cfg(feature = "native-rayon")]
+                if predicted.is_some() {
+                    self.accepted_predictions += 1;
+                }
                 let r = &mut self.report;
                 r.worst = if r.count == 0 { rc } else { r.worst.min(rc) };
                 r.count += 1;
@@ -404,6 +452,91 @@ impl<'a> Solver<'a> {
             .at("residualMm", norm)
             .at("iterations", 24))
     }
+    // At grazing incidence the auxiliary map can fold even after
+    // tangential continuation of the individual surfaces. Only continue
+    // the *inverse stop map* outside a verified first-face obstruction.
+    // An obstruction must already exist on the chief branch, and persist
+    // outwards at the predicted launch. Never manufacture a clear ray.
+    fn shadow_launch(
+        &mut self,
+        h: Four,
+        dir: [f64; 3],
+        center: [f64; 2],
+        target: [f64; 2],
+        tape: &mut Tape,
+    ) -> Option<Four> {
+        let sys = self.work.as_ref()?.sys;
+        let stop = sys.stop.as_ref()?.at;
+        // An explicit user intersection range is binding even after a
+        // clip. Folded paths require their own physical branch test.
+        if tape.boundary_probe
+            || stop == 0
+            || sys.faces[..=stop]
+                .iter()
+                .any(|s| !s.default_range || s.action == super::intersect::Action::Reflect)
+        {
+            return None;
+        }
+        for fraction in [0.75, 0.875, 0.625, 0.9375] {
+            let p = std::array::from_fn(|i| center[i] + fraction * (target[i] - center[i]));
+            let mut probe = Tape::default();
+            // Temporary roots are not solves of the requested coordinate.
+            let saved = self.report.clone();
+            let anchor = self.iterate(Goal::StopTangent, h, dir, p, &mut probe);
+            self.report = saved;
+            let Ok(anchor) = anchor else { continue };
+            let mut predicted = anchor;
+            for i in 0..2 {
+                let inv = probe.records[1 + i];
+                predicted[i] += inv[0] * (target[0] - p[0]) + inv[1] * (target[1] - p[1]);
+            }
+            let w = self.work.as_ref()?;
+            let ap = w.sys.faces.first()?.aperture.as_ref()?;
+            let mut previous = w.x[ap.outer].x;
+            let outward = [0., 0.5, 1.].iter().all(|&t| {
+                let a = std::array::from_fn(|i| {
+                    D::constant(anchor[i] + t * (predicted[i] - anchor[i]))
+                });
+                let Ok(ray) = w.ray(a, dir.map(D::constant)) else {
+                    return false;
+                };
+                let Ok(path) = w.sys.follow(
+                    w.x,
+                    &mut Tape::values(),
+                    &w.f,
+                    w.det,
+                    ray,
+                    false,
+                    false,
+                    Some(TraceTarget::Face(0)),
+                    None,
+                ) else {
+                    return false;
+                };
+                let Some([x, y]) = path.xy else { return false };
+                let radius = (x.x - ap.center[0]).hypot(y.x - ap.center[1]);
+                if path.singular.is_some() || !radius.is_finite() || radius <= previous + 1e-7 {
+                    return false;
+                }
+                previous = radius;
+                true
+            });
+            if outward {
+                // Prefer an exact optical solution if this predictor gets
+                // Newton past the fold. It can never bypass physical clipping.
+                if let Ok(solution) = self.iterate(Goal::Stop, predicted, dir, target, tape) {
+                    return Some(solution);
+                }
+                self.report.front_shadows += 1;
+                // Only a blocked sample reaches this branch. It contributes
+                // neither an intercept nor an intercept derivative. The
+                // physical pass rechecks clipping, including during replay.
+                tape.push([predicted[0], predicted[1], 2., 0.]);
+                return Some(predicted);
+            }
+        }
+        None
+    }
     fn solve<const N: usize>(
         &mut self,
         g: Goal,
@@ -422,7 +555,15 @@ impl<'a> Solver<'a> {
                 h[g.k() + 1] = dir[1].x / dir[2].x
             }
             let xy = target.map(|a| a.x);
+            #[cfg(feature = "native-rayon")]
+            let requested = self.prediction.is_some();
             let first = self.iterate(g, h, values(dir), xy, tape);
+            #[cfg(feature = "native-rayon")]
+            let first = if requested && first.is_err() {
+                self.iterate(g, h, values(dir), xy, tape)
+            } else {
+                first
+            };
             let solved = match (first, g, self.joint_origin) {
                 (Err(original), Goal::Stop, Some(origin)) if h[..2] != origin => {
                     // A straight projection can miss a powered surface at
@@ -454,11 +595,18 @@ impl<'a> Solver<'a> {
                 self.report.reseeds += 1;
                 self.iterate(Goal::StopRecovery, h, values(dir), xy, tape)
                     .or_else(|_| self.iterate(Goal::StopTangent, h, values(dir), xy, tape))
-                    .map_err(|_| original)
+                    .or_else(|_| {
+                        self.shadow_launch(h, values(dir), center.map(|a| a.x), xy, tape)
+                            .ok_or(original)
+                    })
             })?;
             return Ok(solved.map(D::constant));
         }
         let mut h = tape.take()?.map(D::constant);
+        if g == Goal::Stop && h[2].x == 2. {
+            h[2] = D::default();
+            return Ok(h);
+        }
         let g = if g == Goal::Stop && h[2].x == 1. {
             h[2] = D::default();
             Goal::StopTangent
@@ -554,6 +702,36 @@ mod tests {
         v["detectorPose"] = json!({"anglesRad":[0.01,-0.02,0]});
         v["traceRayIds"] = json!([0]);
         v
+    }
+    #[test]
+    fn two_coordinate_solver_preserves_launch_and_every_recorded_partial() {
+        let mut v = aimed();
+        v["surfaces"][0]["pose"] = json!({});
+        v["surfaces"][0]["shape"]["deformations"] = json!([]);
+        v["surfaces"][1]["pose"] = json!({"originMm":[0.,0.,12.]});
+        v["field"] = json!({"kind":"imageHeight","xyMm":[1.1,-2.5]});
+        let mut b = Book::default();
+        let sys = System::read(&mut b, &v).unwrap();
+        let x = b.values::<0>();
+        let work = b.values::<4>();
+        let l = Layout::new(&sys, &x);
+        let mut fast = Solver::new(&sys, &work);
+        assert!(fast.prefix.is_some());
+        let mut general = Solver::new(&sys, &work);
+        general.prefix = None;
+        let mut a = Tape::default();
+        let mut b = Tape::default();
+        let df = fast.field(&l, &mut a).unwrap();
+        let dg = general.field(&l, &mut b).unwrap();
+        for i in 0..35 {
+            let t = 0.31 * (i as f64);
+            let u = [3.9 * t.cos(), 3.9 * t.sin()].map(D::constant);
+            let rf = fast.launch(&l, df, u, &mut a).unwrap();
+            let rg = general.launch(&l, dg, u, &mut b).unwrap();
+            assert_eq!(values(rf.o), values(rg.o));
+        }
+        assert_eq!(fast.report.meta(), general.report.meta());
+        assert_eq!(a.records, b.records);
     }
     #[test]
     fn coupled_chief_and_stop() {

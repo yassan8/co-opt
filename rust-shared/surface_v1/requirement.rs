@@ -12,7 +12,15 @@ use super::{
 };
 use serde_json::{json, Value};
 
+#[cfg(feature = "native-rayon")]
+pub(super) mod device;
+
 pub(super) fn evaluate(v: &Value) -> Result<Value> {
+    let (book, problem) = compile(v)?;
+    problem.evaluate(&book, v)
+}
+
+fn compile(v: &Value) -> Result<(Book, Spot)> {
     let count = v["rayCount"]
         .as_u64()
         .filter(|&n| (1..=1_048_576).contains(&n))
@@ -86,11 +94,21 @@ pub(super) fn evaluate(v: &Value) -> Result<Value> {
         target,
         offsets,
         radius,
+        #[cfg(feature = "native-rayon")]
+        seeds: vec![],
+        #[cfg(feature = "native-rayon")]
+        accepted: std::cell::Cell::new(0),
     };
-    if v["gradient"].is_null() {
-        return Ok(problem.run(&x, &mut Tape::values())?.meta);
+    Ok((book, problem))
+}
+
+impl Spot {
+    fn evaluate(&self, book: &Book, v: &Value) -> Result<Value> {
+        if v["gradient"].is_null() {
+            return Ok(self.run(&book.values::<0>(), &mut Tape::values())?.meta);
+        }
+        solve(book, self, v)
     }
-    solve(&book, &problem, v)
 }
 
 struct Spot {
@@ -99,6 +117,10 @@ struct Spot {
     offsets: Vec<f64>,
     radius: f64,
     normal_columns: usize,
+    #[cfg(feature = "native-rayon")]
+    seeds: Vec<f64>,
+    #[cfg(feature = "native-rayon")]
+    accepted: std::cell::Cell<usize>,
 }
 
 // Lower triangle of J^T J for the two *signed* spot coordinates per
@@ -157,6 +179,13 @@ impl Problem for Spot {
             {
                 None
             } else {
+                #[cfg(feature = "native-rayon")]
+                if !tape.replay && N == 0 && !self.seeds.is_empty() {
+                    let seed = &self.seeds[3 * id..][..3];
+                    if seed[2] == 1. && seed[0].is_finite() && seed[1].is_finite() {
+                        solver.prediction = Some([seed[0], seed[1]]);
+                    }
+                }
                 let path = solver
                     .launch(&layout, direction, xy, tape)
                     .and_then(|ray| {
@@ -209,6 +238,10 @@ impl Problem for Spot {
                 transmission: D::constant(1.),
             });
         }
+        #[cfg(feature = "native-rayon")]
+        if !tape.replay {
+            self.accepted.set(solver.accepted_predictions);
+        }
         let metrics = reduce(&hits, Reference::Chief, chief)?;
         let mut m = metrics.details();
         m["diameterUm"] = json!(2000. * max_radius);
@@ -254,6 +287,77 @@ mod tests {
         v["returnRays"] = json!(true);
         v
     }
+    #[test]
+    #[cfg(feature = "native-rayon")]
+    fn batch_predictor_checks_the_real_stop_before_replaying_derivatives() {
+        use super::device::spot_batch;
+        let mut q = plate();
+        q["surfaces"][0]["gapMm"] = json!(4.);
+        q["surfaces"][0]["aperture"]["outerRadiusMm"] = json!(6.);
+        q["surfaces"].as_array_mut().unwrap().push(json!({
+            "surfaceId":"stop","interaction":"pass","aperture":{"outerRadiusMm":4.},
+            "shape":{"version":1,"kind":"graph","base":{"kind":"plane"}}
+        }));
+        q["stopSurfaceId"] = json!("stop");
+        q["gradient"] = json!({"mode":"adRequired","variables":["pupil.radius"]});
+        q["returnRays"] = json!(false);
+        q["rayCount"] = json!(512);
+        let input = vec![q; 8];
+        let (want, _, _) = spot_batch(&input, None);
+        assert_eq!(want[0]["ok"], true, "{:?}", want[0]["error"]);
+        let (got, _, used) = spot_batch(
+            &input,
+            Some(|_, v| {
+                Ok(v.chunks_exact(9)
+                    .enumerate()
+                    .flat_map(|(i, p)| {
+                        if i % 2 == 0 {
+                            [p[0], p[1], 1.]
+                        } else {
+                            [p[0] + 0.02, p[1], 1.]
+                        }
+                    })
+                    .collect())
+            }),
+        );
+        assert_eq!(got, want);
+        assert_eq!(used, 2048);
+        let bad: [crate::optimizer_spot::AimBatch; 3] = [
+            |_, _| Err("offline".into()),
+            |_, _| Ok(vec![]),
+            |_, p| Ok(vec![f64::NAN; p.len() / 3]),
+        ];
+        for callback in bad {
+            let (got, _, used) = spot_batch(&input, Some(callback));
+            assert_eq!(got, want);
+            assert_eq!(used, 0);
+        }
+    }
+    #[test]
+    fn off_axis_miss_beyond_the_post_stop_aperture() {
+        let mut v = plate();
+        v["field"] = json!({"kind":"parallel","direction":[0.,0.45,1.]});
+        v["surfaces"][0]["gapMm"] = json!(5.);
+        v["surfaces"].as_array_mut().unwrap().push(json!({
+            "surfaceId":"back","interaction":"refract","nOut":1.55,
+            "aperture":{"outerRadiusMm":3.3},
+            "shape":{"version":1,"kind":"graph","base":{"kind":"conic","c":0.17,"k":0.}}
+        }));
+        let a = evaluate(&v).unwrap();
+        assert!(a["blocked"].as_u64().unwrap() > 0);
+        assert!(a["passed"].as_u64().unwrap() >= 2);
+        v["gradient"] = json!({"mode":"adRequired","variables":["back.base.c"]});
+        let b = evaluate(&v).unwrap();
+        assert_eq!(a["activeSetId"], b["activeSetId"]);
+        assert!(b["rows"][0]["derivatives"][0].is_number());
+        v.as_object_mut().unwrap().remove("gradient");
+        v["surfaces"][1]["range"] = json!([0., 100.]);
+        assert_eq!(super::super::execute(&v)["error"]["code"], "NO_HIT");
+        v["surfaces"][1].as_object_mut().unwrap().remove("range");
+        v["surfaces"][1].as_object_mut().unwrap().remove("aperture");
+        assert_eq!(super::super::execute(&v)["error"]["code"], "NO_HIT");
+    }
+
     // A bounded S1 has the same clear disk as the reference plane. The
     // outer ring aims at real stop coordinates in the shadow of S1.
     fn bounded_stop() -> Value {
@@ -522,6 +626,73 @@ mod tests {
             v["surfaces"][i]["aperture"]["outerRadiusMm"] = json!(16.);
         }
         assert_eq!(evaluate(&v).unwrap_err().code, "AIM_FAILED");
+    }
+
+    #[test]
+    fn folded_shadow_has_no_spot_weight_or_derivative_and_respects_explicit_range() {
+        // Synthetic two-group front assembly. A parallel pencil at
+        // tan(theta)=0.32 is obscured before the stop map folds.
+        let mut v = plate();
+        let surfaces = [
+            (0.0366, 5.3, 16., 1.52),
+            (0.0116, 0.5, 15.2, 1.),
+            (0.0503, 4.9, 12.8, 1.63),
+            (0.0019, 2.2, 12.9, 1.62),
+            (0.0621, 10.25, 12.9, 1.),
+        ];
+        let mut faces: Vec<_> = surfaces
+            .iter()
+            .enumerate()
+            .map(|(i, (c, g, a, n))| {
+                json!({"shape":{"kind":"graph","version":1,"base":{"kind":"conic","c":c,"k":0}},
+                "surfaceId":format!("e{i}"),"gapMm":g,"aperture":{"outerRadiusMm":a},
+                "interaction":"refract","nOut":n})
+            })
+            .collect();
+        faces.push(json!({"surfaceId":"iris","interaction":"pass","shape":{
+            "kind":"graph","version":1,"base":{"kind":"plane"}},"gapMm":10,
+            "aperture":{"outerRadiusMm":10.8}}));
+        v["surfaces"] = Value::Array(faces);
+        v["field"] = json!({"kind":"parallel","direction":[0,0.32,1]});
+        v["originZMm"] = json!(-22.);
+        v["detectorZMm"] = json!(0.);
+        v["stopSurfaceId"] = json!("iris");
+        v["pupilRadiusMm"] = json!(10.8);
+        v["ringCount"] = json!(10);
+        v["rayCount"] = json!(64);
+        let mut layout = v.clone();
+        layout["op"] = json!("traceLayout");
+        layout["layoutFields"] = json!([v["field"]]);
+        layout["layoutPoints"] = json!([[0, 0], [0, -0.32], [0, -0.88], [0, -0.9]]);
+        layout["layoutFaces"] = json!([]);
+        let drawing = super::super::execute(&layout);
+        let a = &drawing["result"];
+        assert_eq!(a["diagnostics"], json!([]), "{drawing}");
+        assert_eq!(a["blocked"], 2);
+        for sample in a["blockedRays"].as_array().unwrap() {
+            assert_eq!(sample["blockedAt"], "e0");
+            assert_eq!(sample["frontShadow"], true);
+            assert!(sample["stopResidualMm"].is_null());
+        }
+        layout["surfaces"][3]["range"] = json!([0, 100000]);
+        let strict = super::super::execute(&layout);
+        assert_eq!(strict["result"]["blocked"], 0);
+        assert_eq!(strict["result"]["diagnostics"].as_array().unwrap().len(), 2);
+
+        let curvature = |delta: f64| {
+            let mut q = v.clone();
+            q["surfaces"][0]["shape"]["base"]["c"] = json!(0.0366 + delta);
+            let plain = evaluate(&q).unwrap();
+            assert_eq!(plain["passed"], 40);
+            assert_eq!(plain["aiming"]["frontShadows"], 1);
+            plain["spotRmsUm"].as_f64().unwrap()
+        };
+        let h = 1e-7;
+        let fd = (curvature(h) - curvature(-h)) / (2. * h);
+        v["gradient"] = json!({"mode":"adRequired","variables":["e0.base.c"]});
+        let ad = evaluate(&v).unwrap();
+        assert_eq!(ad["passed"], 40);
+        close(&ad["rows"][0]["derivatives"][0], fd, 0.005);
     }
 
     fn cooke_request(rows: [(f64, f64, f64, f64); 7], field: f64, wavelength: f64) -> Value {

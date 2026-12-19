@@ -5,10 +5,16 @@ import { OpticsChart } from '../../src/shared/optics-chart';
 export function plotTransverseAberration(containerId, aberrationData, options: any = {}) {
     const container = typeof containerId === 'string' ? document.getElementById(containerId) : containerId;
     if (!container) throw new Error('Transverse aberration container missing');
-    const sheet = aberrationSheet({ transverse: aberrationData, objectRows: options.objectRows, limit: options.fixedScaleMm });
+    const sheet = aberrationSheet({ transverse: aberrationData, objectRows: options.objectRows, limit: options.autoScaleFloorMm });
+    const optics = sheet.layout.optics;
+    Object.assign(optics, {autoLimit: optics.limit});
+    if (Number.isFinite(options.fixedScaleMm) && options.fixedScaleMm > 0) optics.limit = options.fixedScaleMm;
     if (!sheet.traces.length) throw new Error('No transverse fan samples');
     if (typeof containerId === 'string') updateAberrationInfoPanel(aberrationData,containerId);
-    return OpticsChart!.render(container,sheet.traces,sheet.layout);
+    // The analysis may be computed in the parent and displayed in an MDI frame.
+    // Register it with the API that owns the frame's resize, reset and zoom.
+    const chart = container.ownerDocument?.defaultView?.OpticsChart ?? OpticsChart;
+    return chart.render(container,sheet.traces,sheet.layout);
 }
 
 export function plotTransverseAberrationDiagram(aberrationData, containerId = 'transverse-aberration-container', targetDocument = document) {

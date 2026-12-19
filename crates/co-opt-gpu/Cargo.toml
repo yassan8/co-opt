@@ -14,5 +14,7 @@ cubecl = { version = "=0.11.4", optional = true, default-features = false, featu
 cudarc = { version = "=0.19.10", optional = true, default-features = false, features = ["std","driver","fallback-dynamic-loading","cuda-version-from-build-system","fallback-latest"] }
 
 [dev-dependencies]
+serde = {version = "1", features=["derive"]}
+serde_json = {version = "1", features=["float_roundtrip"]}
 surface_origins = { path = "../../rust-wasm", features = ["native-rayon"] }
 rustfft = "6"

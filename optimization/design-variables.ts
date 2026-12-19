@@ -153,7 +153,7 @@ export function setDesignVariableValue(config, id: string, value) {
   const shape = shapeParameter(config,id);
   if (shape) return shape.set(Number(value));
   const p = findPrescriptionParameter(config,id);
-  if (!p) return false;
+  if (!p || (p.row && cellControl(p.row,p.field)?.mode==='A')) return false;
   if (p.surface) { p.surface.parameters[p.key] = value; return true; }
   const state = lensValueState(p.row,p.field);
   const common = state !== undefined && state.override === undefined;

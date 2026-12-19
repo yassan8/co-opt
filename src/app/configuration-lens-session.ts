@@ -1,12 +1,14 @@
 import { useSyncExternalStore } from 'react';
+import { resolveAutoRadii } from '../../data/auto-aperture';
 import { flipLensRange } from '../../data/lens-flip';
 import { uiText } from '../shared/ui-language';
+import { publishLayoutSelection } from './layout-selection';
 import { layoutFacesChanged, publishOpticalLayout } from './publish-optical-layout';
 import { getRenderImageSemidiaWarning, readRenderSurfaceSemidiaMm } from './image-aperture';
 import { mdiMessage } from './EditorDialog';
 import { Command } from '../../core/undo-history';
 import { editConfigurationLensValue, invalidateLensRequirements, lensValue, lensValueState, resolveLensTarget, surfaceIdentity, type LensField, type LensScope, type LensTarget, type LensValue } from '../../data/configuration-lens-values';
-import { canControl, cellControl, resolvePickups, setCellControl, type CellControl } from '../../data/lens-cell-controls';
+import { canAutoRadius, canControl, cellControl, resolvePickups, setCellControl, type CellControl } from '../../data/lens-cell-controls';
 import { opticalSubsystems, primaryPrescriptionRows, primaryTraceRows, scanInputSignature } from '../../data/optical-subsystems';
 import { loadSystemConfigurations, saveSystemConfigurations, type Configuration, type SystemConfiguration } from '../../data/table-configuration';
 import { activateConfiguration } from '../../ui/configuration-handlers';
@@ -24,6 +26,7 @@ export function firstLensTarget(config: Configuration, groupId: string): LensTar
 export function selectLensTarget(next: LensTarget | null) {
   if (target?.groupId===next?.groupId && target?.surfaceId===next?.surfaceId) return;
   target=next;
+  publishLayoutSelection(next);
   for (const listener of listeners) listener();
 }
 export const currentLensTarget = () => target;
@@ -60,7 +63,14 @@ export function commitSubsystemChange(edit: (project: SystemConfiguration)=>void
   const after = structuredClone(before);
   edit(after);
   for(const config of after.configurations) {
-    if(JSON.stringify(config.opticalSubsystems)!==JSON.stringify(before.configurations.find(c=>c.id===config.id)?.opticalSubsystems)) resolvePickups(config);
+    const previous=before.configurations.find(c=>c.id===config.id);
+    if(JSON.stringify(config.opticalSubsystems)!==JSON.stringify(previous?.opticalSubsystems)) {
+      resolvePickups(config);
+      const prior=primaryPrescriptionRows(previous);
+      const newlyEnabled=primaryPrescriptionRows(config)?.some(row=>row.lensCellControls?.semidia?.mode==='A' &&
+        !prior?.some(old=>surfaceIdentity(old)===surfaceIdentity(row) && old.lensCellControls?.semidia?.mode==='A'));
+      resolveAutoRadii(config,newlyEnabled);
+    }
   }
   const affected = after.configurations.filter((config,i)=>JSON.stringify(config)!==JSON.stringify(before.configurations[i]));
   if (!affected.length) return;
@@ -148,14 +158,21 @@ export function commitLensValue(configId: ConfigurationId, field: LensField, sco
 type ConfigurationId = SystemConfiguration['activeConfigId'];
 
 export function commitCellControl(configId:ConfigurationId,target:LensTarget,field:LensField,control?:CellControl,edit?:{scope:LensScope;value:LensValue;inherit?:boolean},
-  original?:{revision:number;value:LensValue;rule?:CellControl;surfaceType:string;scopeState?:string;activeId?:ConfigurationId}) {
+  original?:{revision:number;value:LensValue;rule?:CellControl;surfaceType:string;scopeState?:string;activeId?:ConfigurationId},allRadii=false) {
   commitSubsystemChange(project=>{
     const active=project.configurations.find(c=>String(c.id)===String(configId));
     const match=resolveLensTarget(active,target);
     if(!active || String(active.id)!==String(configId) || !match || active.metadata?.locked) throw Error('構成または面を確認してください。');
     if(original && (original.revision!==projectRevision || (original.activeId!==undefined && String(original.activeId)!==String(project.activeConfigId)) || original.scopeState!==JSON.stringify(lensValueState(match.row,field)) || original.value!==lensValue(match.row,field) || original.surfaceType!==match.row.surfType
       || JSON.stringify(original.rule)!==JSON.stringify(cellControl(match.row,field)))) throw Error('セルが変更されました。設定を開き直してください。');
-    if(edit && control?.mode!=='S'){
+    if(allRadii && control?.mode==='A' && field==='semidia'){
+      for(const row of match.group.rows) {
+        if(canAutoRadius(match.group,row,field) && cellControl(row,field)?.mode!=='S')
+          setCellControl(match.group,row,field,{mode:'A'});
+      }
+      return;
+    }
+    if(edit && control?.mode!=='S' && control?.mode!=='A'){
       if(canControl(match.row,field)) setCellControl(match.group,match.row,field,undefined);
       if(edit.inherit) editConfigurationLensValue(project,target,field,'reset',undefined,configId);
       editConfigurationLensValue(project,target,field,edit.scope,edit.value,configId);

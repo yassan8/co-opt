@@ -25,10 +25,13 @@ export function optimizerCompute(route: 'native' | 'shared', counts: Record<stri
   if (route === 'shared' && (nativeBatches || nativeSolves)) engines.push('Rust');
   if (wasmSolves || wasmSpotBatches || workerSpotColumns || hits('kktAdWasmJobs') || hits('wasmTransferJobs')) engines.push('WASM');
   if (workerBatches || workerSpotColumns || hits('kktAdWasmJobs')) engines.push('Web Workers');
-  // Both implemented routes execute on the CPU. Only a successful GPU
-  // dispatch may change this, never the presence of a CUDA-capable device.
+  const gpuAimedRays = hits('cubeclAimedRays');
+  const gpuAimBatches = hits('cubeclAimBatches');
+  const gpu = nativeSpotBatches > 0 && gpuAimBatches > 0 && gpuAimedRays > 0;
+  if (gpu) engines.push('CubeCL / CUDA');
   return {
-    device: 'CPU' as const, cudaUsed: false, cubeclUsed: false, engines, nativeBatches, nativeSolves, wasmSolves, workerBatches,
+    device: gpu ? 'CPU+GPU' as const : 'CPU' as const, cudaUsed: gpu, cubeclUsed: gpu, gpuAimedRays, gpuAimBatches,
+    engines, nativeBatches, nativeSolves, wasmSolves, workerBatches,
     nativeSpotBatches, wasmSpotBatches, workerSpotColumns,
     adJacobianCalls, adFallbacks, fdJacobianCalls, rayonWorkers, nativeRayonBatches,
     mixedJacobians: hits('kktMixedJacobianCalls'),

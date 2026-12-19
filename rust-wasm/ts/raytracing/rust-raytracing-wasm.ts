@@ -36,6 +36,11 @@ export type RustRayTracingWasm = {
   intensity_rgba?: typeof import('../../pkg/surface_origins.js').intensity_rgba;
   accumulate_fringe_modes?: typeof import('../../pkg/surface_origins.js').accumulate_fringe_modes;
   requirement_curve?: typeof import('../../pkg/surface_origins.js').requirement_curve;
+  requirement_sweep?: typeof import('../../pkg/surface_origins.js').requirement_sweep;
+  requirement_restore?: typeof import('../../pkg/surface_origins.js').requirement_restore;
+  requirement_trials?: typeof import('../../pkg/surface_origins.js').requirement_trials;
+  requirement_probes?: typeof import('../../pkg/surface_origins.js').requirement_probes;
+  requirement_distortion_shift?: typeof import('../../pkg/surface_origins.js').requirement_distortion_shift;
   requirement_limits?: typeof import('../../pkg/surface_origins.js').requirement_limits;
   requirement_conditions?: typeof import('../../pkg/surface_origins.js').requirement_conditions;
   requirement_arithmetic?: typeof import('../../pkg/surface_origins.js').requirement_arithmetic;
@@ -614,6 +619,11 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           intensity_rgba: mod.intensity_rgba,
           accumulate_fringe_modes: mod.accumulate_fringe_modes,
           requirement_curve: mod.requirement_curve,
+          requirement_sweep: mod.requirement_sweep,
+          requirement_restore: mod.requirement_restore,
+      requirement_trials: mod.requirement_trials,
+      requirement_probes: mod.requirement_probes,
+          requirement_distortion_shift: mod.requirement_distortion_shift,
           requirement_limits: mod.requirement_limits,
           requirement_conditions: mod.requirement_conditions,
           requirement_arithmetic: mod.requirement_arithmetic,

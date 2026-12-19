@@ -9,7 +9,7 @@ import { isDiagramMetric,diagrams } from '../../data/curve-operand-definitions';
 import { diagramResult,packCurve } from '../../rust-wasm/ts/requirement-curve';
 import { withExecution, type Execution } from '../../src/shared/execution';
 import { primaryTraceRows, surfaceIdentity } from '../../data/optical-subsystems';
-import { getRefractiveIndex, requirementBasis, requirementCardinal, requirementParaxialMetrics } from '../../raytracing/core/ray-paraxial.ts';
+import { getRefractiveIndex, requirementBasis, requirementCardinal, requirementParaxialMetrics, requirementTrialMedia } from '../../raytracing/core/ray-paraxial.ts';
 import {
     dimensionOperations, requirementWasm, usedRequirementKernel, rustStatistics, transverseStatistics,
     rustChiefAngle, rustMtf, rustSeidelSum, rustSpherical, rustSpotMetric, rustZernike,
@@ -577,8 +577,10 @@ function resolveRequirementSurfaceBySelection(rows: any[], selectionRaw: any): {
 
 // Normalize prescription conventions only once per evaluation. The flags and
 // columns are the input schema of requirement_geometry in requirements.rs.
+const dimensionStride = 16;
+const elementFlag = 1 << 2;
 function packRequirementDimensions(rows: any[]) {
-    const data = new Float64Array(16 * rows.length);
+    const data = new Float64Array(dimensionStride * rows.length);
     const ids = new Set<string>();
     let supportsEdges = true;
     let detailedSag = false;
@@ -595,10 +597,10 @@ function packRequirementDimensions(rows: any[]) {
         if (id && ids.has(id)) supportsEdges = false;
         if (shape === 'toric' || shape.includes('qcon') || row.higherEven || row.higherOdd || Number(row.coef0)) detailedSag = true;
         if (id) ids.add(id);
-        const flags = Number(real) | (Number(gap) << 1) | (Number(element) << 2) | (Number(distance) << 3)
+        const flags = Number(real) | (Number(gap) << 1) | (element ? elementFlag : 0) | (Number(distance) << 3)
             | (Number(real && !gap) << 4) | (Number(shape.includes('odd')) << 6);
         const radius = readRequirementRadiusState(row);
-        const offset = i * 16;
+        const offset = i * dimensionStride;
         data.set([flags, radius.kind === 'infinite' ? Infinity : radius.kind === 'invalid' ? NaN : Number(row.radius),
             Number(row.thickness ?? NaN), readRequirementGapThickness(row, rows), Number(row.semidia), Number(row.conic) || 0], offset);
         for (let j=1; j<=10; ++j) data[offset + j + 5] = Number(row['coef' + j]) || 0;
@@ -609,11 +611,9 @@ function packRequirementDimensions(rows: any[]) {
     return { data, supportsEdges, shapes };
 }
 
-function geometryRequirement(operand: any, rows: any[], cache: Map<string, any> | null): number | null {
+function geometrySelection(operand: any, rows: any[]) {
     const key = String(operand.operand);
-    if (!Object.prototype.hasOwnProperty.call(dimensionOperations, key) || !rows?.length) return null;
-    const run = requirementWasm()?.requirement_geometry;
-    if (!run) return null;
+    if (!Object.prototype.hasOwnProperty.call(dimensionOperations,key) || !rows?.length) return null;
     const p1 = String(operand.param1 ?? '').trim();
     const p2 = String(operand.param2 ?? '').trim();
     const op = dimensionOperations[key as keyof typeof dimensionOperations];
@@ -637,6 +637,15 @@ function geometryRequirement(operand: any, rows: any[], cache: Map<string, any> 
         else if (start >= 0 && !isRequirementGapLikeRow(rows[start])) start++;
     }
     if (![start,end].every(i => Number.isInteger(i) && i >= 0 && i < rows.length)) return null;
+    return {op,start,end,maximum,height:[3,4,8,9].includes(op) ? Number(p2) : 0};
+}
+
+function geometryRequirement(operand: any, rows: any[], cache: Map<string, any> | null): number | null {
+    const key=String(operand.operand);
+    const selected=geometrySelection(operand,rows);
+    const run=selected && requirementWasm()?.requirement_geometry;
+    if(!selected || !run) return null;
+    const {op,start,end,maximum,height}=selected;
     const cacheKey = 'dimension-rows:' + String(operand.configId || 'active');
     let packed = cache?.get(cacheKey);
     if (!packed) {
@@ -649,8 +658,8 @@ function geometryRequirement(operand: any, rows: any[], cache: Map<string, any> 
     if (edges && packed.shapes && !extra) return null;
     const axis = String(operand.param3 ?? '').trim().toUpperCase();
     const value = extra
-        ? extra(packed.data,op,start,Number(maximum),Number(p2),axis === 'X' ? 1 : axis === 'Y' ? 2 : 0,packed.shapes)
-        : run(packed.data, op, start, end, maximum, Number(p2));
+        ? extra(packed.data,op,start,Number(maximum),height,axis === 'X' ? 1 : axis === 'Y' ? 2 : 0,packed.shapes)
+        : run(packed.data, op, start, end, maximum, height);
     if (!Number.isFinite(value) || (op === 0 && Math.abs(value) <= 1e-12)
         || (op === 7 && value >= 1e8)) return null;
     usedRequirementKernel(key);
@@ -3169,7 +3178,7 @@ class MeritFunctionEditor {
     }
 
     async calculateDistortionAtMaxFieldAsync(operand: any, opticalSystemData: any[],
-        diagram?:Array<{x:number;y:number}>, {candidate=false} = {}): Promise<number> {
+        diagram?:Array<{x:number;y:number}>, {candidate=false,projectionOnly=false} = {}): Promise<number> {
         try {
             if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return 1e9;
 
@@ -3266,7 +3275,10 @@ class MeritFunctionEditor {
                 heightMode,
                 distortionMetric: 'chief-ray',
                 wavelength
-            });
+            }, {projectionOnly});
+            if (projectionOnly && Number(response.meta?.finitePairCount) < Number(response.meta?.minimumFinitePairs)) {
+                return Number.NaN;
+            }
             if (!candidate) this.executionOwner?.response('Distortion', response);
             const responseFields = Array.isArray(response?.fieldValues) ? response.fieldValues : fieldSamples;
             const correctedData = applyDistortionHorizontalOffset([{
@@ -3302,7 +3314,12 @@ class MeritFunctionEditor {
                 maxResolvedField = edge[0];
             }
             const distortionPercent = edge ? edge[1] : maxFieldIndex >= 0 ? Number(responseValues[maxFieldIndex]) : Number.NaN;
-            if (!Number.isFinite(distortionPercent)) return 1e9;
+            // DIST is specified at the outer field. A value from an inner
+            // field must not make a vignetted candidate satisfy the limit.
+            if (!Number.isFinite(distortionPercent) || !Number.isFinite(maxResolvedField) ||
+                Math.abs(maxResolvedField-fieldSamples[fieldSamples.length-1]) > 1e-6) {
+                return projectionOnly ? Number.NaN : 1e9;
+            }
 
             if (!candidate) this.stampRequirementBackend('distortion', {
                 backend: String(response?.backend || response?.meta?.backend || 'unknown'),
@@ -4355,6 +4372,29 @@ class MeritFunctionEditor {
             surfaceVariables:variables,
         });
         return gradient ? {value,gradient,normal} : null;
+    }
+
+    trialTrain(configId:string,rows:any[],distortion:boolean) {
+        const {source,object}=this.getConfigTablesByConfigId(configId,{preferConfigTables:true});
+        const wavelength=this.getPrimaryWavelengthFromSourceRows(source);
+        const media=requirementTrialMedia(rows,wavelength);
+        const stop=findStopSurfaceIndex(rows);
+        if (!media || stop<1 || stop>=rows.length-1) return null;
+        const fields=new Float64Array(distortion ? 21 : 0);
+        if (distortion) {
+            if (!Array.isArray(object) || !object.length || !object.every((r:any)=>
+                String(r.position??'').trim().toLowerCase()==='imageheight' && !r.__cooptOriginalPosition
+                && !r.__cooptImageHeightTarget && Number(r.xHeightAngle??0)===0
+                && r.yHeightAngle!=null && Number.isFinite(Number(r.yHeightAngle)))) return null;
+            const max=Math.max(...object.map((r:any)=>Math.abs(Number(r.yHeightAngle))));
+            for(let i=0;i<fields.length;i++) fields[i]=Number((max*i/(fields.length-1)).toFixed(6));
+        }
+        return {stop,media,fields,wavelength};
+    }
+
+    trialDimensions(rows:any[]) {
+        const {data,shapes,supportsEdges}=packRequirementDimensions(rows);
+        return supportsEdges && !shapes ? {data,select:(req:any)=>geometrySelection(req,rows)} : null;
     }
 
     surfaceFirstOrder(operand: any, data: any[]) {
@@ -7535,6 +7575,22 @@ class MeritFunctionEditor {
             if (this._runtimeCache) this._runtimeCache.set(cacheKey, unavailable);
             return unavailable;
         }
+    }
+
+    // Use the same eligibility, height and sag kernel for the aggregate,
+    // the per-element display and the SQP feasibility projection.
+    elementEdges(operand: any, rows = this.getOpticalSystemDataByConfigId(operand.configId)) {
+        if (!rows?.length) return [];
+        const packed = packRequirementDimensions(rows);
+        const cache = new Map([['dimension-rows:' + String(operand.configId || 'active'), packed]]);
+        return rows.flatMap((row, i) => {
+            if (!(packed.data[i * dimensionStride] & elementFlag)) return [];
+            const height = [Number(operand.param2), Number(row.semidia), 10]
+                .find(v => Number.isFinite(v) && v > 0)!;
+            const current = geometryRequirement({...operand, operand:'EDGE', param1:String(i+1)},rows,cache)
+                ?? calculateRequirementElementEdgeThicknessAtRow(rows,i,height,String(operand.param3??''));
+            return [{from:i, to:i+1, material:String(row.material), height, current}];
+        });
     }
 
     getOpticalSystemDataByConfigId(configId: any): any[] {

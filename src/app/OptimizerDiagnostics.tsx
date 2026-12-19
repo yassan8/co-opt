@@ -11,7 +11,7 @@ const number = (n?:number, places=6) => n == null || !Number.isFinite(n) ? '—'
 const seconds = (ms?:number) => ms == null ? '—' : number(ms/1000, 2);
 const methods:Record<string,string> = {
   'kkt-sqp':'KKT-SQP', kkt:'AL + GN', lm:'LM', 'global-lm':'Global LM',
-  'global-al':'Global AL + GN', cd:'CD', 'shape-sqp':'KKT-SQP',
+  'global-search':'Global Search', 'global-sqp':'SQP + Escape', 'global-al':'Global AL + GN', cd:'CD', 'shape-sqp':'KKT-SQP',
 };
 
 function caption(report:RunReport, t:Label) {
@@ -34,6 +34,9 @@ function Timings({r,t}:{r:RunReport;t:Label}) {
     [t('ヤコビ行列・差分','Jacobian by differences'),
       c.kktFiniteDiffJacobianCalls + c.lmJacobianCalls, c.kktFiniteDiffJacobianMs + c.lmJacobianMs],
     [t('スポット一括計算','Spot batches'), c.spotBatchTimings, c.spotRequirementBatchMs],
+    [t('入射条件の準備','Prepare spot rays'), c.nativeSpotTimed, c.nativeSpotPrepareMs],
+    [t('照準・追跡・微分','Trace and differentiate'), c.nativeSpotTimed, c.nativeSpotKernelMs],
+    [t('転送・応答待ち','Transfer and wait'), c.nativeSpotTimed, c.nativeSpotWaitMs],
     [t('主光線の事前検査','Chief-ray prechecks'), c.kktChiefChecks, c.kktChiefCheckMs],
     [t('MTF 一括計算','MTF batches'), c.kktMtfBatchCalls, c.kktMtfBatchMs],
     [t('進捗通知','Progress reporting'), c.onProgressCalls, c.onProgressMs],
@@ -59,6 +62,24 @@ function Timings({r,t}:{r:RunReport;t:Label}) {
       <dt>{t('微分の再利用','Reused derivatives')}</dt><dd>{c.kktJacobianReuseCalls+c.kktAdRetryReuses}</dd>
       <dt>{t('差分へ切替','AD fallbacks')}</dt><dd>{c.kktAdFallbacks}</dd>
       <dt>{t('ステップ縮小','Backtracks')}</dt><dd>{c.kktLineSearchBacktracks}</dd>
+      {c.rustTrialPoints>0 && <><dt>{t('制約の一括計算 点数／回数','Constraint points/batches')}</dt>
+        <dd>{c.rustTrialPoints.toLocaleString()} / {c.rustTrialBatches.toLocaleString()}</dd></>}
+      {(c.rustTrialRestores>0 || c.rustRestoreFallbacks>0) && <>
+        <dt>{t('制約補正 一括／個別再試行','Corrections batched/retried')}</dt>
+        <dd>{(c.rustTrialRestores??0).toLocaleString()} / {(c.rustRestoreFallbacks??0).toLocaleString()}</dd>
+      </>}
+      {c.kktCollapsedPupils>0 && <><dt>{t('絞り径の数値限界で棄却','Collapsed pupils rejected')}</dt>
+        <dd>{c.kktCollapsedPupils.toLocaleString()}</dd></>}
+      {c.cubeclAimedRays>0 && <><dt>{t('GPU照準の採用本数','GPU launches used')}</dt>
+        <dd>{c.cubeclAimedRays.toLocaleString()}</dd></>}
+      {c.rustSqpRecoveryDirections>0 && <><dt>{t('再探索 採択／試行','Recovery accepted/tried')}</dt>
+        <dd>{c.rustSqpRecoveryAccepts} / {c.rustSqpRecoveryDirections}</dd></>}
+      {c.rustGlobalProposals>0 && <><dt>{t('開始点 有効／追跡／生成','Starts usable/traced/proposed')}</dt>
+        <dd>{c.globalUsableStarts} / {c.globalTraces} / {c.rustGlobalProposals}</dd></>}
+      {c.rustBoundedAlCalls>0 && <><dt>{t('AL部分問題','AL subproblems')}</dt><dd>{c.rustBoundedAlCalls}</dd></>}
+      {c.rustEscapeEvaluations>0 && <><dt>{t('脱出項 評価／微分','Escape values/gradients')}</dt>
+        <dd>{c.rustEscapeEvaluations} / {c.rustEscapeGradients}</dd></>}
+      {c.kktStrictSpotReuses>0 && <><dt>{t('スポット再追跡の省略','Spot retraces saved')}</dt><dd>{c.kktStrictSpotReuses}</dd></>}
       <dt>{t('追跡不能','Untraceable trials')}</dt><dd>{c.kktUntraceableTrials+c.untraceableProbes+c.untraceableGlassTrials}</dd>
       <dt>{t('評価の再利用','Cached evaluations')}</dt><dd>{c.kktEvalCacheHits+c.kktEvalCacheApproxHits+c.cdBaselineReuses}</dd>
     </dl>

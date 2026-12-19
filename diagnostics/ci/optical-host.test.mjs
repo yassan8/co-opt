@@ -20,6 +20,8 @@ test('WKWebView keeps the optical command in its owning main frame', async t => 
   const inputs = {requests:['{"op":"spotRequirement"}']};
   assert.equal(await invokeOptics('run_optimizer_surface_spots',inputs),42);
   assert.deepEqual(calls.pop(),['run_optimizer_surface_spots',inputs]);
+  assert.equal(await invokeOptics('optimizer_gpu_default'),42);
+  assert.equal(calls.pop()[0],'optimizer_gpu_default');
   await assert.rejects(async()=>invokeOptics('read_text_file',{req:{}}));
   assert.equal(calls.length,1);
   globalThis.location = new URL('tauri://localhost/?coopt_analysis_window=1&coopt_analysis=mtf');
@@ -64,15 +66,17 @@ test('WKWebView analysis frames read the current prescription from the Desktop h
 
 test('Desktop spot batches preserve field order, derivatives, failed aims and cancellation', async t => {
   const {nativeSurfaceSpots} = await tsImport('../../src/desktop/ipc/surface-spots.ts', import.meta.url);
-  const calls=[], observed=[];
+  const calls=[], observed=[], preferences=[];
   const main = {location:new URL('tauri://localhost/'),__TAURI_INTERNALS__:{
-    async invoke(command,{requests}) {
+    async invoke(command,{requests,gpuAiming}) {
+      preferences.push(gpuAiming);
       assert.equal(command,'run_optimizer_surface_spots');
       calls.push(requests.length);
       const jobs=requests.map(text=>JSON.parse(text));
       if (jobs[0].cancel) closed=true;
       return {
         backend:'native-rust-surface-spot-rayon',rayonWorkersObserved:Math.min(requests.length,3),
+        ...(jobs[0].receipt?{gpuAimedRays:jobs[0].receipt,accelerator:'cubecl-cuda',kernelMs:2}:{}),
         answers:jobs.map(q=>q.failed ? {version:1,ok:false,error:{
           code:'AIM_FAILED',surfaceId:'s5',rayId:996,message:'Aim stalled',
         }} : {version:1,ok:true,result:{
@@ -86,7 +90,7 @@ test('Desktop spot batches preserve field order, derivatives, failed aims and ca
   globalThis.window={top:main,parent:main,frameElement:{hasAttribute:()=>true}};
   t.after(()=>{delete globalThis.location;delete globalThis.window;});
   let closed=false;
-  const submit=nativeSurfaceSpots(()=>closed,n=>observed.push(n));
+  const submit=nativeSurfaceSpots(()=>closed,n=>observed.push(n),false);
   const job=(i,extra={})=>({surfaceRequest:{i,gradient:{variables:['S1.base.c']},...extra},metric:'rms'});
   const data=await Promise.all(Array.from({length:19},(_,i)=>submit(job(i+1))));
   assert.deepEqual(calls,[8,8,3]);
@@ -97,4 +101,33 @@ test('Desktop spot batches preserve field order, derivatives, failed aims and ca
   await assert.rejects(Promise.all(Array.from({length:16},(_,i)=>submit(job(i,{cancel:true})))),/pool closed/);
   assert.deepEqual(calls,[8,8,3,1,1,8]);
   assert.deepEqual(observed,[3,3,3,1]);
+  closed=false;
+  assert.ok(preferences.every(p=>p===false));
+  const events=[];
+  const batch=nativeSurfaceSpots(()=>closed,(n,timing)=>events.push({n,...timing}),true);
+  await Promise.all(Array.from({length:24},(_,i)=>batch(job(i,{rayCount:1024,receipt:15552}))));
+  assert.equal(calls.at(-1),24);
+  assert.equal(preferences.at(-1),true);
+  assert.equal(events[0].gpuAimedRays,15552);
+  assert.equal(events[0].kernelMs,2);
+  await assert.rejects(batch(job(15,{rayCount:128,receipt:129})),/Invalid pupil predictor/);
+  assert.equal(events.length,1);
+});
+
+test('Only stateless optimizer calls can retry on the WebView shared buffer',async t=>{
+  const {shortPacket}=await tsImport('../../src/desktop/ipc/optical-slot.ts',import.meta.url);
+  const {nativeSignatures}=await tsImport('../../src/desktop/ipc/kernel-signatures.ts',import.meta.url);
+  const packet=new Uint8Array([31]);
+  globalThis.window={top:{__cooptOpticalSlot:(name,p)=>p}};
+  t.after(()=>{delete globalThis.window});
+  let counted=0;
+  for (const [key,schema] of Object.entries(nativeSignatures)) {
+    if (!key.startsWith('OptimizerLoop.') && !key.startsWith('EscapeSearch.')) continue;
+    const transferable=!key.endsWith('.new')&&!schema.startsWith('h');
+    assert.equal(shortPacket(key,packet),transferable?packet:null,key);
+    if(transferable) counted++;
+  }
+  assert.ok(counted>=20);
+  assert.equal(shortPacket('run_native_distortion_wasm_json',packet),packet);
+  assert.equal(shortPacket('release',packet),null);
 });

@@ -57,7 +57,7 @@ export function ConfigurationLensValues({project}: {project:SystemConfiguration}
           const options:Partial<SheetCell>=key==='order'?{choices:['0','1']}:key==='material'?{}:
             {numeric:true,normalize:text=>numberValue(text,key==='thickness'||key.startsWith('radius'))};
           return {...options,value,address,scopeLabel:[face.number!==anchor.number?'S'+face.number:'',scope && uiText(scope==='common'?'Common value':'This configuration only')].filter(Boolean).join(' ') || undefined,
-            readOnly:!!config.metadata?.locked || rule?.mode==='S' || face.fixedPose && (key==='thickness'||poseLensFields.some(p=>p===key))};
+            readOnly:!!config.metadata?.locked || rule?.mode==='S' || rule?.mode==='A' || face.fixedPose && (key==='thickness'||poseLensFields.some(p=>p===key))};
         });
         const different=new Set(signatures).size>1;
         if(onlyDifferences && !different) return [];

@@ -4,7 +4,9 @@ import { readSurfaceAnswer, serialize } from '../../analysis/surface-kernel.mjs'
 import { readSurfaceSpot, packSurfaceSpot } from '../../analysis/surface-spot.mjs';
 import { invokeOptics } from './optical-invoke';
 
-type Response = {backend:string; answers:unknown[]; rayonWorkersObserved:number};
+type Response = {backend:string; answers:unknown[]; rayonWorkersObserved:number;
+  accelerator?:'cubecl-cuda'; gpuAimedRays?:number; kernelMs?:number};
+type Timing = {prepareMs:number; kernelMs:number; waitMs:number; gpuAimedRays:number};
 type Pending = {
   job: SurfaceJob;
   resolve: (result:Float64Array) => void;
@@ -12,21 +14,24 @@ type Pending = {
 };
 
 // The editor submits the individual fields in Promise.all. Keep a batch local
-// to one optimizer, cap it at 8 independent traces per IPC call, and yield
-// between calls so that cancelling a step also stops its queued columns.
-export function nativeSurfaceSpots(closed:()=>boolean, observed:(workers:number)=>void) {
+// to one optimizer. Up to 24 ordinary fields can share one dispatch and
+// the same GPU train per wavelength. Large ray fans retain the limit of 8.
+export function nativeSurfaceSpots(closed:()=>boolean, observed:(workers:number,timing:Timing)=>void, gpuAiming?:boolean) {
   let queue: Pending[] = [];
 
   async function flush(owner:ReturnType<typeof currentExecution>) {
     const group = queue;
     queue = [];
     try {
-      for (let i=0; i<group.length; i+=8) {
+      const limit=group.every(({job})=>Number(job.surfaceRequest.rayCount)<=4096)?24:8;
+      for (let i=0; i<group.length; i+=limit) {
         if (closed()) throw new Error('Spot pool closed');
-        const items = group.slice(i,i+8);
-        const result = await invokeOptics<Response>('run_optimizer_surface_spots', {
-          requests: items.map(({job})=>serialize(job.surfaceRequest)),
-        });
+        const items = group.slice(i,i+limit);
+        const start=performance.now();
+        const requests=items.map(({job})=>serialize(job.surfaceRequest));
+        const prepared=performance.now();
+        const result = await invokeOptics<Response>('run_optimizer_surface_spots', {requests,gpuAiming});
+        const received=performance.now();
         if (closed()) throw new Error('Spot pool closed');
         const {backend,answers,rayonWorkersObserved:workers} = result;
         if (backend!=='native-rust-surface-spot-rayon' || !Array.isArray(answers)
@@ -36,8 +41,16 @@ export function nativeSurfaceSpots(closed:()=>boolean, observed:(workers:number)
           const response = readSurfaceAnswer(answers[j],backend);
           return packSurfaceSpot(job,readSurfaceSpot(job.surfaceRequest,job.metric,response));
         });
-        observed(workers);
-        owner?.response(items[0].job.surfaceRequest.gradient ? 'Spot derivatives' : 'Spot tracing',result);
+        const gpuAimedRays=result.gpuAimedRays??0;
+        const count=items.reduce((total,{job})=>total+(Number(job.surfaceRequest.rayCount)||0),0);
+        if (!Number.isSafeInteger(gpuAimedRays) || gpuAimedRays<0 || gpuAimedRays>count ||
+            (gpuAimedRays>0)!==(result.accelerator==='cubecl-cuda')) throw Error('Invalid pupil predictor receipt');
+        const kernelMs=result.kernelMs??0;
+        if (!Number.isFinite(kernelMs) || kernelMs<0) throw Error('Invalid trace duration');
+        observed(workers,{gpuAimedRays,prepareMs:prepared-start,kernelMs,waitMs:Math.max(0,received-prepared-kernelMs)});
+        if (gpuAimedRays) owner?.response('Pupil aiming',{backend,accelerator:result.accelerator});
+        owner?.response(items[0].job.surfaceRequest.gradient ? 'Spot derivatives' : 'Spot tracing',
+          {backend,rayonWorkersObserved:workers});
         items.forEach((item,j)=>item.resolve(values[j]));
       }
     } catch (error) {

@@ -2975,8 +2975,8 @@ function applyLocalPose(frame, row) {
     rotationMatrix:rotation, inverseRotationMatrix:rotation.map((_,i)=>rotation.map(r=>r[i]))};
 }
 
-export function calculateSurfaceOrigins(opticalSystemRows) {
-  const owner = currentExecution();
+export function calculateSurfaceOrigins(opticalSystemRows, reportExecution = true) {
+  const owner = reportExecution ? currentExecution() : undefined;
   const observe = owner?.operation === 'system-data' || owner?.operation === 'render';
   const normalizedRows = normalizeCoordTransRows(opticalSystemRows);
   try {

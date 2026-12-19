@@ -7,12 +7,16 @@ const source = readFileSync('documentation/architecture/co-opt.c4', 'utf8');
 const ids = [...source.matchAll(/^\s*view\s+(\w+)[^{\n]*\{/gm)].map(match => match[1]);
 const views = [...source.matchAll(/^\s*view\s+(\w+)[^{\n]*\{\s*title\s+'([^']+)'/gm)];
 assert.deepEqual(views.map(match => match[1]), ids, 'Each view needs a title');
-for (const id of ['index', 'phoneDesign', 'nativeFft', 'surfacePath', 'surfaceCalculation', 'surfaceEditing', 'surfaceAnalysis', 'optimizerWorkflow', 'surfaceShapeReview', 'pupilAiming', 'pupilAcceleration', 'pupilIntegration', 'pupilVerification', 'requirementPath', 'automationFlow', 'priorities', 'ciToday', 'implemented', 'spectralPsf', 'executionUi', 'instructions']) {
+for (const id of ['index', 'phoneDesign', 'nativeFft', 'surfacePath', 'surfaceCalculation', 'surfaceEditing', 'surfaceAnalysis', 'optimizerWorkflow', 'surfaceShapeReview', 'pupilAiming', 'pupilAcceleration', 'pupilIntegration', 'pupilVerification', 'requirementPath', 'automationFlow', 'priorities', 'implementationStatus', 'autoEdgeChecks', 'ciToday', 'implemented', 'spectralPsf', 'executionUi', 'instructions']) {
   assert.ok(ids.includes(id), 'Missing architecture view: ' + id);
 }
 // A title alone can appear while the diagram is empty. For the release
 // views also require the actual stages and connections to fit a laptop.
 const flows = {
+  index: {
+    group: '', edges: 6,
+    stages: 'routing audit roadmap current entry target pipeline automation delivery',
+  },
   implemented: {
     group: 'current', edges: 21,
     stages: 'cli mcp workspace web desktop downloads saved psf rust wasm execution',
@@ -38,8 +42,8 @@ const flows = {
     stages: 'lens normal gauss trace geometry image study checks',
   },
   optimizerWorkflow: {
-    group: 'optimizerStudy', edges: 7,
-    stages: 'variables objectives panel standard spot coefficients proof',
+    group: 'optimizerStudy', edges: 19,
+    stages: 'variables objectives panel monitor multistart standard coefficients bounds trialLimits spot rayStep aperture proof timed',
   },
   surfaceShapeReview: {
     group: 'surfaceReview', edges: 10,
@@ -66,8 +70,8 @@ const flows = {
     stages: 'inputs kernel browser host regression optiland external decision',
   },
   nativeFft: {
-    group: 'current.gpu', edges: 7,
-    stages: 'profile cpu cube cufft output validation',
+    group: 'current.gpu', edges: 9,
+    stages: 'profile cpu aim cube cufft output validation',
   },
   executionUi: {
     group: 'current.execution', edges: 8,
@@ -81,9 +85,17 @@ const flows = {
     group: 'automation', edges: 14,
     stages: 'commit contracts physics web desktop integration compare decision stop pages prepare release',
   },
+  implementationStatus: {
+    group: 'audit', edges: 6,
+    stages: 'access host testing browsers reuse coverage shared performance quality',
+  },
+  autoEdgeChecks: {
+    group: 'edgeAudit', edges: 7,
+    stages: 'design trial trace compare repair decide commit rollback',
+  },
   priorities: {
     group: 'roadmap', edges: 5,
-    stages: 'verify gate adapters desktop web releases',
+    stages: 'verify timing core jobs contracts gpu',
   },
   ciToday: {
     group: 'pipeline', edges: 19,
@@ -93,7 +105,7 @@ const flows = {
 
 async function checkFlow(page, id) {
   const { group, edges, stages } = flows[id];
-  const nodes = stages.split(' ').map(stage => group + '.' + stage);
+  const nodes = stages.split(' ').map(stage => group ? group + '.' + stage : stage);
   try {
     await page.waitForFunction(({ nodes, edges }) => {
       if (document.querySelectorAll('.react-flow__edge').length < edges) return false;

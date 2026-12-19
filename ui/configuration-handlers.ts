@@ -1,3 +1,5 @@
+import { hasAutoRadii } from '../data/auto-aperture.ts';
+import { getRustRayTracingWasmSync } from '../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { uiText, setUiLabel, getUiLanguage } from '../src/shared/ui-language.ts';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
@@ -227,11 +229,19 @@ try {
   }
 } catch (_) {}
 
+function isSecondaryWindowContext(): boolean {
+  const parameters=new URLSearchParams(window.location.search);
+  return Array.from(parameters.keys()).some(key=>/^coopt_.*_window$/.test(key) && parameters.get(key)==='1');
+}
+
 /**
  * Configurationシステムの初期化（初回起動時のマイグレーション）
  */
 function initializeConfigurationSystem(): void {
-  let systemConfig = loadSystemConfigurations();
+  // Loading a secondary MDI frame must never migrate or rewrite the
+  // project. Its local optical engine may still be starting up.
+  if (isSecondaryWindowContext()) return;
+  const systemConfig = loadSystemConfigurations();
   
   // 既存データのマイグレーション: localStorageに個別データがある場合、Config 1に統合
   const persistedSource = tryLoadPersistedSourceTableData();
@@ -298,6 +308,11 @@ function initializeConfigurationSystem(): void {
       Array.isArray(systemConfig.systemRequirements) ? systemConfig.systemRequirements as any : []
     );
   }
+
+  // On a cold start the valid saved radii must survive until the first
+  // real trace. Avoid replacing them with a transient engine-load error.
+  if (systemConfig.configurations.some(cfg=>cfg.opticalSubsystems?.some(g=>
+      g.source==='rows' && hasAutoRadii(g.rows))) && !getRustRayTracingWasmSync()) return;
 
   // CRITICAL: Validate all configurations on startup
   // Ensure localStorage contains fresh data for all configs
@@ -755,20 +770,7 @@ export function renameWorkspaceConfiguration(id: string, name: string): void {
 function setupAutoSave(): void {
   // Auxiliary frames retain tables from the project that opened them. Only
   // the editor window owns the periodic and unload saves of these tables.
-  const isSecondaryWindowContext = (() => {
-    try {
-      const url = new URL(window.location.href);
-      return [
-        'coopt_render_window',
-        'coopt_analysis_window',
-        'coopt_optimize_window',
-        'coopt_settings_window'
-      ].some((key) => url.searchParams.get(key) === '1');
-    } catch (_) {
-      return false;
-    }
-  })();
-  if (isSecondaryWindowContext) return;
+  if (isSecondaryWindowContext()) return;
   w.__cooptCanSaveForUpdate = () => !shouldSkipAutoSave() && !w.__cooptFileLoadInProgress &&
     !w.__cooptUpdateNavigating && areTablesReady();
   w.__cooptSaveForUpdate = () => {

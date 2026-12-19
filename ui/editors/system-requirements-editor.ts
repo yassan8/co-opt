@@ -4066,7 +4066,7 @@ class SystemRequirementsEditor {
     }
 
     w.__cooptLastRequirementsEval = {at: Date.now(), stage: 'done', updated: updates.length};
-    this._publishRequirementScore('system-requirements-editor', activeConfigId);
+    if (!options?.displayOnly) this._publishRequirementScore('system-requirements-editor', activeConfigId);
     this._isEvaluating = false;
     if (this._pendingEvalRequested) {
       this._pendingEvalRequested = false;
@@ -4416,10 +4416,21 @@ const __cooptInitSystemRequirementsEditor = (): boolean => {
 try {
   if (typeof window !== 'undefined') {
     (window as any).__cooptInitSystemRequirementsEditor = __cooptInitSystemRequirementsEditor;
-    (window as any).__cooptEvaluateCommittedRequirements = async (rows: any[]) => {
+    (window as any).__cooptEvaluateCommittedRequirements = async (rows: any[], displayOnly = false) => {
       const detached = new SystemRequirementsEditor(structuredClone(rows));
-      await detached.evaluateAndUpdateNow({ reason: 'optimize-final-score', forceSilent: true, silent: true });
+      await detached.evaluateAndUpdateNow({ reason: 'optimize-final-score', forceSilent: true, silent: true, displayOnly });
       return detached.getData();
+    };
+    // Only the main status bar and the optimizer's pre-run monitor provide an
+    // input fingerprint. Never reuse a diagnostic request or a final evaluation.
+    let display: {key:string; result:Promise<any[]>} | undefined;
+    window.addEventListener('coopt:project-replaced',()=>{ display=undefined; });
+    (window as any).__cooptDisplayRequirements = (rows:any[], key:string) => {
+      if (display?.key === key) return display.result;
+      const result = (window as any).__cooptEvaluateCommittedRequirements(rows, true) as Promise<any[]>;
+      display = {key,result};
+      result.catch(()=>{ if (display?.result === result) display=undefined; });
+      return result;
     };
 
     (window as any).__cooptRecheckRustFirstRequirements = async (options: any = null) => {

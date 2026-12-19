@@ -2,9 +2,9 @@ import { sanitizeOptimizeRayGridSize } from '../../ui/optimization-settings-stor
 
 const methods = {
   SQP: 'kkt-sqp', 'KKT-SQP': 'kkt-sqp', AL: 'kkt', LM: 'lm', CD: 'cd',
-  'GLOBAL-AL': 'global-al', 'GLOBAL-LM': 'global-lm',
+  'GLOBAL-SEARCH': 'global-search', 'GLOBAL-SQP': 'global-sqp', 'GLOBAL-AL': 'global-al', 'GLOBAL-LM': 'global-lm',
 } as const;
-export type OptimizationSettings = { method: typeof methods[keyof typeof methods]; maxIterations: number; grid: number };
+export type OptimizationSettings = { method: typeof methods[keyof typeof methods]; maxIterations: number; grid: number; maxEscapeLoops?: number; searchSeed?: number; searchSpan?: number };
 export type OptimizationRequest =
   | { action: 'run'; options: Partial<OptimizationSettings> }
   | { action: 'stop' | 'status' };
@@ -15,7 +15,7 @@ export function parseOptimization(args: string[]): OptimizationRequest {
     return { action: tokens[0] === 'STOP' ? 'stop' : 'status' };
   }
   const options: Partial<OptimizationSettings> = {};
-  const invalid = () => { throw new Error('OPT [N] [METHOD SQP|AL|LM|CD|GLOBAL-AL|GLOBAL-LM] [GRID G]  (N ≥ 1, G ≥ 4) · HELP OPT'); };
+  const invalid = () => { throw new Error('OPT [N] [METHOD SQP|AL|LM|CD|GLOBAL-SEARCH|GLOBAL-SQP|GLOBAL-AL|GLOBAL-LM] [GRID G] [ROUNDS R] [SEED S] [SPAN P]  (N ≥ 1, G ≥ 4) · HELP OPT'); };
   const integer = (value: string) => {
     if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) invalid();
     return Number(value);
@@ -24,7 +24,18 @@ export function parseOptimization(args: string[]): OptimizationRequest {
   if (/^\d+$/.test(tokens[i])) options.maxIterations = integer(tokens[i++]);
   while (i < tokens.length) {
     const key = tokens[i++];
-    if (key === 'GRID') {
+    if (key==='SEED') {
+      const v=tokens[i++];
+      if (options.searchSeed!==undefined || !/^\d+$/.test(v) || Number(v)>4294967295) invalid();
+      options.searchSeed=Number(v);
+    } else if (key==='SPAN') {
+      const v=tokens[i++];
+      if(options.searchSpan!==undefined || !/^(?:\d+\.?\d*|\.\d+)$/.test(v) || !(Number(v)>0 && Number(v)<=100)) invalid();
+      options.searchSpan=Number(v);
+    } else if (key === 'ROUNDS') {
+      if (options.maxEscapeLoops !== undefined) invalid();
+      options.maxEscapeLoops = integer(tokens[i++]);
+    } else if (key === 'GRID') {
       const grid = integer(tokens[i++]);
       if (options.grid !== undefined || sanitizeOptimizeRayGridSize(grid) !== grid) invalid();
       options.grid = grid;
@@ -34,5 +45,8 @@ export function parseOptimization(args: string[]): OptimizationRequest {
       options.method = methods[method as keyof typeof methods];
     }
   }
+  if (options.maxEscapeLoops && options.method && !options.method.startsWith('global-')) invalid();
+  if ((options.searchSeed!==undefined || options.searchSpan!==undefined) &&
+      options.method && options.method!=='global-search') invalid();
   return { action: 'run', options };
 }

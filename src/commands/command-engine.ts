@@ -80,7 +80,7 @@ export const COMMANDS: CommandSpec[] = [
   spec('FNO', 'FNO 4', '無限遠結像で EFL / FNO から入射瞳径を設定。', '条件'),
   spec('PIM', 'PIM / PIM YES / PIM NO / S2 THI HMY 0', '近軸像位置に自動合焦。最後の間隔を数値指定すると解除。', '解析'),
   spec('EVAL', 'EVAL EFL param1=1 / EVAL SPOT_SIZE_ANNULAR param1=1 param2=1 param3=rms', '選択中の構成で評価項目を計算し、値を表示します。', '解析', 'co-opt'),
-  spec('OPT', 'OPT 10 / OPT / OPT 10 METHOD SQP GRID 32 / OPT 10 AL / OPT STATUS / OPT STOP', '最適化を実行。先頭の整数は最大反復回数です。METHOD は SQP、AL、LM、CD、GLOBAL-AL、GLOBAL-LM、GRID は瞳の一辺の分割数（4以上）。省略時は画面の設定を使います。', '解析', 'co-opt'),
+  spec('OPT', 'OPT 10 / OPT / OPT 10 METHOD SQP GRID 32 / OPT 10 AL / OPT 5 GLOBAL-SEARCH ROUNDS 3 SEED 42 SPAN 15 / OPT STATUS / OPT STOP', '最適化を実行。METHOD は SQP、AL、LM、CD、GLOBAL-SEARCH、GLOBAL-SQP、GLOBAL-AL、GLOBAL-LM。先頭の整数は1回あたりの最大反復数、ROUNDS は探索回数、GRID は瞳の一辺の分割数（4以上）。GLOBAL-SEARCH は SEED と SPAN（%）も指定できます。省略時は画面の設定を使います。', '解析', 'co-opt'),
   spec('ANALYSIS', 'ANALYSIS <id> / ANALYSIS opd-fan', '解析画面を開きます。HELP ANALYSIS で識別子を確認できます。', '解析', 'co-opt'),
   spec('FIR', 'FIR', '一次光学量（焦点距離・像距離・瞳径）を表示。', '解析'),
   spec('LIS', 'LIS / LIS ALL / LIS COM', 'レンズの条件・面データを表示。', '解析', '共通', ['LIST']),

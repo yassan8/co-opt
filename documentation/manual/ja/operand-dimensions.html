@@ -9,7 +9,7 @@ EVAL SDIST param1=2 param2=3</code></pre>
 <p>この単レンズでは、コンソールの S1、S2 が評価・制約の面ID 2、3 に対応します。RADIは前面の半径の絶対値50 mm、SDISTは前面から後面までの軸上距離5 mmを返します。別の設計では評価・制約の面選択欄でIDを確認してください。ほかの要件行のCurrentを参照するREQMATHは、参照先と一緒に評価・制約の表で評価します。</p>
 <h2 id="s7-28">評価項目 ALL_EDGE_ELEMENT と EDGE_AIR</h2>
 <h3>ALL_EDGE_ELEMENT All Edge Element</h3>
-<p>すべてのレンズの縁厚を評価します。</p>
+<p>すべてのレンズのコバ厚を評価します。</p>
 <div class="table-wrap"><table>
 
 <thead>
@@ -38,9 +38,9 @@ EVAL SDIST param1=2 param2=3</code></pre>
 </tbody>
 </table>
 </div>
-<p>MINは有限な縁厚の最小値、MAXは最大値を返します。全レンズに下限を設けるにはMINと「&gt;= target」、上限にはMAXと「&lt;= target」を使います。トーリック面はXまたはY方向を指定し、球面と非球面はDirectionを空欄にします。単位はmmです。</p>
+<p>MINは有限なコバ厚の最小値、MAXは最大値を返します。全レンズに下限を設けるにはMINと「&gt;= target」、上限にはMAXと「&lt;= target」を使います。トーリック面はXまたはY方向を指定し、球面と非球面はDirectionを空欄にします。単位はmmです。</p>
 <h3>EDGE_AIR EDGE_AIR</h3>
-<p>レンズの縁での空気間隔を求めます。</p>
+<p>レンズのコバでの空気間隔を求めます。</p>
 <div class="table-wrap"><table>
 
 <thead>
@@ -72,7 +72,7 @@ EVAL SDIST param1=2 param2=3</code></pre>
 <p>選択した間隔の前後のレンズ面について、指定した高さで空気間隔を求めます。トーリック面はXまたはY方向を指定します。球面と非球面はDirectionを空欄にして半径方向で計算します。単位はmmです。</p>
 <h2 id="s7-29">評価項目 ALL_EDGE_AIR と CTCT</h2>
 <h3>ALL_EDGE_AIR All Edge Air Gap</h3>
-<p>すべての空気間隔を縁の位置で評価します。</p>
+<p>すべての空気間隔をコバの位置で評価します。</p>
 <div class="table-wrap"><table>
 
 <thead>
@@ -91,7 +91,7 @@ EVAL SDIST param1=2 param2=3</code></pre>
 </tbody>
 </table>
 </div>
-<p>MINは有限な縁の空気間隔の最小値、MAXは最大値です。すべての間隔に下限を設けるにはMINと「&gt;= target」、上限にはMAXと「&lt;= target」を使います。</p>
+<p>MINは有限なコバの空気間隔の最小値、MAXは最大値です。すべての間隔に下限を設けるにはMINと「&gt;= target」、上限にはMAXと「&lt;= target」を使います。</p>
 <h3>CTCT CTCT</h3>
 <p>中心厚を求めます。</p>
 <div class="table-wrap"><table>

@@ -3,6 +3,23 @@
 //! Keep both in one calculation, including the equality roundoff allowance.
 use super::wasm_bindgen;
 
+fn assess(current: f64, op: u32, target: f64, tol: f64, w: f64) -> [f64; 6] {
+    if !current.is_finite() {
+        return [f64::NAN; 6];
+    }
+    let band = tol + 32. * f64::EPSILON * target.abs();
+    let delta = current - target;
+    // Preserve the exact order of operations at a representable bound.
+    let (margin, upper, lower) = match op {
+        1 => ((target + tol) - current, delta - tol, f64::NAN),
+        2 => (current - (target - tol), -delta - tol, f64::NAN),
+        _ => (band - delta.abs(), delta - band, -delta - band),
+    };
+    let violation = (-margin).max(0.);
+    let residual = w.sqrt() * (violation / tol.max(1.));
+    [violation, margin, w * violation, residual, upper, lower]
+}
+
 #[wasm_bindgen]
 pub fn requirement_limits(
     values: &[f64],
@@ -14,28 +31,213 @@ pub fn requirement_limits(
     if !target.is_finite() || !tolerance.is_finite() || !weight.is_finite() || op > 2 {
         return vec![];
     }
-    let tol = tolerance.max(0.);
-    let band = tol + 32. * f64::EPSILON * target.abs();
-    let w = weight.max(0.);
     let mut result = Vec::with_capacity(values.len() * 6);
     for &current in values {
-        if !current.is_finite() {
-            result.extend([f64::NAN; 6]);
-            continue;
-        }
-        let delta = current - target;
-        // Preserve the exact order of operations at the boundary. In the
-        // inequalities compare to the representable upper/lower bound.
-        let (margin, upper, lower) = match op {
-            1 => ((target + tol) - current, delta - tol, f64::NAN),
-            2 => (current - (target - tol), -delta - tol, f64::NAN),
-            _ => (band - delta.abs(), delta - band, -delta - band),
-        };
-        let violation = (-margin).max(0.);
-        let residual = w.sqrt() * (violation / tol.max(1.));
-        result.extend([violation, margin, w * violation, residual, upper, lower]);
+        result.extend(assess(
+            current,
+            op,
+            target,
+            tolerance.max(0.),
+            weight.max(0.),
+        ));
     }
     result
+}
+
+/// Evaluate all measured operands of one optimizer point in a single call.
+/// Layout per slot: current, comparison (0/1/2), target, tolerance, weight,
+/// hard (0/1), condition group (0..N). Enumerate groups in encounter order.
+/// Non-finite currents are failed trials. Invalid settings reject the request.
+/// Output: squared cost, sum of worst linear contributions per condition,
+/// N triples (amount, contribution, residual), then signed hard constraints.
+#[wasm_bindgen]
+pub fn requirement_sweep(rows: &[f64], penalty: f64) -> Vec<f64> {
+    if rows.is_empty() || rows.len() % 7 != 0 || !(penalty > 0. && penalty.is_finite()) {
+        return vec![];
+    }
+    let n = rows.len() / 7;
+    let mut result = Vec::with_capacity(2 + 5 * n);
+    result.resize(2 + 3 * n, 0.);
+    let mut worst = vec![0_f64; n];
+    for (i, p) in rows.chunks_exact(7).enumerate() {
+        if !p[1..].iter().all(|v| v.is_finite())
+            || !matches!(p[1], 0. | 1. | 2.)
+            || p[4] < 0.
+            || !matches!(p[5], 0. | 1.)
+            || p[6] < 0.
+            || p[6] >= n as f64
+            || p[6].fract() != 0.
+        {
+            return vec![];
+        }
+        let code = p[1] as u32;
+        let group = p[6] as usize;
+        let weight = p[4];
+        let scale = weight.sqrt();
+        let score = assess(p[0], code, p[2], p[3].max(0.), weight);
+        let valid = score[0].is_finite() && score[3].is_finite();
+        let (amount, contribution, residual) = if valid {
+            (score[0], score[2], score[3])
+        } else {
+            (penalty, penalty * weight, penalty * scale)
+        };
+        worst[group] = worst[group].max(contribution);
+        result[0] += residual * residual;
+        result[2 + 3 * i..5 + 3 * i].copy_from_slice(&[amount, contribution, residual]);
+        if p[5] > 0. {
+            result.push(if valid { scale * score[4] } else { penalty });
+            if code == 0 {
+                result.push(if valid { scale * score[5] } else { penalty });
+            }
+        }
+    }
+    result[1] = worst.iter().sum();
+    if result.iter().all(|v| v.is_finite()) {
+        result
+    } else {
+        vec![]
+    }
+}
+
+#[test]
+fn sweep_distinguishes_conditions_scenarios_and_invalid_trials() {
+    let mut v = [
+        5.,
+        1.,
+        3.,
+        0.,
+        4.,
+        1.,
+        0.,
+        2.,
+        2.,
+        3.,
+        0.,
+        4.,
+        1.,
+        0.,
+        9.,
+        0.,
+        6.,
+        2.,
+        9.,
+        0.,
+        1.,
+        f64::NAN,
+        0.,
+        7.,
+        2.,
+        4.,
+        1.,
+        2.,
+    ];
+    let r = requirement_sweep(&v, 1000.);
+    assert_eq!(r.len(), 18);
+    assert_eq!(&r[2..8], &[2., 8., 4., 1., 4., 2.]);
+    assert_eq!(&r[11..], &[1000., 4000., 2000., 4., 2., 1000., 1000.]);
+    assert!((r[0] - 4000022.25).abs() < 1e-9 && (r[1] - 4017.).abs() < 1e-10);
+    v[6] = 4.;
+    assert!(requirement_sweep(&v, 1000.).is_empty());
+    assert!(requirement_sweep(&v[1..], 1000.).is_empty());
+}
+
+/// Process a whole SQP probe, sharing one packed prescription. Rows consist
+/// of [dimension code or -1, maximum flag or measured value, comparison,
+/// target, tolerance, effective weight, hard flag, start, end, height].
+/// The first block of output
+/// contains the scaled residual for each measurement. It is followed by the
+/// signed feasibility rows in the same order as the full merit evaluator.
+/// Empty output always means "retry with full evaluation", never feasible.
+#[wasm_bindgen]
+pub fn requirement_probes(rows: &[f64], items: &[f64]) -> Vec<f64> {
+    if items.is_empty() || items.len() % 10 != 0 {
+        return Vec::new();
+    }
+    let n = items.len() / 10;
+    let mut out = Vec::with_capacity(n * 3);
+    out.resize(n, 0.);
+    for (i, q) in items.chunks_exact(10).enumerate() {
+        if !q.iter().all(|v| v.is_finite())
+            || !matches!(q[2], 0. | 1. | 2.)
+            || q[5] <= 0.
+            || !matches!(q[6], 0. | 1.)
+        {
+            return Vec::new();
+        }
+        let value = match q[0] {
+            -1. => q[1],
+            code if (0.0..=9.0).contains(&code)
+                && code.fract() == 0.
+                && matches!(q[1], 0. | 1.)
+                && q[7..=8]
+                    .iter()
+                    .all(|index| *index >= 0. && index.fract() == 0.) =>
+            {
+                let v = super::requirement_geometry(
+                    rows,
+                    code as u32,
+                    q[7] as usize,
+                    q[8] as usize,
+                    q[1] > 0.,
+                    q[9],
+                );
+                if (code == 0. && v.abs() <= 1e-12) || (code == 7. && v >= 1e8) {
+                    return Vec::new();
+                }
+                v
+            }
+            _ => return Vec::new(),
+        };
+        let score = assess(value, q[2] as u32, q[3], q[4].max(0.), q[5]);
+        out[i] = score[3];
+        if q[6] > 0. {
+            let scale = q[5].sqrt();
+            out.push(scale * score[4]);
+            if q[2] == 0. {
+                out.push(scale * score[5])
+            }
+        }
+    }
+    if out.iter().all(|v| v.is_finite()) {
+        out
+    } else {
+        Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::*;
+    #[test]
+    fn mixed_limits_match_individual_measurements_including_both_equality_sides() {
+        let mut dims = vec![0.; super::super::WIDTH * 4];
+        dims[16] = (super::super::REAL | super::super::THICKNESS) as f64;
+        dims[18] = 0.75;
+        dims[32] = (super::super::REAL | super::super::GAP) as f64;
+        dims[35] = 0.35;
+        let input = [
+            -1., 1.99, 0., 2., 0.005, 4., 1., 0., 0., 0., 6., 0., 2., 0.8, 0., 2., 1., 0., 0., 0.,
+            5., 1., 1., 0.3, 0., 5., 0., 0., 0., 0.,
+        ];
+        let q = requirement_probes(&dims, &input);
+        let ct = [0., 0., 2., 0.4, 0., 1., 1., 2., 0., 0.];
+        let single = requirement_probes(&dims, &ct);
+        assert!((single[0] - 0.05).abs() < 1e-14 && single[0] == single[1]);
+        let e = requirement_limits(&[1.99], 0, 2., 0.005, 4.);
+        let t = requirement_limits(&[0.75], 2, 0.8, 0., 2.);
+        let d = requirement_limits(&[0.35], 1, 0.3, 0., 5.);
+        assert_eq!(
+            q,
+            vec![e[3], t[3], d[3], 2. * e[4], 2. * e[5], 2f64.sqrt() * t[4]]
+        );
+        for k in 0..input.len() {
+            let mut broken = input;
+            broken[k] = f64::NAN;
+            assert!(requirement_probes(&dims, &broken).is_empty())
+        }
+        assert!(requirement_probes(&[], &input).is_empty());
+        assert!(requirement_probes(&dims, &input[1..]).is_empty());
+    }
 }
 
 /// Worst cell and root mean square across the requested field/wavelength grid.

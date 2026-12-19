@@ -6,8 +6,16 @@ type Solve = (matrix: number[][], rhs: number[]) => number[] | null;
 export function boundedAlStep(
   x: number[], bounds: Bound[], hessian: number[][], gradient: number[], damping: number,
   normals: number[][], offsets: number[], equalities: ReadonlySet<number>, solve: Solve,
+  kernel?:typeof import('../rust-wasm/pkg/surface_origins.js').OptimizerLoop.bounded_al,
 ): number[] | null {
   const n = x.length;
+  if (kernel) {
+    const dx=kernel(Float64Array.from(x),
+      Float64Array.from(x.flatMap((_,i)=>[bounds[i]?.min ?? -Infinity,bounds[i]?.max ?? Infinity])),
+      Float64Array.from(hessian.flat()),Float64Array.from(gradient),damping,
+      Float64Array.from(normals.flat()),Float64Array.from(offsets),Uint32Array.from(equalities));
+    return dx.length===n ? Array.from(dx) : null;
+  }
   const dot = (a: number[], b: number[]) => a.reduce((s, v, i) => s + v * b[i], 0);
   const diag = hessian.map((r, i) => Math.max(1e-15, r[i] + damping));
   // Scale each penalty by the sensitivity of the constraint in the

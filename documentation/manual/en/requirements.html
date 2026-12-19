@@ -22,7 +22,7 @@
 <li>In Details select BK7 singlet, the primary wavelength (0.5875618 µm) and the surfaces S1 through S2.</li>
 <li>Set equality, target 49.213 mm, tolerance 1 mm and weight 1. Inspect the current value and status.</li></ol>
 <figure>
-<img src="../images/en-requirements-0-af89bd09a105.png" loading="lazy" alt="Figure 13. The primary-wavelength focal length of 49.212996 mm lies within tolerance.">
+<img src="../images/en-requirements-0-6fc60928abb9.png" loading="lazy" alt="Figure 13. The primary-wavelength focal length of 49.212996 mm lies within tolerance.">
 <figcaption>Figure 13. The primary-wavelength focal length of 49.212996 mm lies within tolerance.</figcaption>
 </figure>
 <p>A nonpositive weight disables the row. Choose the units and tolerance for each constraint before adjusting its weight.</p>
@@ -34,7 +34,7 @@
 <h3 id="blocked-chief">Diagnose a failed spot calculation</h3>
 <p>Point to Current or select the row and open Condition breakdown. When an aperture blocks the chief ray, the result identifies the field, wavelength and blocking surface. A chief-referenced RMS radius requires the chief ray to reach the image.</p>
 <figure>
-<img src="../images/en-requirements-1-73bb6ceb82ba.png" loading="lazy" alt="A smaller S1 aperture blocks the three chief rays at field 8 of the double Gauss">
+<img src="../images/en-requirements-1-eead75bf3558.png" loading="lazy" alt="A smaller S1 aperture blocks the three chief rays at field 8 of the double Gauss">
 <figcaption>Example with a reduced aperture. In the <a href="optimization.html#double-gauss">double Gauss</a>, an S1 clear radius of 15.2 mm blocks the chief ray for all three wavelengths at 21.633 mm. Restore the sample radius of 16 mm and recalculate to obtain values for all 24 conditions.</figcaption>
 </figure>
 <p>To combine existing rows, select the complete set and choose “Combine into one”. Each combination must appear once, with matching operands, configurations, comparisons, weights and other settings. Rows referenced by a formula cannot be combined. New fields and wavelengths are included on the next evaluation.</p>
@@ -49,8 +49,13 @@
 <p><span class="math display">\[\text{Equality   }v = \text{max}\left( 0,\ \left| \text{current} - \text{target} \right| - \text{tol} \right)\]</span></p>
 <p><span class="math display">\[\text{Upper bound   }v = \text{max}\left( 0,\ \text{current} - \text{target} - \text{tol} \right)\]</span></p>
 <p><span class="math display">\[\text{Lower bound   }v = \text{max}\left( 0,\ \text{target} - \text{tol} - \text{current} \right)\]</span></p>
+<h3 id="lens-edges">Check every lens edge</h3>
+<p>To keep every element at least 0.5 mm thick at the edge, select MIN for All lens edges and set the limit to ≥ 0.5 mm. A cemented group has one entry per glass element, for example S3–S4 and S4–S5.</p>
+<p>Set the evaluation parameters in Details. Open Breakdown to see each surface pair, glass, evaluation radius, edge thickness and status. Leave the radius blank to use each element’s front clear radius. A positive radius evaluates all elements at that same height. Only the selected minimum or maximum contributes to the score.</p>
+<p>With automatic clear radii (A), the thinnest element can change during a step. When hard constraints are enabled, KKT-SQP retraces a candidate and checks the limits at the new radii before accepting it. If the minimum remains out of reach, check the variable thicknesses and curvatures and the other limits.</p>
 <h3 id="score">Read Current and Score</h3>
 <p>For an upper limit, Current shows the most restrictive measurement. Score adds the excess above the limit and tolerance for all conditions, then multiplies by the row weight. With a limit of 10 µm, zero tolerance and weight 2, radii of 8, 12 and 13 µm give a Current of 13 µm and a Score of 2 × (0 + 2 + 3) = 10.</p>
+<p>The status bar at the bottom of the main window shows Total score even when Requirements is closed. It updates as the optimizer accepts changes. The applied design is evaluated again at the end of the run.</p>
 <p>Total score adds the contributions of active rows before rounding. An RMS objective with zero target and tolerance contributes its pooled RMS times the weight. Disabled rows, zero weights and notes do not contribute. If an active condition is pending or fails, the total reads “—”.</p>
 <p>Combining zero-target measurements into one row gives a pooled RMS. Splitting them across rows adds the individual contributions. To compare designs with different row layouts, use the breakdown to match the same fields and wavelengths.</p>
 <p>The optimizer displays the same total. Check individual measurements and the breakdown when rows use different units. The solver may use squared residuals or handle feasibility separately while searching. <a href="optimization.html#accepted-score">See an accepted step</a>.</p>

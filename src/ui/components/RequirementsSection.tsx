@@ -8,20 +8,24 @@ import { PhoneRequirements,PhoneField } from './PhoneRequirements';
 import { usePhoneLayout } from '../../app/PhoneLayout';
 import { allWaves, canCombine, getScopeParamKey, type ConditionValue, type ConditionResult } from '../../../ui/editors/requirement-scope';
 import { displayRms, requirementRole } from '../../../optimization/sqp-spot-objective';
-import { formatRequirementScore, requirementTableScore } from '../../../optimization/requirement-score';
-import { useRequirementPreview } from '../../app/optimizer-lens-preview';
+import { useVisibleRequirements } from '../../app/optimizer-lens-preview';
 import { operandNamesJa } from '../../shared/operand-names-ja';
 import { analysisChoice, getUiLanguage, uiText } from '../../shared/ui-language';
 import { useEffect, useRef, useState } from 'react';
-import { LensSheet, type SheetCell, type SheetEdit } from './LensSheet';
-import { InspectorManager, OPERAND_DEFINITIONS } from '../../../ui/editors/merit-function-inspector';
+import { LensSheet, SheetOptions, type SheetCell, type SheetEdit } from './LensSheet';
+import { InspectorManager, OPERAND_DEFINITIONS, OPERAND_GROUPS } from '../../../ui/editors/merit-function-inspector';
 import { connectedRequirementOptions } from '../../../ui/editors/connected-requirement-options';
+import { EdgeDetails } from './EdgeDetails';
 import { PhaseDetails } from './PhaseDetails';
 import { isConnectedOperand, isPhaseOperand } from '../../../data/connected-operand-definitions';
 
 type RequirementRow = Record<string, any>;
 type SelectOption = { value: string; label: string };
 const REQUIREMENT_OPERAND_KEYS = InspectorManager.getAvailableOperands();
+const operandChoices = (language:'ja'|'en') => OPERAND_GROUPS.map(group=>({
+  label:group[language], values:group.keys.filter(key=>REQUIREMENT_OPERAND_KEYS.includes(key)),
+})).filter(group=>group.values.length);
+const operandLists = {ja:operandChoices('ja'), en:operandChoices('en')};
 const cloneRows = (rows: any): RequirementRow[] => {
   try { return JSON.parse(JSON.stringify(Array.isArray(rows) ? rows : [])); } catch (_) { return []; }
 };
@@ -375,17 +379,7 @@ export default function RequirementsSection() {
     && getScopeParamKey(selected.operand,'wavelength');
   const fields = fieldOptions(selected?.configId).filter(o=>o.value);
   const waves = wavelengthOptions(selected?.configId).filter(o=>o.value);
-  const preview = useRequirementPreview();
-  const measurement = (row: RequirementRow) => {
-    const item = preview?.get(String(row.id));
-    return item && item.operand === row.operand && row.enabled !== false && Number(row.weight ?? 1) > 0 ? item : undefined;
-  };
-  const visibleRows = preview ? rows.map(row => {
-    const item = measurement(row);
-    return item ? {...row, current: item.current, status: item.ok && item.amount === 0 ? 'OK' : 'NG',
-      _violation: item.amount, _contribution: item.contribution} : row;
-  }) : rows;
-  const {score: total} = requirementTableScore(visibleRows);
+  const {preview, visibleRows, measurement} = useVisibleRequirements(rows);
   const result: ConditionResult | undefined = selected &&
     (measurement(selected)?.result ?? getEditor()?.getConditionResult?.(selected.id));
   const merge = operands.length > 1 && selectedRows.size === operands.length && canCombine(rows, operands, fields.length, waves.length);
@@ -423,6 +417,7 @@ export default function RequirementsSection() {
   const detailed = rows.find(row=>String(row.id)===expandedId && row.rowType!=='memo');
   const keys = ['enabled','operand','op','target','tol','weight','current','status','_contribution','configId','wavelengthScope','fieldScope'];
   const headings = ['On','Requirement','Comparison','Target','Tolerance','Weight','Current','Status','Score','Config','Wavelength','Field'];
+  const operandGroups = operandLists[getUiLanguage()==='ja' ? 'ja' : 'en'];
   const cells:SheetCell[][] = visibleRows.map(row=>{
     if (row.rowType==='memo') return keys.map(key=>key==='operand'
       ? {value:String(row.memo??'')} : {value:'',readOnly:true});
@@ -433,7 +428,7 @@ export default function RequirementsSection() {
     const minimizing = displayRms(row) && ['NG','OK'].includes(row.status) && typeof row.current==='number';
     return [
       {value:row.enabled===false?'0':'1',toggle:'checkbox',choices:['0','1']},
-      {value:String(row.operand??''),display:operandLabel(row.operand),choices:REQUIREMENT_OPERAND_KEYS,choiceLabel:operandLabel},
+      {value:String(row.operand??''),display:operandLabel(row.operand),choices:REQUIREMENT_OPERAND_KEYS,choiceGroups:operandGroups,choiceLabel:operandLabel},
       {value:row.op||'=',choices:['=','<=','>=']},numeric('target'),numeric('tol'),numeric('weight'),
       {value:String(row.current??''),display:formatValue(row.current,row.operand),readOnly:true,
         hint:row.current==='FAIL' ? obstruction((measurement(row)?.result ?? getEditor()?.getConditionResult?.(row.id))?.worst) : undefined},
@@ -490,6 +485,8 @@ export default function RequirementsSection() {
           ? <button type="button" onClick={useAll} disabled={!merge} title={uiText('Combine only matching rows covering every field and wavelength once.')}>{uiText('Combine into one')}</button>
           : <>
             {canEvaluateBoth && !all && <button type="button" onClick={useAll}>{uiText('All fields × all wavelengths')}</button>}
+            {selected?.operand==='ALL_EDGE_ELEMENT' && <button type="button" aria-expanded={matrixOpen}
+              onClick={()=>matrixOpen?setMatrixOpen(false):showConditions(String(selected.id))}>{uiText('Condition breakdown')}</button>}
             {selected && (getScopeParamKey(selected.operand,'field') || getScopeParamKey(selected.operand,'wavelength')) &&
               <button type="button" aria-expanded={matrixOpen} onClick={()=>{
                 if (matrixOpen) setMatrixOpen(false);
@@ -502,8 +499,8 @@ export default function RequirementsSection() {
             const value=event.currentTarget.value;
             if (value && operands.length>1) applyEdits(operands.map(r=>({r,c:keys.indexOf('operand'),value})));
           }}>
-          <option value="" disabled>{uiText('Change selected requirements')}{operands.length>1 ? ' ('+operands.length+')' : ''}</option>
-          {REQUIREMENT_OPERAND_KEYS.map(key=><option key={key} value={key}>{operandLabel(key)}</option>)}
+          <option value="" disabled>{uiText('Bulk change')}{operands.length>1 ? ' ('+operands.length+')' : ''}</option>
+          <SheetOptions choices={REQUIREMENT_OPERAND_KEYS} groups={operandGroups} label={operandLabel}/>
         </select>
         <details className="window-action-menu">
           <summary aria-label={uiText("More requirement actions")}>{uiText("More")}</summary>
@@ -520,10 +517,6 @@ export default function RequirementsSection() {
             <button className="is-danger" type="button" onClick={deleteSelected} disabled={!selectedId}>{uiText("Delete selected")}</button>
           </div>
         </details>
-        <output className="requirements-total" data-preview={!!preview}
-          title={Number.isFinite(total) ? String(total) : undefined}>
-          {getUiLanguage()==='ja' ? '評価値合計' : 'Total score'} <strong>{formatRequirementScore(total)}</strong>
-        </output>
       </div>
 
       {!compact && <SurfaceSession view="targets"/>}
@@ -537,6 +530,8 @@ export default function RequirementsSection() {
             }} apply={applyEdits} onMoveRow={moveRow}/>
           {!rows.length && <p className="requirements-react-empty">{uiText('No requirements defined. Click Add Requirement to create one.')}</p>}
         </div>
+        {matrixOpen && selected?.operand==='ALL_EDGE_ELEMENT' && operands.length===1 &&
+          <EdgeDetails row={visibleRows[selectedIndex]} full/>}
         {matrixOpen && selected && operands.length===1 &&
           (getScopeParamKey(selected.operand,'field') || getScopeParamKey(selected.operand,'wavelength')) &&
           <EvaluationMatrix row={visibleRows[selectedIndex]} result={result} fields={fields} waves={waves} recalculate={recalculate}/>}
@@ -653,7 +648,9 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
       const options = getSurfaceOptions(row, false, operand === 'SDIST');
       return operand === 'SDIST' ? [{ value: '', label: '(select surface)' }, ...options] : options;
     }
-    if (key === 'param2' && ['EDGE', 'EDGE_AIR', 'ALL_EDGE_ELEMENT'].includes(operand)) return getHeightOptions(row);
+    if (key === 'param2' && operand==='ALL_EDGE_ELEMENT')
+      return [{value:'',label:'Each clear radius'},...(getHeightOptions(row)??[])];
+    if (key === 'param2' && ['EDGE', 'EDGE_AIR'].includes(operand)) return getHeightOptions(row);
     if (key === 'param3' && ['EDGE', 'ALL_EDGE_ELEMENT', 'EDGE_AIR'].includes(operand)) return [{ value: '', label: '(Radial)' }, { value: 'X', label: 'X' }, { value: 'Y', label: 'Y' }];
     if (key === 'param5' && operand.startsWith('SPOT_SIZE')) return [{ value: '', label: '(Image)' }, ...getSurfaceOptions(row)];
     return null;
@@ -718,6 +715,7 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     {fields.map(({label,cell,key})=><PhoneField key={key} cell={cell} label={label} change={value=>patch({[key]:value})}/>)}
     {estimate}
     {zonePick}
+    {row.operand==='ALL_EDGE_ELEMENT' && <EdgeDetails row={row}/>}
     {isPhaseOperand(row.operand)&&<PhaseDetails row={{...row,operand:row.operand}}/>}
     {rationale}
   </>;
@@ -728,6 +726,7 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
       apply={edits=>patch(Object.fromEntries(edits.map(edit=>[fields[edit.r].key,edit.value])))}/>
     {estimate}
     {zonePick}
-    {isPhaseOperand(row.operand)?<div className="phase-detail-side"><PhaseDetails row={{...row,operand:row.operand}}/><details><summary>{uiText('Rationale')}</summary>{rationale}</details></div>:rationale}
+    {isPhaseOperand(row.operand)?<div className="phase-detail-side">
+      <PhaseDetails row={{...row,operand:row.operand}}/><details><summary>{uiText('Rationale')}</summary>{rationale}</details></div>:rationale}
   </div>;
 }

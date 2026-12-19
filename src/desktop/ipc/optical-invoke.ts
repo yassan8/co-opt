@@ -13,7 +13,7 @@ const opticalCommands = new Set([
   'run_native_opd_map', 'run_native_opd_rms_waves', 'run_native_psf_map', 'run_native_optimizer_mtf_batch',
   'run_native_mtf_map', 'run_native_through_focus_mtf_map', 'run_native_field_mtf_map',
   'run_native_distortion', 'run_native_grid_distortion', 'run_native_magnification_chromatic_aberration',
-  'run_physical_mtf', 'run_optimizer_spot_kernel', 'run_optimizer_surface_spots', 'run_optimizer_step',
+  'run_physical_mtf', 'optimizer_gpu_default', 'run_optimizer_spot_kernel', 'run_optimizer_surface_spots', 'run_optimizer_step',
   'evaluate_optimizer_candidates', 'evaluate_optimizer_candidates_multi_scenario',
   'optimizer_request_stop', 'optimizer_clear_stop', 'optimizer_drop_session',
 ]);

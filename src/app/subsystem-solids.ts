@@ -2,6 +2,21 @@ import * as THREE from 'three';
 import { createOpticalSceneSolidGroup } from '../../import-export/stl-export';
 import type { SectionAxis } from '../../optical/section-plane';
 
+export const SECTION_ANGLE_KEY = 'coopt.render.sectionAngleDegrees';
+export const DEFAULT_SECTION_ANGLE = 180;
+
+/** An empty preference is unset. A user-entered 0° is a real direction. */
+export function readSectionAngle(): number {
+  try {
+    const saved = localStorage.getItem(SECTION_ANGLE_KEY)?.trim();
+    if (saved) {
+      const angle = Number(saved);
+      if (Number.isFinite(angle)) return ((angle % 360) + 360) % 360;
+    }
+  } catch { /* preferences unavailable */ }
+  return DEFAULT_SECTION_ANGLE;
+}
+
 export const drawingOptionsEvent = 'coopt:layout-display-options';
 export type SubsystemOptions = {
   solid?: boolean;
@@ -58,10 +73,9 @@ export function drawingOptions(axis?: SectionAxis): SubsystemOptions {
   try {
     const enabled = (key:string) => localStorage.getItem('coopt.render.'+key) === 'true';
     const cut = !axis && enabled('showSectionCut');
-    const angle = Number(localStorage.getItem('coopt.render.sectionAngleDegrees') ?? 180);
     return {
       axis, solid: !axis && (enabled('showSolids') || cut),
-      cut: cut && Number.isFinite(angle) ? angle : null,
+      cut: cut ? readSectionAngle() : null,
       labels: enabled('showDesignIntentLabels'), numbers: enabled('showSurfaceNumberLabels'),
       principal: enabled('showPrincipalPointLabels'),
     };

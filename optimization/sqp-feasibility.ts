@@ -1,3 +1,4 @@
+import type { ColumnBatch, Restoration } from './trial-series';
 import { equalityTolerance } from '../data/requirement-comparison.ts';
 
 // A single equality in the editor has two signed limits, including any user tolerance.
@@ -121,16 +122,26 @@ export function solveBoxSqpStep<T extends {dx: number[]}>(
 // Restore the real constraints after clipping an SQP step to the variable bounds.
 export async function restoreSqpFeasibility(
     trial: number[], jacobian: number[][] | null, scales: number[], bounds: Bounds[],
-    evaluate: (x: number[]) => Promise<number[]>, exactEqualityStarts: ReadonlySet<number> = new Set(),
+    evaluate: ((x: number[]) => Promise<number[]>) & {
+        batch?: ColumnBatch;
+        restore?:(...args:Parameters<Restoration>)=>Promise<ReturnType<Restoration>>;
+    },
+    exactEqualityStarts: ReadonlySet<number> = new Set(),
     maxPasses = 12,
+    project?:typeof import('../rust-wasm/pkg/surface_origins.js').OptimizerLoop.project_limits,
 ): Promise<number[] | null> {
     const clamp = (value: number, i: number) => Math.min(bounds[i]?.max ?? Infinity, Math.max(bounds[i]?.min ?? -Infinity, value));
+    if (project && evaluate.restore) {
+        const result = await evaluate.restore(trial,jacobian,scales,bounds,exactEqualityStarts,maxPasses);
+        if (result) return result.point;
+    }
     let point = trial.slice();
     let residuals = await evaluate(point);
     const limitCount = jacobian?.length ?? residuals.length;
     let slopes = jacobian ?? [];
     // Aim just inside a violated bound so roundoff cannot keep a converging step outside.
     const inward = residuals.map(v => Math.min(1e-8, Math.abs(v) * 1e-6));
+    let box:Float64Array|undefined, scale:Float64Array, padding:Float64Array, pairs:Uint32Array;
     for (let pass = 0; pass < maxPasses; pass++) {
         if (!residuals.length || residuals.length !== limitCount || !residuals.every(Number.isFinite)) return null;
         if (residuals.every(value => value <= 0)) return point;
@@ -138,15 +149,20 @@ export async function restoreSqpFeasibility(
         // using only hard requirements, including one-sided differences at variable bounds.
         if (pass === (jacobian ? 1 : 0) || (pass > 0 && pass % 4 === 0)) {
             slopes = residuals.map(() => point.map(() => 0));
-            for (let col = 0; col < point.length; col++) {
-                const h = 1e-5 * Math.max(1e-8, Math.abs(point[col]), scales[col]);
-                const probe = point.slice();
-                // A point just inside an upper bound can have only a few
-                // ulps of room. Use the full inward step when possible.
-                const step = boundedDifferenceStep(point[col], h, bounds[col]);
-                probe[col] += step;
-                if (!step) continue;
-                const sample = await evaluate(probe);
+            const steps=point.map((v,col)=>boundedDifferenceStep(v,
+                1e-5*Math.max(1e-8,Math.abs(v),scales[col]),bounds[col]));
+            // Skip fixed cells. A missing batch slot is recomputed alone
+            // in the original order, with the original signed denominator.
+            const columns=steps.flatMap((step,i)=>step?[i]:[]);
+            const probes=columns.map(i=>{
+                const p=point.slice();
+                p[i]+=steps[i];
+                return p;
+            });
+            const batch=await evaluate.batch?.(probes);
+            for (const [index,col] of columns.entries()) {
+                const step=steps[col];
+                const sample=batch?.[index] ?? await evaluate(probes[index]);
                 if (sample.length !== residuals.length || !sample.every(Number.isFinite)) return null;
                 for (let row = 0; row < slopes.length; row++) slopes[row][col] = (sample[row] - residuals[row]) / step;
             }
@@ -154,34 +170,53 @@ export async function restoreSqpFeasibility(
 
         // Project all linearized limits together, so correcting the focal length can
         // preserve a previously satisfied equality. Clip every correction to the box.
-        const delta = point.map(() => 0);
-        for (let sweep = 0; sweep < 96; sweep++) {
-            let changed = false;
-            for (let row = 0; row < residuals.length; row++) {
-                const exact = exactEqualityStarts.has(row);
-                if (exactEqualityStarts.has(row - 1)) continue;
-                const gradient = slopes[row];
-                const offset = exact ? (residuals[row] - residuals[row + 1]) / 2
-                    : residuals[row] + (residuals[row] > 0 ? inward[row] : 0);
-                const error = gradient.reduce((sum, g, i) => sum + g * delta[i], offset);
-                if ((!exact && error <= 0) || error === 0) continue;
-                const normal = gradient.map((g, i) => {
-                    const { min, max } = bounds[i] ?? {};
-                    const x = point[i] + delta[i];
-                    return (min != null && x <= min && error * g > 0) || (max != null && x >= max && error * g < 0)
-                        ? 0 : g * scales[i] ** 2;
-                });
-                const norm = normal.reduce((sum, v, i) => sum + v * gradient[i], 0);
-                if (!(norm > 0) || !Number.isFinite(norm)) continue;
-                for (let i = 0; i < delta.length; i++) {
-                    const next = clamp(point[i] + delta[i] - error * normal[i] / norm, i) - point[i];
-                    if (next !== delta[i]) changed = true;
-                    delta[i] = next;
-                }
+        let next:number[];
+        if (project) {
+            if (!box) {
+                box = Float64Array.from(point.flatMap((_,i)=>[bounds[i]?.min ?? -Infinity,bounds[i]?.max ?? Infinity]));
+                scale = Float64Array.from(scales);
+                padding = Float64Array.from(inward);
+                pairs = Uint32Array.from(exactEqualityStarts);
             }
-            if (!changed) break;
+            const coefficients = new Float64Array(slopes.length*point.length);
+            for (let i=0;i<slopes.length;i++) {
+                if (slopes[i].length!==point.length) return null;
+                coefficients.set(slopes[i],i*point.length);
+            }
+            const candidate=project(Float64Array.from(point),box,scale!,coefficients,
+                Float64Array.from(residuals),padding!,pairs!);
+            if (candidate.length!==point.length) return null;
+            next=Array.from(candidate);
+        } else {
+            const delta = point.map(() => 0);
+            for (let sweep = 0; sweep < 96; sweep++) {
+                let changed = false;
+                for (let row = 0; row < residuals.length; row++) {
+                    const exact = exactEqualityStarts.has(row);
+                    if (exactEqualityStarts.has(row - 1)) continue;
+                    const gradient = slopes[row];
+                    const offset = exact ? (residuals[row] - residuals[row + 1]) / 2
+                        : residuals[row] + (residuals[row] > 0 ? inward[row] : 0);
+                    const error = gradient.reduce((sum, g, i) => sum + g * delta[i], offset);
+                    if ((!exact && error <= 0) || error === 0) continue;
+                    const normal = gradient.map((g, i) => {
+                        const { min, max } = bounds[i] ?? {};
+                        const x = point[i] + delta[i];
+                        return (min != null && x <= min && error * g > 0) || (max != null && x >= max && error * g < 0)
+                            ? 0 : g * scales[i] ** 2;
+                    });
+                    const norm = normal.reduce((sum, v, i) => sum + v * gradient[i], 0);
+                    if (!(norm > 0) || !Number.isFinite(norm)) continue;
+                    for (let i = 0; i < delta.length; i++) {
+                        const next = clamp(point[i] + delta[i] - error * normal[i] / norm, i) - point[i];
+                        if (next !== delta[i]) changed = true;
+                        delta[i] = next;
+                    }
+                }
+                if (!changed) break;
+            }
+            next = point.map((v, i) => v + delta[i]);
         }
-        const next = point.map((v, i) => v + delta[i]);
         if (pass > 0 && next.every((v, i) => v === point[i])) return null;
         point = next;
         residuals = await evaluate(point);

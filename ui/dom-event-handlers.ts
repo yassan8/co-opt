@@ -1463,7 +1463,13 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
     if (!isCurrentProject(allData)) return failLoad('Unsupported co-opt project format.'+glassIssues);
     const active = candidateConfig.configurations.find((cfg: any) => String(cfg.id) === String(candidateConfig.activeConfigId));
     if (Array.isArray(allData.source)) active.source = allData.source;
-    if (Array.isArray(allData.systemRequirements)) candidateConfig.systemRequirements = allData.systemRequirements;
+    // The main status bar reads the project even before the grid is mounted.
+    // Drop imported measurements in both representations in the same step.
+    const importedRequirements = Array.isArray(allData.systemRequirements)
+      ? allData.systemRequirements : candidateConfig.systemRequirements;
+    if (Array.isArray(importedRequirements)) {
+      candidateConfig.systemRequirements = stripDerivedRequirementFieldsForLoad(importedRequirements);
+    }
     if (Array.isArray(allData.meritFunction)) candidateConfig.meritFunction = allData.meritFunction;
     try { storageRemoveItem('coopt.renderSyncRequest'); } catch (_) {}
     try { delete (window as any).__cooptRenderSnapshotRows; } catch (_) {}
@@ -1629,6 +1635,15 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
         }
     };
 
+    // Saving resolves A apertures immediately, including the first file
+    // opened before background initialization has completed.
+    if (cfgList.some((cfg:any)=>cfg.opticalSubsystems?.some((g:any)=>g.source==='rows'
+        && g.rows?.some((r:any)=>r.lensCellControls?.semidia?.mode==='A')))) {
+        const {preloadRustRayTracingWasm}=await import('../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts');
+        await preloadRustRayTracingWasm();
+        if (isStaleLoadSession()) return false;
+    }
+
     // Capture the desktop after validation, before importing any project state.
     window.dispatchEvent(new Event('coopt:project-replacing'));
 
@@ -1663,7 +1678,7 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
     let effectiveObject = allData.object;
     let effectiveOpticalSystem = allData.opticalSystem;
     let effectiveMeritFunction = allData.meritFunction;
-    let effectiveSystemRequirements = allData.systemRequirements;
+    const effectiveSystemRequirements = candidateConfig.systemRequirements;
 
     // If blocks exist, use expanded active configuration
     try {
@@ -1681,10 +1696,8 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
             if (!effectiveOpticalSystem && activeCfg.opticalSystem) effectiveOpticalSystem = activeCfg.opticalSystem;
         }
         if (!effectiveMeritFunction && candidateConfig?.meritFunction) effectiveMeritFunction = candidateConfig.meritFunction;
-        if (!effectiveSystemRequirements && candidateConfig?.systemRequirements) effectiveSystemRequirements = candidateConfig.systemRequirements;
     } catch (_) {}
 
-    effectiveSystemRequirements = stripDerivedRequirementFieldsForLoad(effectiveSystemRequirements);
 
     // Save to localStorage for table loading
     try {

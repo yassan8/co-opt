@@ -2,11 +2,20 @@ import { displaySurfaceNumber } from '../../../data/optical-subsystems';
 import { useEffect, useId, useRef, useState } from 'react';
 import { uiText } from '../../shared/ui-language';
 import { displayEditorNumber, useEditorDecimalPlaces } from '../../shared/editor-number-display';
-import { canControl, cellControl } from '../../../data/lens-cell-controls';
+import { canAutoRadius, canControl, cellControl } from '../../../data/lens-cell-controls';
 import { GlassEntryAlert, MissingLensGlass, validateLensMaterial } from './LensGlassEntry';
-import { LensCellProperties, toggleLensVariable, type CellAddress } from './LensCellProperties';
+import { LensCellProperties, toggleAutoRadius, toggleLensVariable, type CellAddress } from './LensCellProperties';
 
-export type SheetCell = { value: string; display?: string; hint?: string; clearable?: boolean; numeric?: boolean; coefficient?: boolean; different?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; suggestions?: string[]; toggle?: 'checkbox'|'radio'; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
+export type SheetCell = { value: string; display?: string; hint?: string; clearable?: boolean; numeric?: boolean; coefficient?: boolean; different?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; choiceGroups?: SheetChoiceGroup[]; suggestions?: string[]; toggle?: 'checkbox'|'radio'; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
+type SheetChoiceGroup = { label:string; values:string[] };
+export function SheetOptions({choices,groups,label}:{
+  choices:string[]; groups?:SheetChoiceGroup[]; label:(value:string)=>string;
+}) {
+  const option = (v:string) => <option key={v} value={v}>{label(v)}</option>;
+  return <>{groups ? groups.map(group=>
+    <optgroup key={group.label} label={group.label}>{group.values.map(option)}</optgroup>
+  ) : choices.map(option)}</>;
+}
 type Point = { r: number; c: number };
 export type SheetEdit = Point & { value: string };
 export function numberValue(v:string, infinity=false, positive=false, nonzero=false) {
@@ -180,6 +189,9 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
           const mode=rule?.mode;
           const canToggle=address && !cell.readOnly && !address.config.metadata?.locked && mode!=='S'
             && canControl(address.row,address.field);
+          const canAuto=address && !address.config.metadata?.locked && mode!=='S' &&
+            (mode==='A' || !cell.readOnly) && canAutoRadius(address.group,address.row,address.field);
+          const issue=rule?.mode==='A' && rule.issue;
           const original=cell.display??cell.value;
           const displayed=cell.coordinates && digits!==null
             ? cell.coordinates.map(v=>displayEditorNumber(String(v),digits)).join(', ')
@@ -199,9 +211,10 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
           const toggle = ()=>{if(!cell.readOnly) write([{r,c,value:cell.toggle==='radio'||cell.value!=='1'?'1':'0'}]);};
           return <td key={headings[c]} role="gridcell" tabIndex={selected||selectedRow<0&&r===0&&c===0?0:-1} data-pos={r+','+c} aria-label={label} data-control={mode} data-different={cell.different || undefined}
             onFocus={e=>{if(onMoveRow && selectedRow<0 && e.target===e.currentTarget) setActive(p);}}
-            data-column={headings[c]} aria-keyshortcuts={canToggle && !edit?'V':undefined}
-            title={[displayed!==raw?raw:undefined,cell.hint,hint,canToggle?uiText('V toggles the optimization variable'):undefined].filter(Boolean).join('\n')||undefined}
-            aria-selected={inRange(r,c)} aria-readonly={!!cell.readOnly} aria-description={[cell.hint,cell.scopeLabel,rule && uiText(rule.mode==='V'?'Optimization variable':rule.kind==='focus'?'Paraxial focus solve':'Pickup solve')].filter(Boolean).join(' ') || undefined}
+            data-column={headings[c]} data-auto-issue={issue || undefined}
+            aria-keyshortcuts={edit?undefined:canToggle?(canAuto?'V A':'V'):canAuto?'A':undefined}
+            title={[displayed!==raw?raw:undefined,cell.hint,hint,issue,canAuto?uiText('A toggles automatic clear radius'):undefined,canToggle?uiText('V toggles the optimization variable'):undefined].filter(Boolean).join('\n')||undefined}
+            aria-selected={inRange(r,c)} aria-readonly={!!cell.readOnly} aria-description={[cell.hint,cell.scopeLabel,issue,rule && uiText(rule.mode==='V'?'Optimization variable':rule.mode==='A'?'A · Auto radius':rule.kind==='focus'?'Paraxial focus solve':'Pickup solve')].filter(Boolean).join(' ') || undefined}
             data-value-scope={edit?undefined:cell.scopeLabel} className={selected?'is-active':''}
             onMouseDown={e=>{
               if(e.button!==0||edit)return;
@@ -223,6 +236,14 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
                 return;
               }
               if(e.ctrlKey||e.metaKey||e.altKey||e.nativeEvent.isComposing||e.keyCode===229)return;
+              if(address?.field==='semidia' && e.key.toLowerCase()==='a') {
+                e.preventDefault();
+                e.stopPropagation();
+                if(e.repeat || editing.current || !canAuto) return;
+                try {toggleAutoRadius(address);setError('');}
+                catch(error) {setError(error instanceof Error ? error.message : String(error));}
+                return;
+              }
               if(address && e.key.toLowerCase()==='v' && (canToggle || address.field==='material')){
                 e.preventDefault();
                 e.stopPropagation();
@@ -259,7 +280,9 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
             }}>
             {cell.toggle ? <input type={cell.toggle} name={cell.toggle==='radio'?listId+c:undefined} aria-label={label} tabIndex={-1} checked={cell.value==='1'} disabled={cell.readOnly}
               onMouseDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onChange={()=>{select(p);toggle();}}/> : edit ? cell.choices ? <select autoFocus aria-label={label} value={draft!} onChange={e=>finish(p,e.target.value,p)}
-              onBlur={e=>finish(p,e.target.value)}>{cell.choices.map(v=><option key={v} value={v}>{cell.choiceLabel?.(v) ?? uiText(v)}</option>)}</select>
+              onBlur={e=>finish(p,e.target.value)}>
+                  <SheetOptions choices={cell.choices} groups={cell.choiceGroups} label={cell.choiceLabel ?? uiText}/>
+                </select>
               : <><input autoFocus aria-label={label} value={draft!} list={cell.suggestions?listId:undefined} onFocus={e=>{if(draft===cell.value)e.target.select();}}
                 onChange={e=>{setDraft(e.target.value);if(error instanceof MissingLensGlass)setError('');}} onBlur={e=>finish(p,e.target.value)} />{cell.suggestions && <datalist id={listId}>
                   {cell.suggestions.map(value=><option key={value} value={value}>{cell.choiceLabel?.(value)}</option>)}</datalist>}</> : displayed}

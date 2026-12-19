@@ -55,7 +55,7 @@ impl Meridian<'_> {
     // F(t) = z(t) - sag(r²(t)). Use the same vertex sag as the spatial
     // evaluator. Its full Hessian and parameter derivatives are evaluated
     // at the accepted hit by intersect(), independent of this root finder.
-    fn residual<const N: usize>(
+    fn residual<const N: usize, const CONIC: bool>(
         &self,
         o: [f64; 3],
         d: [f64; 3],
@@ -68,6 +68,17 @@ impl Meridian<'_> {
         let g = (1. - self.beta * r2).sqrt();
         let mut z = self.c * r2 * (1. / (1. + g));
         let mut slope = self.c / g;
+        if CONIC {
+            return (
+                o[2] + t * d[2] - z,
+                d[2] - slope * (a * d[0] + b * d[1]),
+                Sag {
+                    z,
+                    slope,
+                    xy: [0.; 2],
+                },
+            );
+        }
         for &(p, key) in self.terms {
             let coeff = x[key].x;
             z += coeff * pow(r2, p / 2);
@@ -103,7 +114,7 @@ impl Meridian<'_> {
         )
     }
 
-    fn monotone<const N: usize>(
+    fn monotone<const N: usize, const CONIC: bool>(
         &self,
         o: [f64; 3],
         d: [f64; 3],
@@ -131,6 +142,10 @@ impl Meridian<'_> {
             (-q1 - eps, -q0 + eps)
         };
         let bound = self.c / g2.sqrt();
+        if CONIC {
+            let safe = 0.975 * d[2].abs();
+            return a * bound.min(0.) < safe && b * bound.max(0.) < safe;
+        }
         let (mut lower, mut upper) = (bound.min(0.), bound.max(0.));
         for &(p, key) in self.terms {
             let v = p as f64 * x[key].x * pow(u, p / 2 - 1);
@@ -276,6 +291,9 @@ pub(super) fn first<const N: usize>(
         Base::Conic { c, k } => (x[c].x, x[k].x),
         _ => return None,
     };
+    if shape.comps.is_empty() {
+        return conic(o, d, r, c, k);
+    }
     let mut terms = &[][..];
     let mut xy = &[][..];
     let mut inv_scale = [1.; 2];
@@ -329,6 +347,47 @@ pub(super) fn first<const N: usize>(
         inv_scale,
         height,
     };
+    refine::<N, false>(surface, o, d, r, start, vertex, k, x)
+}
+
+// Specialize just the empty departure. Keep the vertex-side root, monotone
+// interval proof and residual tests identical to the aspheric calculation.
+pub(super) fn conic(
+    o: [f64; 3],
+    d: [f64; 3],
+    r: Range,
+    c: f64,
+    k: f64,
+) -> Option<(f64, usize, Sag)> {
+    if d[2].abs() < 1e-6 {
+        return None;
+    }
+    let vertex = -o[2] / d[2];
+    if c == 0. {
+        return (vertex.is_finite() && r.contains(vertex)).then_some((vertex, 0, Sag::default()));
+    }
+    let surface = Meridian {
+        c,
+        beta: (1. + k) * (c * c),
+        terms: &[],
+        xy: &[],
+        inv_scale: [1.; 2],
+        height: None,
+    };
+    refine::<0, true>(surface, o, d, r, r.lo, vertex, k, &[])
+}
+#[inline]
+fn refine<const N: usize, const CONIC: bool>(
+    surface: Meridian<'_>,
+    o: [f64; 3],
+    d: [f64; 3],
+    r: Range,
+    start: f64,
+    vertex: f64,
+    k: f64,
+    x: &[D<N>],
+) -> Option<(f64, usize, Sag)> {
+    let c = surface.c;
     // Shift the conic to the vertex plane. For tau=t-vertex its
     // equation is A*tau² + 2B*tau + C = 0. Form the smaller root
     // without subtracting nearly equal numbers. It is still only a seed.
@@ -347,7 +406,7 @@ pub(super) fn first<const N: usize>(
     let mut candidate = t;
     let mut it = 0;
     for _ in 0..8 {
-        let (f, df, info) = surface.residual(o, d, t, x);
+        let (f, df, info) = surface.residual::<N, CONIC>(o, d, t, x);
         if !(f.abs() < best && df.abs() > 1e-8) {
             break;
         }
@@ -367,13 +426,13 @@ pub(super) fn first<const N: usize>(
         && t + guard < r.hi
         && best <= 32. * f64::EPSILON * (1. + o[2].abs() + t.abs())
         && best <= r.tol(t) * 0.01 * d[2].abs()
-        && surface.monotone(o, d, start, t + guard, x))
+        && surface.monotone::<N, CONIC>(o, d, start, t + guard, x))
     {
         return None;
     }
     // Verify a sign change, even for a nearly exact numerical zero.
-    let before = surface.residual(o, d, t - guard, x).0;
-    let after = surface.residual(o, d, t + guard, x).0;
+    let before = surface.residual::<N, CONIC>(o, d, t - guard, x).0;
+    let after = surface.residual::<N, CONIC>(o, d, t + guard, x).0;
     (before * d[2] < 0. && after * d[2] > 0.).then_some((t, it, contact))
 }
 

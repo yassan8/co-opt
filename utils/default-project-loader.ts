@@ -7,6 +7,7 @@ const EXAMPLE_PROJECT_MODULES = import.meta.env.DEV
       '../Examples/JPA1981042208_ex1.json',
       '../Examples/Cooke Triplet Start.json',
       '../Examples/Double Gauss Optimization Start.json',
+      '../Examples/Double Gauss F2 Reference Start.json',
       '../Examples/Multi-zone Asphere Optimization Start.json',
       '../Examples/Afocal Telescope.json',
       '../Examples/Interferogram Two Paths.json',

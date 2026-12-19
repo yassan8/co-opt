@@ -25,12 +25,14 @@ import type { OptimizationSettings } from '../commands/optimization-command';
 import { recordAnalysisResult, trackAnalysisRun, trackViewCompletion } from '../shared/analysis-result';
 import { ExecutionPanel } from './ExecutionPanel';
 import { OptimizerPanel } from './OptimizerPanel';
+import { FitComparison } from './FitComparison';
 import { beginExecution, currentExecution, computationFailed } from '../shared/execution';
 import { WIN_ANALYSIS_GROUPS, WIN_ANALYSIS_ITEMS } from './analysis-menu';
 import { traversePrescription } from '../../optical/traverse-prescription';
 import { edgeFlatWidth, setEdgeFlatWidth } from '../../data/lens-edge-flat';
 import { applyLayoutVisibility, layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility, type LayoutFeature } from './optical-layout-visibility';
-import { opticalSubsystems, primaryTraceRows, subsystemColors } from '../../data/optical-subsystems';
+import { hasAutoRadii } from '../../data/auto-aperture';
+import { opticalSubsystems, primaryTraceRows, subsystemColors, surfaceIdentity } from '../../data/optical-subsystems';
 import { layoutRayInputs } from './subsystem-layout-rays';
 import { GlassEditor, openGlass, useGlassCatalog } from './GlassEditor';
 import { glassRevision } from '../../data/glass';
@@ -101,6 +103,7 @@ import SourceObjectSection, { FieldSection, SourceSection } from "../ui/componen
 import DesignIntentSection, { OPEN_LENS_WORKSPACE } from "../ui/components/DesignIntentSection";
 import { ExtendedDataEditor } from "../ui/components/ExtendedDataEditor";
 import RequirementsSection from "../ui/components/RequirementsSection";
+import { RequirementTotal } from "../ui/components/RequirementTotal";
 import LegacyPanels from "../ui/components/LegacyPanels";
 import { LiteratureImportPanel, SystemDataPanel } from "../ui/components/LegacyPanels";
 import {
@@ -119,6 +122,7 @@ import { OPTIMIZER_POLICY_ID, runOptimizationMVP } from "../../optimization/opti
 import { listAssemblyDesignVariables, listDesignVariables, designVariableOptions } from "../../optimization/design-variables.ts";
 import { clearOptimizerStop, exportFreeCadDocument, readDesktopSetting, releaseWebOptimizerWorkerResources, runNativeChiefRayAngle, startPreventDisplaySleep, stopPreventDisplaySleep, writeDesktopSetting } from "../../src/desktop/ipc/client.ts";
 import { isTauriRuntime } from "../../src/desktop/runtime.ts";
+import { hasOpticalHost, invokeOptics } from "../desktop/ipc/optical-invoke";
 import { getOrCreateCooptWindowSyncSenderId } from "../../core/window-facade.ts";
 import { calculateSurfaceOrigins, transformPointToGlobal, transformPointToLocal, traceRay, traceRayHitPoint } from "../../raytracing/core/ray-tracing.ts";
 import { calculateParaxialData, enrichRowsWithResolvedRindex } from "../../raytracing/core/ray-paraxial.ts";
@@ -156,14 +160,13 @@ import { HistoryActions } from './HistoryActions';
 import { calculateMdiTileLayout, recallMdiLayout, rememberMdiLayout, optimizerViewEvent, optimizerStatusEvent, optimizerWindow, type MonitorWindow, type MdiTileRect, type MdiWindowLayout } from './mdi-layout.ts';
 
 const SURFACE_COLOR_OVERRIDES_STORAGE_KEY = 'coopt.surfaceColorOverrides';
-import { drawingOptionsEvent } from './subsystem-solids';
+import { DEFAULT_SECTION_ANGLE, drawingOptionsEvent, readSectionAngle, SECTION_ANGLE_KEY } from './subsystem-solids';
 const RENDER_SHOW_LABELS_KEY = 'coopt.render.showDesignIntentLabels';
 const RENDER_SHOW_PRINCIPAL_POINTS_KEY = 'coopt.render.showPrincipalPointLabels';
 const RENDER_SHOW_SURFACE_NUMBERS_KEY = 'coopt.render.showSurfaceNumberLabels';
 const RENDER_SHOW_SOLIDS_KEY = 'coopt.render.showSolids';
 const RENDER_GRID_KEY = 'coopt.render.referenceGrid';
 const RENDER_SHOW_SECTION_CUT_KEY = 'coopt.render.showSectionCut';
-const RENDER_SECTION_ANGLE_KEY = 'coopt.render.sectionAngleDegrees';
 const RENDER_DESIGN_INTENT_SYNC_KEY = 'coopt.render.designIntentLiveSync';
 const OPTIMIZE_PROGRESS_SYNC_KEY = 'coopt.optimizeProgress';
 const NAVIGATOR_PINNED_KEY = 'coopt.workspace.navigatorPinned';
@@ -4602,15 +4605,8 @@ export default function App() {
       return false;
     }
   });
-  const [renderSectionAngle, setRenderSectionAngle] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem(RENDER_SECTION_ANGLE_KEY);
-      const stored = saved?.trim() ? Number(saved) : 180;
-      return Number.isFinite(stored) ? ((stored % 360) + 360) % 360 : 180;
-    } catch (_) {
-      return 180;
-    }
-  });
+  const [sectionAngleInput, setSectionAngleInput] = useState<number | ''>(readSectionAngle);
+  const renderSectionAngle = sectionAngleInput === '' ? DEFAULT_SECTION_ANGLE : sectionAngleInput;
   // A redraw can be queued by an earlier render or finish a trace after
   // several toggles. Build the mesh from the last committed controls.
   const solidOptions = useRef({solid:renderShowSolids, cut:renderShowSectionCut, angle:renderSectionAngle});
@@ -4990,7 +4986,7 @@ export default function App() {
     }
   })();
   function readRunDefaults() {
-    const defaults = { method: 'kkt-sqp', maxIterations: 20, maxEscapeLoops: 1,
+    const defaults = { method: 'kkt-sqp', maxIterations: 20, maxEscapeLoops: 2, searchSeed:42, searchSpan:15,
       width: 1, height: 0.1, autoRender: true, autoDiff: true, inequalityConstraints: false, grid: loadOptimizeRayGridSize() };
     if (!isOptimizeWindowMode) return defaults;
     try {
@@ -4999,9 +4995,11 @@ export default function App() {
       const run = config?.optimizationRules?.runSettings;
       if (!run) return defaults;
       const valid = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
-      if (['kkt-sqp','kkt','lm','cd','global-al','global-lm'].includes(run.method)) defaults.method = run.method;
+      if (['kkt-sqp','kkt','lm','cd','global-search','global-sqp','global-al','global-lm'].includes(run.method)) defaults.method = run.method;
       if (valid(run.maxIterations) && Number.isInteger(run.maxIterations)) defaults.maxIterations = run.maxIterations;
       if (valid(run.maxEscapeLoops) && Number.isInteger(run.maxEscapeLoops)) defaults.maxEscapeLoops = run.maxEscapeLoops;
+      if (Number.isInteger(run.searchSeed) && run.searchSeed>=0 && run.searchSeed<=4294967295) defaults.searchSeed=run.searchSeed;
+      if (valid(run.searchSpan) && run.searchSpan<=100) defaults.searchSpan=run.searchSpan;
       if (valid(run.width)) defaults.width = run.width;
       if (valid(run.height)) defaults.height = run.height;
       defaults.inequalityConstraints = run.inequalityConstraints === true;
@@ -5017,17 +5015,31 @@ export default function App() {
   const [optMethod, setOptMethod] = useState<OptMethod>(runDefaults.method as OptMethod);
   const [optMaxIterations, setOptMaxIterations] = useState(runDefaults.maxIterations);
   const [optMaxEscapeLoops, setOptMaxEscapeLoops] = useState(runDefaults.maxEscapeLoops);
+  const [optSearchSeed,setOptSearchSeed]=useState(runDefaults.searchSeed);
+  const [optSearchSpan,setOptSearchSpan]=useState(runDefaults.searchSpan);
   const [optEscapeFunctionWidth, setOptEscapeFunctionWidth] = useState(runDefaults.width);
   const [optEscapeFunctionHeight, setOptEscapeFunctionHeight] = useState(runDefaults.height);
   const [optAutoRenderOnAccept, setOptAutoRenderOnAccept] = useState(runDefaults.autoRender);
   const [optInequalityConstraints, setOptInequalityConstraints] = useState(runDefaults.inequalityConstraints);
   const [optAutoDiff, setOptAutoDiff] = useState(runDefaults.autoDiff);
+  // Machine-specific preference, excluded from the optical prescription.
+  const [optGpuAiming, setOptGpuAiming] = useState<boolean>();
+  useEffect(() => {
+    if (!isOptimizeWindowMode || !hasOpticalHost()) return;
+    let mounted=true;
+    void invokeOptics<boolean|null>("optimizer_gpu_default").then(enabled => {
+      if (mounted && typeof enabled==="boolean") setOptGpuAiming(enabled);
+    }).catch(() => {}); // Older and CPU-only hosts retain their own default.
+    return () => { mounted=false; };
+  }, [isOptimizeWindowMode]);
   const [optRunGrid, setOptRunGrid] = useState(runDefaults.grid);
   const readRunSettings = useCallback(() => ({
     method: optMethod, maxIterations: optMaxIterations, maxEscapeLoops: optMaxEscapeLoops,
+    searchSeed:optSearchSeed, searchSpan:optSearchSpan,
     inequalityConstraints: optInequalityConstraints, autoDiff: optAutoDiff,
     width: optEscapeFunctionWidth, height: optEscapeFunctionHeight, autoRender: optAutoRenderOnAccept, grid: optRunGrid,
   }), [optMethod, optMaxIterations, optMaxEscapeLoops, optInequalityConstraints, optAutoDiff,
+    optSearchSeed, optSearchSpan,
     optEscapeFunctionWidth, optEscapeFunctionHeight, optAutoRenderOnAccept, optRunGrid]);
   useEffect(() => {
     if (!isOptimizeWindowMode) return;
@@ -5046,6 +5058,8 @@ export default function App() {
       setOptMethod(next.method as OptMethod);
       setOptMaxIterations(next.maxIterations);
       setOptMaxEscapeLoops(next.maxEscapeLoops);
+      setOptSearchSeed(next.searchSeed);
+      setOptSearchSpan(next.searchSpan);
       setOptEscapeFunctionWidth(next.width);
       setOptEscapeFunctionHeight(next.height);
       setOptAutoRenderOnAccept(next.autoRender);
@@ -5854,10 +5868,10 @@ export default function App() {
     };
   }, []);
 
-  const supportsHardLimits = optMethod === 'kkt-sqp' || optMethod === 'kkt' || optMethod === 'global-al';
-  const hardLimits = supportsHardLimits && optInequalityConstraints;
-  const supportsOptAd = optMethod === 'kkt-sqp' || hardLimits;
-  const useOptAd = supportsOptAd && optAutoDiff;
+  const isSqpMethod = (method:OptMethod) => method === 'kkt-sqp' || method === 'global-sqp' || method==='global-search';
+  const allowsLimits = (method:OptMethod) => isSqpMethod(method) || method==='kkt' || method==='global-al';
+  const supportsHardLimits = allowsLimits(optMethod);
+  const supportsOptAd = isSqpMethod(optMethod) || (supportsHardLimits && optInequalityConstraints);
   useEffect(() => {
     if (!isOptimizeWindowMode || optRunning) return;
     const host = getOptimizeHostWindow();
@@ -5876,7 +5890,7 @@ export default function App() {
         setOptimizeState((prev: any) => ({
           ...prev,
           ...(changed ? {status:'idle', phase:'ready', issue:'-', percent:0, iterations:0, completedIterations:0,
-            acceptCount:0, rejectCount:0, progressEvents:[], glassDecisions:undefined, escapeLoop:null, escapeLoops:null} : {}),
+            acceptCount:0, rejectCount:0, progressEvents:[], glassDecisions:undefined, escapeLoop:null, escapeLoops:null, rounds:undefined} : {}),
           requirementCount: reqCount, variableCount, requirementScoreBefore: score, meritBefore: score,
           requirementScoreAfter: score, requirementScoreTable: score, meritAfter: score, best: score, bestRequirementScore: score,
         }));
@@ -7605,7 +7619,10 @@ const collectLegacyCrossRays = async (
       const rowsForRender=special?.rows??sectionRows;
       layoutRowsRef.current = rowsForRender;
       const visibleRange = shownSurfaces(layoutRangeRef.current, rowsForRender.length);
-      if (sceneForDraw) sceneForDraw.userData.layoutSurfaceRange = visibleRange;
+      if (sceneForDraw) {
+        sceneForDraw.userData.layoutSurfaceRange = visibleRange;
+        sceneForDraw.userData.layoutSurfaceIds = rowsForRender.map(surfaceIdentity);
+      }
       setSurfaceLayoutInfo(special?.summary??null);
       if(sceneForDraw)sceneForDraw.userData.surfaceLayout=special?.summary;
       renderImageSemidiaWarningRef.current = imageSemidiaWarning;
@@ -7642,6 +7659,7 @@ const collectLegacyCrossRays = async (
               compareAlignReference: renderCompareAlignReference,
               compareImageAlignZOffsetMm: imageAlignZOffset,
               compareAxis: axis,
+              layoutSurfaceIds: entry.rows.map(surfaceIdentity),
             };
             applyRenderCompareTransform(group, axis, offsets[index] || 0, imageAlignZOffset);
             sceneForDraw.add(group);
@@ -8010,6 +8028,7 @@ const collectLegacyCrossRays = async (
       }
 
       sceneForDraw.userData.renderSectionAxis = undefined;
+      sceneForDraw.userData.layoutSurfaceIds = rowsForRender.map(surfaceIdentity);
       sceneForDraw.userData.surfaceLayout=special?.summary;
       sceneForDraw.userData.renderCompareActive = false;
       const scenePrepStartMs = performance.now();
@@ -8460,7 +8479,7 @@ const collectLegacyCrossRays = async (
     try {
       localStorage.setItem(RENDER_SHOW_SOLIDS_KEY, renderShowSolids ? 'true' : 'false');
       localStorage.setItem(RENDER_SHOW_SECTION_CUT_KEY, renderShowSectionCut ? 'true' : 'false');
-      localStorage.setItem(RENDER_SECTION_ANGLE_KEY, String(renderSectionAngle));
+      localStorage.setItem(SECTION_ANGLE_KEY, String(renderSectionAngle));
     } catch (_) {}
     if (hasIndependentLayout()) { window.dispatchEvent(new Event(drawingOptionsEvent)); return; }
     scheduleRenderRedraw().catch(() => {
@@ -9484,7 +9503,11 @@ const collectLegacyCrossRays = async (
       : 0;
     const percent = optimizeHasDoneStatus ? rawOptimizePercent : Math.min(99, rawOptimizePercent);
 
-    const performOptimize = async ({method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid}: OptimizationSettings) => {
+    const performOptimize = async ({method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid,
+      maxEscapeLoops: rounds=optMaxEscapeLoops, searchSeed=optSearchSeed, searchSpan=optSearchSpan}: OptimizationSettings) => {
+      // A console command can select a different method before React rerenders.
+      const hardLimits = allowsLimits(optMethod) && optInequalityConstraints;
+      const useOptAd = (isSqpMethod(optMethod) || hardLimits) && optAutoDiff;
       const clickedAt = performance.now();
       const w = window as any;
       const hostWindow = getOptimizeHostWindow();
@@ -9519,7 +9542,7 @@ const collectLegacyCrossRays = async (
       if (synchronizedHostConfigAtRunClick) {
         synchronizedHostConfigAtRunClick.optimizationRules = {
           ...synchronizedHostConfigAtRunClick.optimizationRules,
-          runSettings: { ...readRunSettings(), method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid },
+          runSettings: { ...readRunSettings(), method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid, maxEscapeLoops: rounds, searchSeed, searchSpan },
         };
         try {
           if (typeof hostWindow?.saveSystemConfigurationsFromTableConfig === 'function') {
@@ -9651,7 +9674,7 @@ const collectLegacyCrossRays = async (
       };
 
       const maxIterations = Math.max(1, Math.floor(Number(optMaxIterations) || 1));
-      const maxEscapeLoops = Math.max(1, Math.floor(Number(optMaxEscapeLoops) || 1));
+      const maxEscapeLoops = Math.max(1, Math.floor(Number(rounds) || 1));
 
       let rows = w.getOpticalSystemRows ? w.getOpticalSystemRows(w.tableOpticalSystem) : [];
       if ((!Array.isArray(rows) || rows.length === 0) && hostWindow !== w) {
@@ -9819,6 +9842,7 @@ const collectLegacyCrossRays = async (
         iterations: 0,
         acceptCount: 0,
         rejectCount: 0,
+        rounds: undefined,
         glassDecisions: undefined,
         escapeLoop: null,
         escapeLoops: null,
@@ -10306,10 +10330,12 @@ const collectLegacyCrossRays = async (
             spotRayCountFast: optRunGrid * optRunGrid,
             mtfSamplingSizeFast: Math.max(16, optRunGrid),
             kktUseAutoDiff: useOptAd,
+            gpuAiming: optGpuAiming,
             kktRequirementsAsConstraints: hardLimits,
             kktStrictRayGridSize: optRunGrid,
             kktStrictMtfSamplingSize: Math.max(16, optRunGrid),
             escapeGlobalMaxRestarts: maxEscapeLoops,
+            searchSeed, searchSpan,
             escapeFunctionWidth: optEscapeFunctionWidth,
             escapeFunctionHeight: optEscapeFunctionHeight,
             preferNative: isTauriRuntime(),
@@ -10342,7 +10368,8 @@ const collectLegacyCrossRays = async (
             const isSqp = progressMethod === 'kkt-sqp' || progressMethod === 'kkt';
             const isGlass = ev.kind === 'categorical';
             const glassAccepted = isGlass && phaseLower === 'accept';
-            const stepAccepted = isSqp && phaseLower === 'iter' && ev.accepted === true;
+            const stepAccepted = isSqp && ev.accepted === true &&
+              (phaseLower === 'numeric-accepted' || (phaseLower === 'iter' && !ev.publishedBeforeGlass));
             const publish = stepAccepted || glassAccepted || (phaseLower === 'accept' && (!isSqp || ev.nativeStep))
               || (phaseLower === 'start' && iter === 0);
             const measurements = publish && Array.isArray(ev.requirementSnapshots) && ev.requirementSnapshots.length
@@ -10434,7 +10461,7 @@ const collectLegacyCrossRays = async (
             if (isSqp && ev.nativeStep && (phaseLower === 'accept' || phaseLower === 'reject')) {
               if (phaseLower === 'accept') sqpAcceptedSteps++;
               else sqpRejectedSteps++;
-            } else if (phaseLower === 'iter' && (ev.method === 'kkt-sqp' || ev.method === 'kkt') && typeof ev.accepted === 'boolean') {
+            } else if (stepAccepted || (isSqp && phaseLower === 'iter' && ev.accepted === false)) {
               if (ev.accepted) sqpAcceptedSteps++;
               else sqpRejectedSteps++;
             }
@@ -10443,11 +10470,11 @@ const collectLegacyCrossRays = async (
             // Glass choices are committed separately, sometimes after the last numeric
             // iteration. Numeric 'accept' hints are followed by their own 'iter' event.
             const glassRejected = isGlass && phaseLower === 'reject';
-            if ((glassAccepted || stepAccepted) && ev.acceptedSystemConfig) {
+            if (publish && ev.acceptedSystemConfig) {
               const configurations = ev.acceptedSystemConfig.configurations.map(({ id, opticalSubsystems }) => ({ id, opticalSubsystems }));
               preview = {runId: previewRunId, phase: 'accepted', configurations, requirements: measurements};
               if (optAutoRenderOnAccept && acceptedRows.length) {
-                if (directPreview()) requestRenderSync(acceptedRows, { systemConfig: ev.acceptedSystemConfig });
+                if (directPreview() && !hasAutoRadii(acceptedRows)) requestRenderSync(acceptedRows, { systemConfig: ev.acceptedSystemConfig });
                 else acceptedRender = performRenderSync(acceptedRows, { systemConfig: ev.acceptedSystemConfig });
               }
             } else if (!isSqp && optAutoRenderOnAccept
@@ -10887,6 +10914,7 @@ const collectLegacyCrossRays = async (
           method: optMethod, iterations: tsIterations, variables: tsResult?.variables, aborted,
           requirements: countActiveRequirements(systemRequirementsRows, false),
           score: finalScore, best: finalBest, compute: completedCompute,
+          rounds: tsResult?.rounds, winningRound: tsResult?.winningRound,
         });
 
         flushSync(() => setOptimizeState((prev: any) => ({
@@ -10897,6 +10925,7 @@ const collectLegacyCrossRays = async (
           issue: aborted ? 'Stopped by user' : limitsUnmet
             ? [limitsLabel, uiText('No trial met all constraints. Check the limits and variable bounds.')].filter(Boolean).join(' · ')
             : '-',
+          modeUsed: optMethod, rounds: tsResult?.rounds, winningRound: tsResult?.winningRound,
           iterations: Number.isFinite(tsIterations) ? tsIterations : prev.iterations,
           variableCount: Number.isFinite(Number(tsResult?.variables)) ? Number(tsResult.variables) : prev.variableCount,
           requirementCount: countActiveRequirements(systemRequirementsRows, false),
@@ -11023,6 +11052,14 @@ const collectLegacyCrossRays = async (
     const startOptimization = (overrides: Partial<OptimizationSettings> = {}) => {
       if (primaryRun.current) throw new Error(uiText('Optimization is already running.'));
       const settings = { method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid, ...overrides };
+      if ((settings.searchSpan!==undefined || settings.searchSeed!==undefined) && settings.method!=='global-search')
+        throw new Error('SEED and SPAN require GLOBAL-SEARCH');
+      if (settings.searchSpan!==undefined) setOptSearchSpan(settings.searchSpan);
+      if (settings.searchSeed!==undefined) setOptSearchSeed(settings.searchSeed);
+      if (settings.maxEscapeLoops !== undefined) {
+        if (!settings.method.startsWith('global-')) throw new Error('ROUNDS requires a global method');
+        setOptMaxEscapeLoops(settings.maxEscapeLoops);
+      }
       setOptMethod(settings.method);
       setOptMaxIterations(settings.maxIterations);
       setOptRunGrid(settings.grid);
@@ -11107,7 +11144,8 @@ const collectLegacyCrossRays = async (
     const optimizeStatusLabel = optimizeHasTerminalStatus
       ? optimizeStateStatus
       : (optStopRequested && optRunning ? 'Stopping' : (optRunning ? 'Running' : optimizeStateStatus));
-    const usesEscapeLoops = optMethod === 'global-al' || optMethod === 'global-lm';
+    const usesEscapeLoops = optMethod.startsWith('global-');
+    const multiStart = optMethod==='global-search';
     const computeLabel = optCompute
       ? optCompute.device + ' · ' + uiText(optCompute.cudaUsed ? 'CUDA active' : 'CUDA not used')
       : uiText(optRunning ? 'Starting' : 'Ready');
@@ -11131,6 +11169,8 @@ const collectLegacyCrossRays = async (
         }}>
           <option value="kkt-sqp">KKT-SQP</option>
           <option value="kkt">AL + Gauss-Newton</option>
+          <option value="global-search">{uiText("Global Search (KKT-SQP)")}</option>
+          <option value="global-sqp">{uiText("KKT-SQP (Escape Function)")}</option>
           <option value="global-al">{uiText("Global AL + Gauss-Newton (Escape Function)")}</option>
           <option value="global-lm">{uiText("Global LM (LM + Escape Function)")}</option>
           <option value="lm">Levenberg-Marquardt (LM)</option>
@@ -11201,11 +11241,13 @@ const collectLegacyCrossRays = async (
             <summary>{uiText("Run options")}</summary>
             <div className="optimize-global" hidden={!usesEscapeLoops}>
               <label className="analysis-window-field optimize-progress-field">
-                <span>{uiText("Escape limit")}</span>
+                <span title={uiText(multiStart ? "Start with a local fit, then compare independently fitted starts." :
+                  "The first round is a local fit. Escape starts in round 2.")}>{uiText(multiStart ? "Search rounds" : "Escape limit")}</span>
                 <input
                   type="number"
                   min={1}
                   step={1}
+                  data-coopt-optimize-rounds=""
                   value={optMaxEscapeLoops}
                   disabled={optRunning || !usesEscapeLoops}
                   onChange={(e) => {
@@ -11214,34 +11256,49 @@ const collectLegacyCrossRays = async (
                   }}
                 />
               </label>
-              <label className="analysis-window-field optimize-progress-field">
-                <span>{uiText("Escape width (W)")}</span>
-                <input
-                  type="number"
-                  min={0}
-                  step={0.01}
-                  value={optEscapeFunctionWidth}
-                  disabled={optRunning || !usesEscapeLoops}
-                  onChange={(e) => {
-                    const n = Number(e.target.value);
-                    setOptEscapeFunctionWidth(Number.isFinite(n) ? n : 1);
-                  }}
-                />
-              </label>
-              <label className="analysis-window-field optimize-progress-field">
-                <span>{uiText("Escape height (H)")}</span>
-                <input
-                  type="number"
-                  min={0}
-                  step={0.01}
-                  value={optEscapeFunctionHeight}
-                  disabled={optRunning || !usesEscapeLoops}
-                  onChange={(e) => {
-                    const n = Number(e.target.value);
-                    setOptEscapeFunctionHeight(Number.isFinite(n) ? n : 0.1);
-                  }}
-                />
-              </label>
+              {multiStart ? <>
+                <label className="analysis-window-field optimize-progress-field">
+                  <span title={uiText("Percentage of each variable scale. The first proposal also explores the full interval on two-sided bounds.")}>{uiText("Search span (%)")}</span>
+                  <input data-coopt-optimize-span="" type="number" min={0.01} max={100} step="any"
+                    value={optSearchSpan} disabled={optRunning}
+                    onChange={e=>setOptSearchSpan(Math.min(100,Math.max(0.01,Number(e.target.value))))} />
+                </label>
+                <label className="analysis-window-field optimize-progress-field">
+                  <span title={uiText("Halton sequence shift. Repeat the same value to replay the search.")}>{uiText("Search seed")}</span>
+                  <input data-coopt-optimize-seed="" type="number" min={0} max={4294967295} step={1}
+                    value={optSearchSeed} disabled={optRunning}
+                    onChange={e=>setOptSearchSeed(Math.min(4294967295,Math.max(0,Math.trunc(Number(e.target.value)))))} />
+                </label>
+              </> : <>
+                <label className="analysis-window-field optimize-progress-field">
+                  <span>{uiText("Escape width (W)")}</span>
+                  <input
+                    type="number"
+                    min={0.01}
+                    step={0.01}
+                    value={optEscapeFunctionWidth}
+                    disabled={optRunning || !usesEscapeLoops}
+                    onChange={(e) => {
+                      const n = Number(e.target.value);
+                      setOptEscapeFunctionWidth(Number.isFinite(n) ? n : 1);
+                    }}
+                  />
+                </label>
+                <label className="analysis-window-field optimize-progress-field">
+                  <span>{uiText("Escape height (H)")}</span>
+                  <input
+                    type="number"
+                    min={0.01}
+                    step={0.01}
+                    value={optEscapeFunctionHeight}
+                    disabled={optRunning || !usesEscapeLoops}
+                    onChange={(e) => {
+                      const n = Number(e.target.value);
+                      setOptEscapeFunctionHeight(Number.isFinite(n) ? n : 0.1);
+                    }}
+                  />
+                </label>
+              </>}
             </div>
             <div className="optimize-progress-toggles">
               {supportsOptAd && <label className="optimize-progress-toggle">
@@ -11249,8 +11306,14 @@ const collectLegacyCrossRays = async (
                 <span title={uiText("Use finite differences for unsupported spot designs and other operands.")}>{uiText("Automatic differentiation")}</span>
               </label>}
               {supportsHardLimits && <label className="optimize-progress-toggle">
-                <input type="checkbox" data-coopt-optimize-constraints="" aria-label={uiText(optMethod === "kkt-sqp" ? "Enforce required design constraints in SQP" : "Enforce required design constraints in AL")} checked={optInequalityConstraints} disabled={optRunning} onChange={e => setOptInequalityConstraints(e.target.checked)} />
+                <input type="checkbox" data-coopt-optimize-constraints="" aria-label={uiText(isSqpMethod(optMethod) ? "Enforce required design constraints in SQP" : "Enforce required design constraints in AL")} checked={optInequalityConstraints} disabled={optRunning} onChange={e => setOptInequalityConstraints(e.target.checked)} />
                 <span>{uiText("Enforce constraints")}</span>
+              </label>}
+              {optGpuAiming !== undefined && <label className="optimize-progress-toggle"
+                title={uiText("Use CubeCL for supported spherical batches. The CPU checks each prediction and solves the rest.")}>
+                <input type="checkbox" data-coopt-gpu-aim="" checked={optGpuAiming} disabled={optRunning}
+                  onChange={e => setOptGpuAiming(e.target.checked)} />
+                <span>{uiText("CUDA pupil aiming")}</span>
               </label>}
               <label className="optimize-progress-toggle">
                 <input type="checkbox" aria-label={uiText("Auto-render accepted steps")} checked={optAutoRenderOnAccept} disabled={optRunning} onChange={(e) => setOptAutoRenderOnAccept(!!e.target.checked)} />
@@ -11258,6 +11321,8 @@ const collectLegacyCrossRays = async (
               </label>
             </div>
           </details>
+          {usesEscapeLoops && optimizeState?.modeUsed===optMethod && optimizeState?.rounds?.length>0 &&
+            <FitComparison rounds={optimizeState.rounds} winner={optimizeState.winningRound} />}
           <details className="optimize-section">
             <summary>{uiText("Run details")}</summary>
             <dl className="optimize-progress-details">
@@ -11270,6 +11335,10 @@ const collectLegacyCrossRays = async (
                   {' · '}{uiText("Finite differences")} {optCompute.fdJacobianCalls}
                 </dd>
               </div>}
+              {optGpuAiming !== undefined && optCompute && <div className="is-wide">
+                <dt>{uiText("GPU predictions accepted (rays)")}</dt>
+                <dd data-coopt-gpu-aimed={optCompute.gpuAimedRays}>{optCompute.gpuAimedRays.toLocaleString()}</dd>
+              </div>}
               {optCompute && (optCompute.adSpotRows + optCompute.fdSpotRows > 0) && <div className="is-wide">
                 <dt>{uiText("Spot derivatives by field and wavelength")}</dt>
                 <dd>{uiText("Automatic differentiation")} {optCompute.adSpotRows}
@@ -11277,7 +11346,7 @@ const collectLegacyCrossRays = async (
               </div>}
               <div><dt>{uiText("Phase")}</dt><dd>{showPhase(optimizePhase)}</dd></div>
               <div><dt>{uiText("Decision")}</dt><dd>{showPhase(optimizeDecision)}</dd></div>
-              {usesEscapeLoops && <div><dt>{uiText("Escape loop")}</dt><dd>{optimizeEscapeLoopLabel}</dd></div>}
+              {usesEscapeLoops && <div><dt>{uiText(multiStart?"Start number":"Escape loop")}</dt><dd>{optimizeEscapeLoopLabel}</dd></div>}
               <div><dt>{uiText("Variables")}</dt><dd>{String(optimizeState?.variableCount ?? 0)}</dd></div>
               <div><dt>{uiText("Requirements")}</dt><dd>{String(optimizeState?.requirementCount ?? '-')}</dd></div>
             </dl>
@@ -11884,12 +11953,13 @@ const collectLegacyCrossRays = async (
                 min={0}
                 max={359}
                 step={1}
-                value={renderSectionAngle}
+                value={sectionAngleInput}
+                placeholder={String(DEFAULT_SECTION_ANGLE)}
+                onBlur={() => { if (sectionAngleInput === '') setSectionAngleInput(DEFAULT_SECTION_ANGLE); }}
                 disabled={renderViewMode !== '3D' || !renderShowSectionCut}
                 onChange={(event) => {
-                  const value = Number(event.target.value);
-                  if (!Number.isFinite(value)) return;
-                  setRenderSectionAngle(((value % 360) + 360) % 360);
+                  const value = event.currentTarget.valueAsNumber;
+                  setSectionAngleInput(Number.isFinite(value) ? ((value % 360) + 360) % 360 : '');
                 }}
                 style={{ width: 55, height: 27, fontSize: 12 }}
               />
@@ -14832,10 +14902,11 @@ const collectLegacyCrossRays = async (
         analyses={WIN_ANALYSIS_ITEMS} optimizing={['starting','running','stopping'].includes(displayedState)} />}
       <div className="app-shell__statusbar win-statusbar">
         <span className="win-statusbar-pane">{uiText("Ready")}</span>
-        <span className="win-statusbar-pane" style={{ color: statusFileColor }}>{statusFileText}</span>
+        <span className="win-statusbar-pane win-statusbar-file" title={statusFileText} style={{ color: statusFileColor }}>{statusFileText}</span>
         <span className="win-statusbar-pane">{uiText("View:")} {uiText(activeWorkspaceLabel)}</span>
         <span className="win-statusbar-pane">{uiText("Variables:")} {variableCountSummary}</span>
         <span className="win-statusbar-pane" style={{ color: optimizeTone }}>{uiText("Optimizer:")} {optimizeStatusText}</span>
+        <RequirementTotal />
       </div>
 
       <div style={{ display: 'none' }}>

@@ -30,6 +30,8 @@ mod power;
 pub(crate) mod pupil;
 mod q_table;
 mod requirement;
+#[cfg(feature="native-rayon")]
+pub use requirement::device::spot_batch;
 mod sag;
 mod shadow;
 mod shape;

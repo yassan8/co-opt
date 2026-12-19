@@ -141,6 +141,16 @@ test('phone EFL limits reuse just the matching primary rows and the narrow scree
   await expect(lines).toHaveCount(4);
   await expect(lines.nth(1)).toContainText('50.3');
   await lines.nth(1).tap();
+  const output=page.locator('.win-statusbar output.requirements-total');
+  await expect(output).toBeVisible();
+  const box=(await output.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(320);
+  expect(box.y+box.height).toBeLessThanOrEqual((await nav.boundingBox())!.y);
+  const operand=page.locator('.phone-target-form').getByRole('combobox',{name:'制約',exact:true});
+  await expect(operand).toHaveValue('EFL');
+  await expect(operand.locator('optgroup')).toHaveCount(10);
+  await expect(operand.locator('optgroup[label="経路・検出面"] option[value="ROUTE_SPOT"]')).toHaveText('スポットRMS');
   await expect(page.locator('.phone-target-form').getByLabel('目標',{exact:true})).toHaveValue('50.3');
   await nav.locator('button').nth(3).tap();
   await expect(page.frameLocator('iframe[data-coopt-window=optimize]').getByRole('button',{name:'実行',exact:true})).toBeVisible();

@@ -756,28 +756,28 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
   }
 };
 
-// Only expose operands that are implemented and intended for the UI.
-// Keep other definitions for backward compatibility / future work, but hide them from dropdowns.
-const VISIBLE_OPERANDS_IN_UI = new Set([
-  ...Object.keys(connectedOperandDefinitions),
-  ...diagramMetrics,
-  ...zoneKeys,
-  'FL', 'EFL', 'PP1', 'PP2', 'BFL', 'IMD', 'OBJD', 'TSL',
-  'BEXP', 'EXPD', 'EXPP',
-  'ENPD', 'HFOV', 'ENPP', 'ENPM',
-  'PMAG',
-  'FNO_OBJ', 'FNO_IMG', 'FNO_WRK',
-  'NA_OBJ', 'NA_IMG',
-  'EFFL',
-  'TOT3_SPH', 'TOT3_COMA', 'TOT3_ASTI', 'TOT3_FCUR', 'TOT3_DIST', 'TOT3_PETZ',
-  'TOT_LCA', 'TOT_TCA',
-  'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT',
-  'MTFT', 'MTFS', 'MTFA',
-  'ROUTE_OPL', 'ROUTE_OPD', 'ROUTE_CX', 'ROUTE_CY', 'ROUTE_POWER', 'ROUTE_SPOT', 'ROUTE_PSF_RMS', 'ROUTE_WFE', 'ROUTE_STREHL', 'ROUTE_MTF', 'ROUTE_VIS',
-  'LA_RMS_UM', 'SA', 'TA_RMS_UM', 'LCA_RMS_UM', 'CRA_DEG', 'DIST', 'OPD_RMS_WAVES',
-  'ZERN_COEFF',
-  'EDGE', 'ALL_EDGE_ELEMENT', 'EDGE_AIR', 'ALL_EDGE_AIR', 'CTCT', 'RADI', 'RADI_ALL', 'SDIST', 'GAP', 'THIC', 'REQMATH'
-]);
+// Group the implemented choices without changing saved operand IDs or evaluation order.
+export const OPERAND_GROUPS: {ja:string; en:string; keys:string[]}[] = [
+  {ja:'焦点・倍率・画角', en:'Focus, magnification and field', keys:[
+    'FL','EFL','EFFL','BFL','PP1','PP2','PMAG','HFOV','IMD','OBJD','TSL']},
+  {ja:'開口・瞳', en:'Apertures and pupils', keys:[
+    'FNO_OBJ','FNO_IMG','FNO_WRK','NA_OBJ','NA_IMG','ENPD','ENPP','ENPM','EXPD','EXPP','BEXP']},
+  {ja:'曲率・厚さ・間隔', en:'Curvature, thickness and spacing', keys:[
+    'RADI','RADI_ALL','CTCT','THIC','EDGE','ALL_EDGE_ELEMENT','SDIST','GAP','EDGE_AIR','ALL_EDGE_AIR']},
+  {ja:'スポット・波面・MTF', en:'Spot, wavefront and MTF', keys:[
+    'SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT','OPD_RMS_WAVES','ZERN_COEFF','MTFT','MTFS','MTFA']},
+  {ja:'収差・主光線', en:'Aberrations and chief ray', keys:[
+    'LA_RMS_UM','SA','TA_RMS_UM','LCA_RMS_UM','DIST','CRA_DEG',...diagramMetrics]},
+  {ja:'三次収差・色収差', en:'Third-order and chromatic aberrations', keys:[
+    'TOT3_SPH','TOT3_COMA','TOT3_ASTI','TOT3_FCUR','TOT3_DIST','TOT3_PETZ','TOT_LCA','TOT_TCA']},
+  {ja:'屈折力・ゾーン', en:'Power and zones', keys:zoneKeys},
+  {ja:'経路・検出面', en:'Routes and detectors', keys:[
+    'ROUTE_OPL','ROUTE_OPD','ROUTE_CX','ROUTE_CY','ROUTE_POWER','ROUTE_SPOT',
+    'ROUTE_PSF_RMS','ROUTE_WFE','ROUTE_STREHL','ROUTE_MTF','ROUTE_VIS']},
+  {ja:'接続系・干渉', en:'Connected systems and interference', keys:Object.keys(connectedOperandDefinitions)},
+  {ja:'評価値の演算', en:'Arithmetic', keys:['REQMATH']},
+];
+const VISIBLE_OPERANDS_IN_UI = new Set(OPERAND_GROUPS.flatMap(group=>group.keys));
 
 /**
  * Inspector Display Manager

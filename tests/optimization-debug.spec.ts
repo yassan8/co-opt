@@ -8,7 +8,7 @@ test.use({locale:'ja-JP'});
 test('counts decisions once and preserves the last confirmed score across rejection, stop, and restart',()=>{
   const reports:RunReport[]=[];
   const meter=new OptimizationDiagnostics('1',{method:'global-al',grid:32,limit:4,hardLimits:true},r=>reports.push(r));
-  const counts={evaluations:1};
+  const counts={evaluations:1,rustSqpRecoveryDirections:2,rustSqpRecoveryAccepts:1};
   meter.bind(counts);
   meter.update({phase:'start',requirementScore:3,feasible:false});
   meter.update({phase:'accept',iter:0,method:'kkt',requirementScore:4});
@@ -16,7 +16,7 @@ test('counts decisions once and preserves the last confirmed score across reject
   meter.update({phase:'iter',iter:0,method:'kkt',accepted:true,feasible:true,requirementScore:4});
   meter.update({phase:'iter',iter:1,method:'kkt',accepted:false,requirementScore:1});
   meter.update({phase:'escape-restart',escapeLoop:2});
-  meter.bind({evaluations:3});
+  meter.bind({evaluations:3,rustSqpRecoveryDirections:1,rustEscapeGradients:2});
   meter.update({phase:'start',requirementScore:7,feasible:true});
   meter.update({phase:'accept',iter:1,method:'lm',escapeProgress:{offset:2},requirementScore:5,feasible:true});
   meter.finish('stopped',4);
@@ -24,6 +24,7 @@ test('counts decisions once and preserves the last confirmed score across reject
   const r=reports.at(-1)!;
   expect(r).toMatchObject({accepted:2,rejected:1,initial:3,best:4,score:4,status:'stopped',iteration:3});
   expect(r.counters?.evaluations).toBe(5);
+  expect(r.counters).toMatchObject({rustSqpRecoveryDirections:3,rustSqpRecoveryAccepts:1,rustEscapeGradients:2});
   expect(r.rows.map(row=>row.score)).toEqual([3,4,4,undefined,7,5,4]);
   expect(r.rows.at(-2)?.improvement).toBe(2);
   expect(reports[0].rows).toHaveLength(0);

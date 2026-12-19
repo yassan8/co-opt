@@ -1,3 +1,8 @@
+import { requirementWasm, usedRequirementKernel } from '../../rust-wasm/ts/requirement-kernels.ts';
+
+// A clipped field is absent, even though Number(null) would be zero.
+const sampleNumber = (value: unknown) => value == null ? NaN : Number(value);
+
 export function applyDistortionHorizontalOffset(dataList: any[]): any[] {
   return (Array.isArray(dataList) ? dataList : []).map((data) => {
     const distortionValues = Array.isArray(data?.distortionPercent) ? data.distortionPercent : [];
@@ -5,10 +10,35 @@ export function applyDistortionHorizontalOffset(dataList: any[]): any[] {
     const count = Math.min(distortionValues.length, fieldValues.length);
     if (count <= 0) return data;
 
+    const correct=requirementWasm()?.requirement_distortion_shift;
+    if (correct && count===distortionValues.length) {
+      const pairs=new Float64Array(2*count);
+      for(let i=0;i<count;i++) {
+        pairs[2*i]=sampleNumber(fieldValues[i]);
+        pairs[2*i+1]=sampleNumber(distortionValues[i]);
+      }
+      const q=correct(pairs);
+      if (q.length===6+count) {
+        usedRequirementKernel('distortion_shift');
+        const valid=(v:number)=>Number.isFinite(v)?v:null;
+        return {
+          ...data, fieldValues, distortionPercent:Array.from(q.subarray(6),valid),
+          meta:{
+            ...(data?.meta||{}),
+            distortionHorizontalOffsetPercent:q[0],distortionHorizontalOffsetResidualPercent:q[1],
+            distortionOffsetBasis:'line-through-two-smallest-positive-ih-to-ih0',
+            distortionOffsetPoint1IH:q[2],distortionOffsetPoint1DistPercent:q[3],
+            distortionOffsetPoint2IH:valid(q[4]),distortionOffsetPoint2DistPercent:valid(q[5]),
+            ih0ForcedZeroAfterOffset:true,
+          },
+        };
+      }
+      return data;
+    }
     const finitePairs: Array<{ field: number; distortion: number }> = [];
     for (let index = 0; index < count; index++) {
-      const field = Number(fieldValues[index]);
-      const distortion = Number(distortionValues[index]);
+      const field = sampleNumber(fieldValues[index]);
+      const distortion = sampleNumber(distortionValues[index]);
       if (!Number.isFinite(field) || !Number.isFinite(distortion)) continue;
       finitePairs.push({ field, distortion });
     }
@@ -31,14 +61,14 @@ export function applyDistortionHorizontalOffset(dataList: any[]): any[] {
     if (!Number.isFinite(offset)) return data;
 
     const shiftedValues = distortionValues.map((rawValue: any) => {
-      const value = Number(rawValue);
+      const value = sampleNumber(rawValue);
       return Number.isFinite(value) ? value - Number(offset) : null;
     });
 
     const shiftedPairs = [] as Array<{ field: number; distortion: number }>;
     for (let index = 0; index < count; index++) {
-      const field = Number(fieldValues[index]);
-      const distortion = Number(shiftedValues[index]);
+      const field = sampleNumber(fieldValues[index]);
+      const distortion = sampleNumber(shiftedValues[index]);
       if (!Number.isFinite(field) || !Number.isFinite(distortion) || field <= 1e-12) continue;
       shiftedPairs.push({ field, distortion });
     }
@@ -59,9 +89,9 @@ export function applyDistortionHorizontalOffset(dataList: any[]): any[] {
     if (!Number.isFinite(residualIntercept)) residualIntercept = 0;
 
     const correctedValues = shiftedValues.map((rawValue: any, index: number) => {
-      const field = Number(fieldValues[index]);
-      if (Number.isFinite(field) && Math.abs(field) <= 1e-12) return 0;
-      const value = Number(rawValue);
+      const field = sampleNumber(fieldValues[index]);
+      if (rawValue != null && Number.isFinite(field) && Math.abs(field) <= 1e-12) return 0;
+      const value = sampleNumber(rawValue);
       return Number.isFinite(value) ? value - residualIntercept : null;
     });
 

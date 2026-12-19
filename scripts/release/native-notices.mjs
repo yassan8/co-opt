@@ -7,9 +7,11 @@ import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 
 const host = execFileSync('rustc', ['-vV'], { encoding:'utf8' }).match(/^host: ([\w.-]+)/m)[1];
+const gpu = process.env.COOPT_BUNDLE_GPU === '1';
 const metadata = JSON.parse(execFileSync('cargo', [
   'metadata', '--manifest-path', 'src-tauri/Cargo.toml', '--format-version', '1',
   '--locked', '--filter-platform', host,
+  ...(gpu ? ['--features','cuda,cubecl-cuda'] : []),
 ], { maxBuffer:64 * 1024 ** 2, encoding:'utf8' }));
 const nodes = new Map(metadata.resolve.nodes.map(node => [node.id, node.deps]));
 const visited = new Set();
@@ -22,11 +24,11 @@ function visit(id) {
 }
 visit(metadata.resolve.root);
 const bodies = new Map(), lines = ['co-opt Desktop · Rust dependencies', ''];
-// surface_origins is our own local Rust library. Visit its dependencies,
-// but do not generate a third-party crates.io URL for local project code.
-const core = resolve('rust-wasm/Cargo.toml');
+// Visit every transitive dependency of local crates without generating
+// nonexistent third-party package URLs for our own code.
+const local = new Set(['rust-wasm/Cargo.toml','crates/co-opt-gpu/Cargo.toml'].map(path=>resolve(path)));
 const deps = metadata.packages.filter(p => visited.has(p.id) && p.id !== metadata.resolve.root
-  && !(p.name === 'surface_origins' && !p.source && resolve(p.manifest_path) === core));
+  && !(!p.source && local.has(resolve(p.manifest_path))));
 assert.ok(deps.some(p => p.name === 'tauri') && deps.some(p => p.name === 'rustfft'));
 for (const item of deps) {
   const dir = dirname(item.manifest_path);
@@ -42,6 +44,15 @@ for (const item of deps) {
   }
   lines.push([item.name, item.version, item.license || 'See upstream', ...refs,
     'https://crates.io/crates/' + item.name + '/' + item.version].join('  '));
+}
+if (gpu) {
+  for(const name of ['cubecl','cudarc','cubecl-llvm']) assert.ok(deps.some(p=>p.name===name),name);
+  // The LLVM backend links a native compiler, not only the Rust wrappers.
+  const bundle=metadata.packages.find(p=>p.name==='tracel-llvm-bundler');
+  assert.equal(bundle?.version.split('-')[0], '23.1.0','Review the bundled LLVM license version');
+  const llvm=readFileSync(new URL('./llvm-23.1.0-LICENSE.txt',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+  assert.equal(createHash('sha256').update(llvm).digest('hex'),'8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee');
+  lines.push('', 'LLVM 23.1.0 · https://github.com/llvm/llvm-project/blob/llvmorg-23.1.0/llvm/LICENSE.TXT',llvm);
 }
 for (const [id, content] of bodies) lines.push('', '--- ' + id + ' ---', content);
 const file = 'dist-desktop/legal/third-party.txt';

@@ -1,4 +1,4 @@
-"""Trace Double Gauss Optimization Start or an optimized copy with Optiland 0.6.3.
+"""Check either public Double Gauss start or its saved result with Optiland 0.6.3.
 
 Use the separate validation environment. Supply a co-opt prescription and a
 new JSON result filename. The calculation reads no co-opt spot values.
@@ -11,17 +11,33 @@ import sys
 
 import numpy as np
 from scipy.optimize import root
+from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.optimization.operand.operand import Operand
 
 
-def make_optic(rows, waves, stop):
+def material(row, wave):
+    """Same two-number dispersion model as the prescription (µm)."""
+    if not row.get("abbe") or not row.get("rindex"):
+        return row["material"], "schott"
+    try:
+        index = float(row["material"])
+    except ValueError:
+        return row["material"], "schott"
+    w2 = wave ** 2
+    q = 1 / (w2 - 0.035)
+    a = -1.294878 + 0.088927*w2 + 0.37349*q + 0.005799*q*q
+    b = 0.00125 - 0.007068*w2 + 0.001071*q - 0.000218*q*q
+    return IdealMaterial(1 + (index-1)*(1 + b + a/float(row["abbe"])))
+
+
+def make_optic(rows, waves, stop, wavelength=None):
     o = Optic()
     o.surfaces.add(index=0, radius=math.inf, thickness=math.inf)
     for i, row in enumerate(rows[1:-1], 1):
         opts = dict(index=i, radius=float(row["radius"]), thickness=row["thickness"], is_stop=i == stop)
         if row["material"] != "AIR":
-            opts["material"] = (row["material"], "schott")
+            opts["material"] = material(row, wavelength or waves[1])
         o.surfaces.add(**opts)
     o.surfaces.add(index=len(rows)-1)
     o.set_aperture(aperture_type="float_by_stop_size", value=2 * rows[stop]["semidia"])
@@ -98,11 +114,13 @@ def evaluate(data):
     waves = [q["wavelength"] for q in data["source"]]
     stop = next(i for i, row in enumerate(rows) if row["object type"] == "Stop")
     radii = np.array([row["semidia"] for row in rows])
-    o = make_optic(rows, waves, stop)
-    f = scalar(o, "f2")
+    # A fictitious glass needs an independent IdealMaterial per wavelength.
+    # This keeps all ray paths independent of the application's trace.
+    optics = [make_optic(rows, waves, stop, wave) for wave in waves]
+    f = scalar(optics[1], "f2")
     spots = [spot(o, wave, field["yHeightAngle"], radii, stop, f)
-             for field in cfg["object"] for wave in waves]
-    return dict(optiland=version("optiland"), eflMm=f, fNumber=f/scalar(o, "EPD"),
+             for field in cfg["object"] for o, wave in zip(optics, waves)]
+    return dict(optiland=version("optiland"), eflMm=f, fNumber=f/scalar(optics[1], "EPD"),
                 scoreUm=np.sqrt(np.mean([s["rmsUm"]**2 for s in spots])), spots=spots)
 
 

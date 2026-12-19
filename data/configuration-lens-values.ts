@@ -104,12 +104,13 @@ export function editConfigurationLensValue(project: SystemConfiguration, target:
   const active = members.find(({config})=>String(config.id)===String(configId));
   if (!active) throw Error('The selected surface or field is unused in this configuration.');
   const controlKey=(fieldFamily(active.row,field) ? fieldFamily(active.row,field)+':' : '')+field;
+  if(active.row.lensCellControls?.[controlKey]?.mode==='A') throw Error('A の開口半径は光線追跡で決まります。入力するには固定に戻してください。');
   if(active.row.lensCellControls?.[controlKey]?.mode==='S') throw Error('S の値は参照面から計算します。値を入力するには固定に戻してください。');
   const common = members.map(({row})=>lensValueState(row,field)?.common).find(v=>v!==undefined) ?? lensValue(active.row,field);
   const nextCommon = scope==='common' ? value! : common;
   for (const member of members) {
     const {row,config} = member;
-    if(row.lensCellControls?.[controlKey]?.mode==='S') continue;
+    if(['S','A'].includes(row.lensCellControls?.[controlKey]?.mode)) continue;
     const previous = lensValue(row,field);
     const saved = lensValueState(row,field);
     // Existing unequal prescriptions start as overrides without changing their effective values.

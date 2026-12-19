@@ -1,7 +1,6 @@
 //! Double precision radix-2 Stockham transform of a complex optical field.
 //! Each pass reads immutable samples and writes disjoint butterfly pairs.
 //! Fuse the transpose with the last pass to cover both axes in 2 log2(N) launches.
-use cubecl::Device;
 use cubecl::prelude::*;
 
 #[cube(launch)]
@@ -44,9 +43,7 @@ pub fn forward(field: &[f64], n: usize) -> Result<Vec<f64>, String> {
     if !(2..=4096).contains(&n) || !n.is_power_of_two() || field.len() != 2 * n * n {
         return Err("Invalid square complex field".into());
     }
-    let client = Device::cuda(0)
-        .map_err(|e| format!("CUDA unavailable: {e:?}"))?
-        .client();
+    let client = super::client()?;
     let mut factors = Vec::with_capacity(n);
     for j in 0..n / 2 {
         let (s, c) = (-std::f64::consts::TAU * j as f64 / n as f64).sin_cos();
