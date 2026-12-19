@@ -1248,14 +1248,20 @@ test('nominal checks and the displayed equation follow the draft without changin
   expect(group(await run(page,{op:'save'})).rows[1].shape.deformations[0].terms[0].a).toBe(0);
 });
 
-// When the editor is closed, observe the single evaluation already requested
-// by the monitor. Retain only its four numbers, never an iframe or a project.
+// Observe before replacing the project. The status bar may start the one
+// shared preview before the optimizer opens, especially in offline WebKit.
 async function observeXYReadings(page:Page) {
   await page.evaluate(()=>{
     const w=window as any, evaluate=w.__cooptEvaluateCommittedRequirements;
-    w.__cooptEvaluateCommittedRequirements=async (rows:any[])=>{
-      const result=await evaluate(rows);
-      w.xyReadings=result.map((r:any)=>r.current);
+    let generation=0;
+    const reset=()=>{generation++; w.xyReadings=[]; w.xyEvaluations=0;};
+    reset();
+    window.addEventListener('coopt:project-replaced',reset);
+    w.__cooptEvaluateCommittedRequirements=async (rows:any[], displayOnly=false)=>{
+      const id=generation;
+      if (displayOnly) w.xyEvaluations++;
+      const result=await evaluate(rows,displayOnly);
+      if (displayOnly && id===generation) w.xyReadings=result.map((r:any)=>r.current);
       return result;
     };
   });
@@ -1340,18 +1346,18 @@ test('a zero XY surface can regain power with c and A variable and k fixed',asyn
 
 test('common XY with zero LDE radii refreshes once per edit, compares feasible starts and survives reopening',async({page})=>{
   test.setTimeout(160000);
-  await begin(page,commonXY({zero:true}));
   await observeXYReadings(page);
-  await page.evaluate(()=>{
-    const w=window as any, evaluate=w.__cooptEvaluateCommittedRequirements;
-    w.previews=0;
-    w.__cooptEvaluateCommittedRequirements=(rows:any[])=>{w.previews++;return evaluate(rows)};
-  });
+  await begin(page,commonXY({zero:true}));
+  // Exercise the cached case deterministically. Opening the monitor must
+  // reuse the completed status-bar score without tracing another ray set.
+  const total=page.locator('.requirements-total strong');
+  await checkXYScore(page,total,'1468.021188');
+  expect(await page.evaluate(()=>(window as any).xyEvaluations)).toBe(1);
   await page.getByRole('menubar').getByRole('button',{name:'最適化',exact:true}).click();
   const f=page.locator('[data-mdi-window-id="optimize"] iframe').contentFrame();
   const score=f.locator('.optimize-progress-metrics dd').first();
   await checkXYScore(page,score,'1468.021188');
-  expect(await page.evaluate(()=>(window as any).previews)).toBe(1);
+  expect(await page.evaluate(()=>(window as any).xyEvaluations)).toBe(1);
   const it=f.locator('[data-coopt-optimize-iterations]');
   await it.fill('3');await it.press('Tab');
   await f.locator('select[data-coopt-optimize-grid]').selectOption('32');
@@ -1410,8 +1416,8 @@ test('an XY table completion never schedules another optical sweep, including af
 
 test('closing an optimization releases its document while keeping undo and redo',async({page,browserName})=>{
   test.setTimeout(90000);
-  await begin(page,commonXY({zero:true}));
   await observeXYReadings(page);
+  await begin(page,commonXY({zero:true}));
   const cdp=browserName==='chromium' ? await page.context().newCDPSession(page) : null;
   const documents=async()=>{
     if(!cdp)return 0;
