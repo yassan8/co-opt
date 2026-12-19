@@ -98,6 +98,8 @@ fn compile(v: &Value) -> Result<(Book, Spot)> {
         seeds: vec![],
         #[cfg(feature = "native-rayon")]
         accepted: std::cell::Cell::new(0),
+        #[cfg(feature = "native-rayon")]
+        workers: None,
     };
     Ok((book, problem))
 }
@@ -121,6 +123,8 @@ struct Spot {
     seeds: Vec<f64>,
     #[cfg(feature = "native-rayon")]
     accepted: std::cell::Cell<usize>,
+    #[cfg(feature = "native-rayon")]
+    workers: Option<std::sync::Arc<device::Workers>>,
 }
 
 // Lower triangle of J^T J for the two *signed* spot coordinates per
@@ -163,84 +167,159 @@ impl Problem for Spot {
         let layout = Layout::new(sys, x);
         let mut solver = Solver::new(sys, &work);
         let direction = solver.field(&layout, tape)?;
-        let mut hits = Vec::with_capacity(offsets.len() / 2);
-        let mut singular = None;
-        let mut max_radius: f64 = 0.;
-        let mut chief = None;
-        let mut intercepts = vec![];
-        for (id, uv) in offsets.chunks_exact(2).enumerate() {
-            // The rim follows the physical stop. Keep the original rounded
-            // offsets at the nominal point, and differentiate their scale.
-            let xy =
-                [uv[0], uv[1]].map(|u| D::constant(u) + (x[sys.radius] - radius) * (u / radius));
-            // The square grid can include points outside the stop. They cannot
-            // transmit, so do not solve an extrapolated surface at those targets.
-            let p = if sys.stop.is_some() && uv[0].hypot(uv[1]) > radius * (1. + 8. * f64::EPSILON)
-            {
-                None
-            } else {
-                #[cfg(feature = "native-rayon")]
-                if !tape.replay && N == 0 && !self.seeds.is_empty() {
-                    let seed = &self.seeds[3 * id..][..3];
-                    if seed[2] == 1. && seed[0].is_finite() && seed[1].is_finite() {
-                        solver.prediction = Some([seed[0], seed[1]]);
-                    }
-                }
-                let path = solver
-                    .launch(&layout, direction, xy, tape)
-                    .and_then(|ray| {
-                        sys.follow(
-                            x,
-                            tape,
-                            &layout.f,
-                            layout.det,
-                            ray,
-                            false,
-                            false,
-                            Some(TraceTarget::Spot(target)),
-                            None,
-                        )
-                    })
-                    .map_err(|e| e.at("rayId", id))?;
-                if singular.is_none() {
-                    singular = path.singular;
-                }
-                if id == 0 && path.xy.is_none() {
-                    let mut err =
-                        issue("REFERENCE_UNAVAILABLE", "Chief ray blocked").at("rayId", id);
-                    if let Some(surface) = path.blocked {
-                        err = err.at("surfaceId", surface);
-                    }
-                    return Err(err);
-                }
-                path.xy
-            };
-            if id == 0 {
-                if p.is_none() {
-                    return Err(
-                        issue("REFERENCE_UNAVAILABLE", "Chief ray outside stop").at("rayId", id)
-                    );
-                }
-                chief = p;
-            }
-            if let (Some([a, b]), Some([cx, cy])) = (p, chief) {
-                max_radius = max_radius.max((a.x - cx.x).hypot(b.x - cy.x));
-            }
-            if sys.details {
-                intercepts.push(json!({"id":id,"offsetMm":uv,"xyMm":p.map(|q|q.map(|a|a.x))}));
-            }
-            // The centre is one of the requested, unweighted rays. The reference
-            // is the same physical hit and must not be inserted a second time.
-            hits.push(Hit {
-                id,
-                xy: p,
+        // Fields differ greatly in aiming cost near the edge of a pupil.
+        // Split their independent rays as well as the outer field batch.
+        // All reductions and the first failure remain in original ray order.
+        #[cfg(feature = "native-rayon")]
+        let seeds = &self.seeds;
+        let mut hits = vec![
+            Hit {
+                id: 0,
+                xy: None,
                 input: D::constant(1.),
-                transmission: D::constant(1.),
-            });
+                transmission: D::constant(1.)
+            };
+            offsets.len() / 2
+        ];
+        let trace = |first: usize,
+                     buf: &mut [Hit<N>],
+                     solver: &mut Solver<'_>,
+                     tape: &mut Tape|
+         -> Result<_> {
+            let mut singular = None;
+            let mut blocked = 0;
+            for (index, hit) in buf.iter_mut().enumerate() {
+                let id = first + index;
+                hit.id = id;
+                if tape.replay && tape.clipped_spots.get(blocked) == Some(&id) {
+                    blocked += 1;
+                    continue;
+                }
+                let uv = &offsets[2 * id..][..2];
+                // The rim follows the physical stop. Keep the original rounded
+                // offsets at the nominal point, and differentiate their scale.
+                let xy = [uv[0], uv[1]]
+                    .map(|u| D::constant(u) + (x[sys.radius] - radius) * (u / radius));
+                // The square grid can include points outside the stop. They cannot
+                // transmit, so do not solve an extrapolated surface at those targets.
+                let p = if sys.stop.is_some()
+                    && uv[0].hypot(uv[1]) > radius * (1. + 8. * f64::EPSILON)
+                {
+                    None
+                } else {
+                    #[cfg(feature = "native-rayon")]
+                    if !tape.replay && N == 0 && !seeds.is_empty() {
+                        let seed = &seeds[3 * id..][..3];
+                        if seed[2] == 1. && seed[0].is_finite() && seed[1].is_finite() {
+                            solver.prediction = Some([seed[0], seed[1]]);
+                        }
+                    }
+                    let record_start = tape.records.len();
+                    let path = solver
+                        .launch(&layout, direction, xy, tape)
+                        .and_then(|ray| {
+                            sys.follow(
+                                x,
+                                tape,
+                                &layout.f,
+                                layout.det,
+                                ray,
+                                false,
+                                false,
+                                Some(TraceTarget::Spot(target)),
+                                None,
+                            )
+                        })
+                        .map_err(|e| e.at("rayId", id))?;
+                    // Do not discard boundary or failed rays. A finite-difference
+                    // perturbation has a new tape and must re-check the aperture.
+                    if id != 0
+                        && N == 0
+                        && !tape.value_only
+                        && !tape.replay
+                        && path.xy.is_none()
+                        && path.blocked.is_some()
+                        && path.singular.is_none()
+                    {
+                        tape.clipped_spots.push(id);
+                        tape.records.truncate(record_start);
+                    }
+                    if singular.is_none() {
+                        singular = path.singular;
+                    }
+                    if id == 0 && path.xy.is_none() {
+                        let mut err =
+                            issue("REFERENCE_UNAVAILABLE", "Chief ray blocked").at("rayId", id);
+                        if let Some(surface) = path.blocked {
+                            err = err.at("surfaceId", surface);
+                        }
+                        return Err(err);
+                    }
+                    path.xy
+                };
+
+                hit.xy = p;
+            }
+            if tape.replay && blocked != tape.clipped_spots.len() {
+                return Err(issue(
+                    "NONSMOOTH",
+                    "Clipped ray order changed during replay",
+                ));
+            }
+            Ok(singular)
+        };
+        let mut singular = None;
+        #[cfg(feature = "native-rayon")]
+        let split = self.workers.is_some() && hits.len() >= 256 && rayon::current_num_threads() > 1;
+        #[cfg(not(feature = "native-rayon"))]
+        let split = false;
+        if !split {
+            singular = trace(0, &mut hits, &mut solver, tape)?;
+        }
+        #[cfg(feature = "native-rayon")]
+        if split {
+            use rayon::prelude::*;
+            const WIDTH: usize = 128;
+            let workers = self.workers.as_ref().unwrap();
+            let lanes = tape.spot_lanes(hits.len().div_ceil(WIDTH))?;
+            let partials = hits
+                .par_chunks_mut(WIDTH)
+                .zip(lanes.par_iter_mut())
+                .enumerate()
+                .map(|(k, (slice, lane))| {
+                    workers.observe();
+                    let mut aim = solver.fork(sys, &work);
+                    let result = trace(k * WIDTH, slice, &mut aim, lane)?;
+                    Ok((result, aim.report, aim.accepted_predictions))
+                })
+                .collect::<Vec<Result<_>>>();
+            for partial in partials {
+                let (err, stats, gpu) = partial?;
+                if singular.is_none() {
+                    singular = err
+                }
+                solver.report.merge(&stats);
+                solver.accepted_predictions += gpu;
+            }
         }
         #[cfg(feature = "native-rayon")]
         if !tape.replay {
             self.accepted.set(solver.accepted_predictions);
+        }
+        let chief = hits[0].xy;
+        let Some([cx, cy]) = chief else {
+            return Err(issue("REFERENCE_UNAVAILABLE", "Chief ray outside stop").at("rayId", 0));
+        };
+        let mut max_radius: f64 = 0.;
+        let mut intercepts = Vec::new();
+        for hit in &hits {
+            if let Some([a, b]) = hit.xy {
+                max_radius = max_radius.max((a.x - cx.x).hypot(b.x - cy.x));
+            }
+            if sys.details {
+                let id = hit.id;
+                intercepts.push(json!({"id":id,"offsetMm":&offsets[2*id..][..2],"xyMm":hit.xy.map(|q|q.map(|a|a.x))}));
+            }
         }
         let metrics = reduce(&hits, Reference::Chief, chief)?;
         let mut m = metrics.details();
@@ -272,6 +351,46 @@ impl Problem for Spot {
 mod tests {
     use super::*;
     use crate::surface_v1::{shape::tests::close, train::tests::e1};
+    #[cfg(feature = "native-rayon")]
+    #[test]
+    fn split_and_serial_spots_agree_including_errors_tangents_and_last_partial_lane() {
+        use super::device::spot_batch;
+        let mut base = plate();
+        base["rayCount"] = json!(515);
+        base["field"] = json!({"kind":"imageHeight","xyMm":[0.0,0.5]});
+        base["surfaces"][0]["shape"]["base"] = json!({"kind":"conic","c":0.025,"k":-0.4});
+        base["surfaces"][0]["interaction"] = json!("refract");
+        base["surfaces"][0]["nOut"] = json!(1.43);
+        base["gradient"] = json!({"mode":"adRequired","variables":["pupil.radius","S1.base.c","S1.base.k","S1.nOut"]});
+        base["rayNormal"] = json!(true);
+        let mut grid = base.clone();
+        grid["pattern"] = json!("grid");
+        let mut bad = base.clone();
+        bad["surfaces"][0]["aperture"]["innerRadiusMm"] = json!(0.2);
+        let batch = [base, bad, grid];
+        let expected = batch
+            .iter()
+            .map(crate::surface_v1::execute)
+            .collect::<Vec<_>>();
+        assert_eq!(expected[0]["ok"], true, "{}", expected[0]["error"]);
+        assert_eq!(expected[1]["error"]["code"], "REFERENCE_UNAVAILABLE");
+        assert_eq!(expected[1]["error"]["rayId"], 0);
+        assert_eq!(expected[2]["ok"], true);
+        assert_eq!(
+            expected[0]["result"]["rayNormal"].as_array().unwrap().len(),
+            10
+        );
+        for n in [1, 2, 4] {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(n)
+                .build()
+                .unwrap();
+            let (rows, workers, device_count) = pool.install(|| spot_batch(&batch, None));
+            assert_eq!(rows, expected);
+            assert!((1..=n).contains(&workers));
+            assert_eq!(device_count, 0);
+        }
+    }
     fn plate() -> Value {
         let mut v = e1();
         v["op"] = json!("spotRequirement");
@@ -690,6 +809,12 @@ mod tests {
         let h = 1e-7;
         let fd = (curvature(h) - curvature(-h)) / (2. * h);
         v["gradient"] = json!({"mode":"adRequired","variables":["e0.base.c"]});
+        let (book, spot) = compile(&v).unwrap();
+        let mut tape = Tape::default();
+        spot.run(&book.values::<0>(), &mut tape).unwrap();
+        assert_eq!(tape.clipped_spots.len(), 24);
+        assert!(tape.clipped_spots.windows(2).all(|p| p[0] < p[1]));
+        assert!(!tape.clipped_spots.contains(&0));
         let ad = evaluate(&v).unwrap();
         assert_eq!(ad["passed"], 40);
         close(&ad["rows"][0]["derivatives"][0], fd, 0.005);

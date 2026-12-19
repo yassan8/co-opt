@@ -4275,8 +4275,9 @@ class MeritFunctionEditor {
     // Unlike an optimizer batch, each cell in the requirements table
     // has its own success or failure. Keep original field/wavelength order.
     async parallelSurfaceConditions(operands: any[], onFailure?: (i:number,error:unknown)=>void): Promise<(number|string)[]|undefined> {
-        if (operands.length < 4 || !opticalWorkersEnabled() || hasOpticalHost() ||
-            navigator.hardwareConcurrency < 2 || w.__cooptDisableRequirementRustFirst === true) return;
+        const native = hasOpticalHost();
+        if (operands.length < (native ? 2 : 4) || w.__cooptDisableRequirementRustFirst === true
+            || (!native && (!opticalWorkersEnabled() || navigator.hardwareConcurrency < 2))) return;
         const first = operands[0];
         if (!['SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT'].includes(first?.operand) ||
             !operands.every(op => op.operand === first.operand && op.configId === first.configId)) return;
@@ -4286,7 +4287,20 @@ class MeritFunctionEditor {
         // A single row starts a fresh set of WASM instances. Starting six
         // concurrently can take down WebKit when a design is replaced.
         // Long-running optimization retains its own, reusable pool.
-        const pool = new OptimizerSpotPool(new Map(), undefined, 2);
+        // Verify the saved prescription afresh. Desktop batches these fields
+        // into native Rayon jobs instead of serial synchronous WebView calls.
+        // Verification always uses the CPU and does not reuse optimizer state.
+        let pool: InstanceType<typeof OptimizerSpotPool>;
+        if (native) {
+            const {nativeSurfaceSpots} = await import('../../src/desktop/ipc/surface-spots');
+            const submit = nativeSurfaceSpots(() => pool.closed, () => {}, false);
+            pool = new OptimizerSpotPool(new Map(), job => {
+                if (!('surfaceRequest' in job)) throw Error('Expected a resolved surface spot');
+                return submit(job);
+            });
+        } else {
+            pool = new OptimizerSpotPool(new Map(), undefined, 2);
+        }
         const release = () => pool.dispose();
         window.addEventListener('pagehide',release,{once:true});
         try {
@@ -4335,7 +4349,7 @@ class MeritFunctionEditor {
             throw new Error('Incomplete surface spot result');
         if (includeCounts) {
             w.__cooptLastSpotSizeDebug={
-                ok:true,impl:'surface-v1',backend:'rust-wasm',operand:operand.operand,reqRowId:operand.__reqRowId,
+                ok:true,impl:'surface-v1',backend:pool.native?'native-rust-surface-spot-rayon':'rust-wasm',operand:operand.operand,reqRowId:operand.__reqRowId,
                 pattern:conditions.pattern,wavelength:conditions.wavelength,targetSurfaceIndex:conditions.targetSurfaceIndex,
                 rayCountRequested:conditions.rayCount,ringCount:conditions.ringCount,rayStartsGenerated:result[1],
                 hits:result[2],blocked:result[3],

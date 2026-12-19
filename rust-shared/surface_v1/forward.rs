@@ -144,6 +144,7 @@ impl<const N: usize> Div<f64> for Dual<N> {
 }
 
 pub type V<const N: usize> = [Dual<N>; 3];
+#[inline]
 pub fn dot<const N: usize>(a: V<N>, b: V<N>) -> Dual<N> {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -154,15 +155,19 @@ pub fn cross<const N: usize>(a: V<N>, b: V<N>) -> V<N> {
         a[j] * b[k] - a[k] * b[j]
     })
 }
+#[inline]
 pub fn add<const N: usize>(a: V<N>, b: V<N>) -> V<N> {
     std::array::from_fn(|i| a[i] + b[i])
 }
+#[inline]
 pub fn sub<const N: usize>(a: V<N>, b: V<N>) -> V<N> {
     std::array::from_fn(|i| a[i] - b[i])
 }
+#[inline]
 pub fn scale<const N: usize>(a: V<N>, s: Dual<N>) -> V<N> {
     a.map(|v| v * s)
 }
+#[inline]
 pub fn unit<const N: usize>(a: V<N>) -> super::Result<V<N>> {
     let n = dot(a, a);
     if !(n.x > 1e-30 && n.x.is_finite()) {
@@ -171,6 +176,7 @@ pub fn unit<const N: usize>(a: V<N>) -> super::Result<V<N>> {
     let l = n.sqrt();
     Ok(a.map(|x| x / l))
 }
+#[inline]
 pub fn values<const N: usize>(a: V<N>) -> [f64; 3] {
     a.map(|v| v.x)
 }

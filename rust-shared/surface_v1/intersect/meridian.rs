@@ -234,7 +234,7 @@ impl Meridian<'_> {
 // the far sheet of its implicit quadric intersects this ray. Bound both
 // roots of A t^2 + 2 B t + C with outward rounding. A missed shortcut
 // only costs a subdivision. It must never change a valid intercept.
-pub(super) fn excludes_conic<const N: usize>(
+pub(in crate::surface_v1) fn excludes_conic<const N: usize>(
     shape: &Shape,
     o: [f64; 3],
     d: [f64; 3],

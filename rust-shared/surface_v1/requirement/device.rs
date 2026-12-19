@@ -7,6 +7,18 @@ use crate::surface_v1::{aim::Prefix, forward::values};
 use rayon::prelude::*;
 
 type Job = Result<(Book, Spot)>;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+pub(super) struct Workers(Vec<AtomicBool>);
+impl Workers {
+    pub(super) fn observe(&self) {
+        if let Some(i) = rayon::current_thread_index() {
+            self.0[i].store(true, Ordering::Relaxed);
+        }
+    }
+}
 
 fn train(layout: &Layout<0>) -> Option<Vec<f64>> {
     Prefix::new(layout)?.spherical()
@@ -108,37 +120,45 @@ pub fn spot_batch(requests: &[Value], device: Option<AimBatch>) -> (Vec<Value>, 
         jobs = requests.iter().map(compile).collect();
         predict(&mut jobs, device.unwrap());
     }
+    let workers = Arc::new(Workers(
+        (0..rayon::current_num_threads())
+            .map(|_| AtomicBool::new(false))
+            .collect(),
+    ));
+    let process = |(job, q): (Job, &Value)| {
+        workers.observe();
+        let mut used = 0;
+        let result = job.and_then(|(book, mut spot)| {
+            spot.workers = Some(Arc::clone(&workers));
+            let out = spot.evaluate(&book, q)?;
+            used = spot.accepted.get();
+            Ok(out)
+        });
+        (super::super::response(result), used)
+    };
     let outputs: Vec<_> = if eligible {
-        jobs.into_par_iter()
-            .zip(requests)
-            .map(|(compiled, q)| {
-                let mut used = 0;
-                let result = compiled.and_then(|(book, spot)| {
-                    let out = spot.evaluate(&book, q)?;
-                    used = spot.accepted.get();
-                    Ok(out)
-                });
-                (
-                    rayon::current_thread_index(),
-                    super::super::response(result),
-                    used,
-                )
-            })
-            .collect()
+        jobs.into_par_iter().zip(requests).map(process).collect()
     } else {
         requests
             .par_iter()
-            .map(|q| (rayon::current_thread_index(), super::super::execute(q), 0))
+            .map(|q| {
+                if q["version"] == 1 && q["op"] == "spotRequirement" {
+                    process((compile(q), q))
+                } else {
+                    workers.observe();
+                    (super::super::execute(q), 0)
+                }
+            })
             .collect()
     };
-    let observed = outputs
+    let observed = workers
+        .0
         .iter()
-        .filter_map(|(id, _, _)| *id)
-        .collect::<std::collections::BTreeSet<_>>()
-        .len();
-    let used = outputs.iter().map(|(_, _, n)| *n).sum();
+        .filter(|f| f.load(Ordering::Relaxed))
+        .count();
+    let used = outputs.iter().map(|(_, n)| *n).sum();
     (
-        outputs.into_iter().map(|(_, a, _)| a).collect(),
+        outputs.into_iter().map(|(v, _)| v).collect(),
         observed,
         used,
     )

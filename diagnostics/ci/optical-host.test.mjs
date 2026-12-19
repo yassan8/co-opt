@@ -75,7 +75,7 @@ test('Desktop spot batches preserve field order, derivatives, failed aims and ca
       const jobs=requests.map(text=>JSON.parse(text));
       if (jobs[0].cancel) closed=true;
       return {
-        backend:'native-rust-surface-spot-rayon',rayonWorkersObserved:Math.min(requests.length,3),
+        backend:'native-rust-surface-spot-rayon',rayonWorkersObserved:jobs[0].workers??Math.min(requests.length,3),
         ...(jobs[0].receipt?{gpuAimedRays:jobs[0].receipt,accelerator:'cubecl-cuda',kernelMs:2}:{}),
         answers:jobs.map(q=>q.failed ? {version:1,ok:false,error:{
           code:'AIM_FAILED',surfaceId:'s5',rayId:996,message:'Aim stalled',
@@ -112,6 +112,14 @@ test('Desktop spot batches preserve field order, derivatives, failed aims and ca
   assert.equal(events[0].kernelMs,2);
   await assert.rejects(batch(job(15,{rayCount:128,receipt:129})),/Invalid pupil predictor/);
   assert.equal(events.length,1);
+  const settled = await Promise.allSettled([batch(job(16,{workers:12,rayCount:1024})),
+    batch(job(17,{failed:true,rayCount:1024})),batch(job(18,{rayCount:1024}))]);
+  assert.deepEqual(settled.map(s=>s.status),['fulfilled','rejected','fulfilled']);
+  assert.equal(settled[0].value[0],16);
+  assert.equal(settled[1].reason.diagnostic.rayId,996);
+  assert.equal(settled[2].value[0],18);
+  assert.equal(events.at(-1).n,12);
+  await assert.rejects(batch(job(19,{workers:33,rayCount:32})),/Invalid native surface spot batch/);
 });
 
 test('Only stateless optimizer calls can retry on the WebView shared buffer',async t=>{

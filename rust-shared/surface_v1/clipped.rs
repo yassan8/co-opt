@@ -204,7 +204,7 @@ pub(super) fn build<const N: usize>(
             x,
             l,
             dir,
-            aim.for_boundary(sys, work),
+            aim.fork(sys, work),
             N == 0 && tape.value_only && !sys.collect_events && sys.selected.is_empty(),
         )?);
         tape.scans.push(s.clone());
@@ -218,7 +218,7 @@ pub(super) fn build<const N: usize>(
     let mut ad = (N > 0).then(|| Derivatives {
         x: &var,
         primary: Layout::new(sys, &var),
-        solver: aim.for_boundary(sys, &var),
+        solver: aim.fork(sys, &var),
         scratch: Tape::default(),
     });
     let m = rule.spokes;

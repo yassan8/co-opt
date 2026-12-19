@@ -1,9 +1,16 @@
 //! A stop-only Newton step has two launch coordinates even if the
 //! image-height chief needed four. Resolve the fixed centered train once.
-//! Any unsupported hit restarts the whole probe on the general path.
+//! Ambiguous trials restart on the general path. Only a proven miss of
+//! a conic on a backtracking step can bypass the second trace.
 use super::*;
-use crate::surface_v1::intersect::{conic_probe, exit, Action, Range};
+use crate::surface_v1::intersect::{compact, Action, Range};
 use crate::surface_v1::shape::Base;
+
+pub(super) enum Probe {
+    Ready([D<4>; 4]),
+    Retry,
+    Miss,
+}
 
 struct Row {
     z: f64,
@@ -86,7 +93,8 @@ impl Prefix {
         dir: [f64; 3],
         target: [f64; 2],
         tape: &mut Tape,
-    ) -> Option<[D<4>; 4]> {
+        trial: Option<&Layout<'_, 4>>,
+    ) -> Probe {
         let mut ray = Ray {
             o: [
                 D::<2>::seed(h[0], 0),
@@ -97,29 +105,44 @@ impl Prefix {
         };
         for (i, s) in self.rows.iter().enumerate() {
             ray.o[2] = ray.o[2] - s.z;
-            let mut hit = conic_probe(ray, s.range, s.c, s.k, tape)?;
-            if i + 1 == self.rows.len() {
-                let mut out = [D::<4>::default(); 4];
-                for a in 0..2 {
-                    out[a].x = hit.p[a].x - target[a];
-                    out[a].d[..2].copy_from_slice(&hit.p[a].d);
-                }
-                return Some(out);
-            }
-            ray.d = exit(
-                ray.d,
-                &mut hit,
-                s.action,
+            let at_stop = i + 1 == self.rows.len();
+            let Some((result, _)) = compact::advance(
+                &ray,
+                s.range,
+                D::constant(s.c),
+                D::constant(s.k),
+                if at_stop { Action::Pass } else { s.action },
                 D::constant(s.n_in),
                 D::constant(s.n_out),
-            )
-            .ok()?;
-            if hit.singular.is_some() {
-                return None;
+                tape,
+            ) else {
+                if let Some(l) = trial {
+                    let d = values(ray.d);
+                    if (d[0] != 0. || d[1] != 0.)
+                        && crate::surface_v1::intersect::excludes_conic(
+                            &l.sys.faces[i].shape,
+                            values(ray.o),
+                            d,
+                            s.range,
+                            l.x,
+                        )
+                    {
+                        return Probe::Miss;
+                    }
+                }
+                return Probe::Retry;
+            };
+            if at_stop {
+                let mut out = [D::<4>::default(); 4];
+                for a in 0..2 {
+                    out[a].x = result.o[a].x - target[a];
+                    out[a].d[..2].copy_from_slice(&result.o[a].d);
+                }
+                return Probe::Ready(out);
             }
-            ray.o = hit.p;
+            ray = result;
             ray.o[2] = ray.o[2] + s.z;
         }
-        None
+        Probe::Retry
     }
 }

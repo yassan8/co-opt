@@ -181,7 +181,7 @@ impl<const N: usize> Search<'_, '_, N> {
         }
         let x: Vec<D<4>> = self.x.iter().map(|v| D::constant(v.x)).collect();
         let layout = super::Layout::new(self.sys, &x);
-        let mut solver = self.solver.for_boundary(self.sys, &x);
+        let mut solver = self.solver.fork(self.sys, &x);
         let dir = self.dir.map(|a| D::constant(a.x));
         let mut tape = super::Tape::default();
         let mut cuts = part.map_or_else(Vec::new, |p| p.cuts.clone());

@@ -2843,6 +2843,7 @@ function addOptimizerProfileSectionMs(name, elapsedMs) {
 
 
 let __cooptLastOptimizerUiYieldAt = 0;
+let lastNativeSpotResponseAt = -Infinity;
 const COOPT_OPTIMIZER_UI_YIELD_MIN_INTERVAL_MS = 32;
 
 function nextFrame() {
@@ -2862,7 +2863,11 @@ function nextFrame() {
   }
   // A posted task can run repeatedly before the browser processes input.
   // Leave a short input slot after a heavy batch in a visible window.
-  const interactive = __cooptLastOptimizerUiYieldAt > 0 && now - __cooptLastOptimizerUiYieldAt >= 80
+  // A native batch already yielded to the event loop during spawn_blocking.
+  // Still post a turn for paint/cancellation. Only synchronous work needs
+  // the additional timer when it has kept the UI busy for a long time.
+  const interactive = now - lastNativeSpotResponseAt >= COOPT_OPTIMIZER_UI_YIELD_MIN_INTERVAL_MS
+    && __cooptLastOptimizerUiYieldAt > 0 && now - __cooptLastOptimizerUiYieldAt >= 80
     && typeof document !== 'undefined' && !document.hidden;
   __cooptLastOptimizerUiYieldAt = now;
   const resume = (done: () => void) => {
@@ -7786,6 +7791,7 @@ export async function runOptimizationMVP(options = {}) {
         bumpOptimizerProfileCount('cubeclAimBatches');
         bumpOptimizerProfileCount('cubeclAimedRays',result.gpuAimedRays);
       }
+      if (result.kernelMs >= COOPT_OPTIMIZER_UI_YIELD_MIN_INTERVAL_MS) lastNativeSpotResponseAt = nowMs();
       bumpOptimizerProfileCount('nativeSpotPrepareMs', result.prepareMs);
       bumpOptimizerProfileCount('nativeSpotKernelMs', result.kernelMs);
       bumpOptimizerProfileCount('nativeSpotWaitMs', result.waitMs);

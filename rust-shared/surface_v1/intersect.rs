@@ -9,8 +9,10 @@ use super::{
     Issue, Result,
 };
 use serde_json::{json, Value};
+pub(super) mod compact;
 mod contact;
 mod meridian;
+pub(super) use meridian::excludes_conic;
 #[derive(Clone, Copy)]
 pub struct Ray<const N: usize> {
     pub o: V<N>,
@@ -282,28 +284,6 @@ impl Shape {
     }
 }
 
-// Newton stop probes have two independent launch coordinates. Use the
-// same root, slope, implicit derivative and normal as the general trace.
-// A disputed root or a singular hit always goes back to the full solver.
-#[inline]
-pub(super) fn conic_probe(
-    ray: Ray<2>,
-    r: Range,
-    c: f64,
-    k: f64,
-    tape: &mut Tape,
-) -> Option<Event<2>> {
-    let (t, it, _) = meridian::conic(values(ray.o), values(ray.d), r, c, k)?;
-    let u = add(ray.o, ray.d.map(|v| v * t));
-    let f = contact::conic(u[0], u[1], D::constant(c), D::constant(k))?;
-    let event = graph_event("", ray, r, t, it, u, f).ok()?;
-    if event.singular.is_some() {
-        return None;
-    }
-    tape.push([t, 0., 0., it as f64]);
-    Some(event)
-}
-
 #[inline(always)]
 fn graph_event<const N: usize>(
     id: &str,
@@ -386,6 +366,7 @@ impl Action {
         }
     }
 }
+#[inline]
 pub fn exit<const N: usize>(
     d: V<N>,
     event: &mut Event<N>,
@@ -396,6 +377,7 @@ pub fn exit<const N: usize>(
     exit_direction(d, event.n, action, n_in, n_out, &mut event.singular)
 }
 
+#[inline]
 pub(super) fn exit_direction<const N: usize>(
     d: V<N>,
     mut n: V<N>,

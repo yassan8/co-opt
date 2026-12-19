@@ -116,6 +116,13 @@ impl Book {
 #[derive(Clone, Default)]
 pub struct Tape {
     pub records: Vec<[f64; 4]>,
+    // Each sub-bundle records only its own optical roots. The parent still
+    // owns the joint chief solve; replay never consumes a neighbouring ray.
+    #[cfg(feature = "native-rayon")]
+    spot_lanes: Vec<Tape>,
+    // Spot replay differentiates the fixed transmitted set. A strictly
+    // clipped ray contributes no hit, and consumes no root on replay.
+    pub(super) clipped_spots: Vec<usize>,
     pub replay: bool,
     pub value_only: bool,
     // Short-lived optical probes have no reported intercepts or AD replay.
@@ -144,6 +151,29 @@ impl Tape {
         self.scan_pos = 0;
         self.integration_nodes = 0;
         self.replay = true;
+        #[cfg(feature = "native-rayon")]
+        for lane in &mut self.spot_lanes {
+            lane.rewind()
+        }
+    }
+    #[cfg(feature = "native-rayon")]
+    pub(super) fn spot_lanes(&mut self, count: usize) -> Result<&mut [Tape]> {
+        if self.replay && self.spot_lanes.len() != count {
+            return Err(issue("NONSMOOTH", "Spot partition changed during replay"));
+        }
+        let value_only = self.value_only;
+        self.spot_lanes.resize_with(count, || Tape {
+            value_only,
+            ..Default::default()
+        });
+        Ok(&mut self.spot_lanes)
+    }
+    fn replayed(&self) -> bool {
+        #[cfg(feature = "native-rayon")]
+        if !self.spot_lanes.iter().all(Self::replayed) {
+            return false;
+        }
+        self.pos == self.records.len() && self.scan_pos == self.scans.len()
     }
     // A single spoke can contain multiple intervals. Check the actual
     // integration node count over all fields, wavelengths and configurations.
@@ -157,6 +187,11 @@ impl Tape {
         }
         Ok(())
     }
+    #[inline]
+    pub(super) fn peek(&self) -> Option<[f64; 4]> {
+        self.records.get(self.pos).copied()
+    }
+    #[inline]
     pub fn take(&mut self) -> Result<[f64; 4]> {
         self.pos += 1;
         self.records
@@ -164,6 +199,7 @@ impl Tape {
             .copied()
             .ok_or_else(|| issue("NONSMOOTH", "Trace order changed during derivative replay"))
     }
+    #[inline]
     pub fn push(&mut self, r: [f64; 4]) {
         // A pure value pass has no later derivative replay.
         if !self.value_only {
@@ -251,11 +287,7 @@ fn block<const N: usize, P: Problem>(
     }
     tape.rewind();
     let r = problem.run(&x, tape)?;
-    if r.active != out.active
-        || r.rows.len() != out.rows.len()
-        || tape.pos != tape.records.len()
-        || tape.scan_pos != tape.scans.len()
-    {
+    if r.active != out.active || r.rows.len() != out.rows.len() || !tape.replayed() {
         return Err(issue(
             "NONSMOOTH",
             "Active set, trace or result layout changed on replay",

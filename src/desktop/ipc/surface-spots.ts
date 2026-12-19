@@ -34,24 +34,30 @@ export function nativeSurfaceSpots(closed:()=>boolean, observed:(workers:number,
         const received=performance.now();
         if (closed()) throw new Error('Spot pool closed');
         const {backend,answers,rayonWorkersObserved:workers} = result;
+        // One wide field can run on multiple Rayon workers.
+        const totalRays=items.reduce((n,{job})=>n+(Number(job.surfaceRequest.rayCount)||0),0);
         if (backend!=='native-rust-surface-spot-rayon' || !Array.isArray(answers)
-            || answers.length!==items.length || !Number.isInteger(workers) || workers<1 || workers>items.length)
+            || answers.length!==items.length || !Number.isInteger(workers) || workers<1 || workers>Math.max(items.length,totalRays))
           throw new Error('Invalid native surface spot batch');
-        const values = items.map(({job},j) => {
-          const response = readSurfaceAnswer(answers[j],backend);
-          return packSurfaceSpot(job,readSurfaceSpot(job.surfaceRequest,job.metric,response));
-        });
         const gpuAimedRays=result.gpuAimedRays??0;
-        const count=items.reduce((total,{job})=>total+(Number(job.surfaceRequest.rayCount)||0),0);
-        if (!Number.isSafeInteger(gpuAimedRays) || gpuAimedRays<0 || gpuAimedRays>count ||
+        if (!Number.isSafeInteger(gpuAimedRays) || gpuAimedRays<0 || gpuAimedRays>totalRays ||
             (gpuAimedRays>0)!==(result.accelerator==='cubecl-cuda')) throw Error('Invalid pupil predictor receipt');
         const kernelMs=result.kernelMs??0;
         if (!Number.isFinite(kernelMs) || kernelMs<0) throw Error('Invalid trace duration');
+        // A failed chief at one field must not mark its neighbours as FAIL.
+        // Promise.all still rejects a failed trial in the optimizer.
+        const values = items.map(({job,reject},j)=>{
+          try {
+            const response = readSurfaceAnswer(answers[j],backend);
+            return packSurfaceSpot(job,readSurfaceSpot(job.surfaceRequest,job.metric,response));
+          } catch (error) { reject(error); return null; }
+        });
+        if (!values.some(Boolean)) continue;
         observed(workers,{gpuAimedRays,prepareMs:prepared-start,kernelMs,waitMs:Math.max(0,received-prepared-kernelMs)});
         if (gpuAimedRays) owner?.response('Pupil aiming',{backend,accelerator:result.accelerator});
         owner?.response(items[0].job.surfaceRequest.gradient ? 'Spot derivatives' : 'Spot tracing',
           {backend,rayonWorkersObserved:workers});
-        items.forEach((item,j)=>item.resolve(values[j]));
+        items.forEach(({resolve},j)=>{ if (values[j]) resolve(values[j]); });
       }
     } catch (error) {
       // Keep AIM_FAILED and its ray id intact for the optimizer's trial retry.

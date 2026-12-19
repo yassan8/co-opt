@@ -62,35 +62,75 @@ pub(super) fn at<const N: usize>(
     (f.v.x.is_finite() && f.hess_ok()).then_some(f)
 }
 
-#[inline]
-pub(super) fn conic<const N: usize>(x: D<N>, y: D<N>, c: D<N>, k: D<N>) -> Option<Jet2<N>> {
-    let r2 = x.x * x.x + y.x * y.x;
-    let beta = (1. + k.x) * (c.x * c.x);
+pub(super) struct Terms {
+    pub z: f64,
+    pub sx: f64,
+    pub sy: f64,
+    pub xx: f64,
+    pub xy: f64,
+    pub yy: f64,
+    pub q3: f64,
+    pub zc: f64,
+    pub zk: f64,
+    pub sk: f64,
+}
+#[inline(always)]
+pub(super) fn terms(x: f64, y: f64, c: f64, k: f64) -> Option<Terms> {
+    let r2 = x * x + y * y;
+    let beta = (1. + k) * (c * c);
     let q = (1. - beta * r2).sqrt();
     // Leave the edge of the conic and its diagnostics to the general evaluator.
     if !(q > 1e-6 && q.is_finite()) {
         return None;
     }
     let inv = 1. / (1. + q);
-    let num = c.x * r2;
+    let num = c * r2;
     let z = num * inv;
     // Keep the operation order of Jet2::div for the reported slopes.
     let slope =
-        |u: f64| c.x * (u + u) * inv + num * (-(inv * inv) * ((0.5 / q) * (-(beta * (u + u)))));
-    let (sx, sy) = (slope(x.x), slope(y.x));
+        |u: f64| c * (u + u) * inv + num * (-(inv * inv) * ((0.5 / q) * (-(beta * (u + u)))));
+    let (sx, sy) = (slope(x), slope(y));
 
     // The gradient is (c/q) [x,y]. Its spatial Jacobian is a scaled identity
     // plus c*beta/q^3 [x,y]^T [x,y]. Differentiating the vertex branch
     // directly also works for c=0, k=-1 and for hits on either axis.
     let q3 = 1. / (q * q * q);
-    let slope0 = c.x / q;
-    let h = c.x * beta * q3;
-    let xx = slope0 + h * x.x * x.x;
-    let xy = h * x.x * y.x;
-    let yy = slope0 + h * y.x * y.x;
+    let slope0 = c / q;
+    let h = c * beta * q3;
+    let xx = slope0 + h * x * x;
+    let xy = h * x * y;
+    let yy = slope0 + h * y * y;
     let zc = r2 * inv / q;
-    let zk = 0.5 * c.x * z * z / q;
-    let sk = 0.5 * c.x * c.x * c.x * r2 * q3;
+    let zk = 0.5 * c * z * z / q;
+    let sk = 0.5 * c * c * c * r2 * q3;
+    Some(Terms {
+        z,
+        sx,
+        sy,
+        xx,
+        xy,
+        yy,
+        q3,
+        zc,
+        zk,
+        sk,
+    })
+}
+
+#[inline]
+pub(super) fn conic<const N: usize>(x: D<N>, y: D<N>, c: D<N>, k: D<N>) -> Option<Jet2<N>> {
+    let Terms {
+        z,
+        sx,
+        sy,
+        xx,
+        xy,
+        yy,
+        q3,
+        zc,
+        zk,
+        sk,
+    } = terms(x.x, y.x, c.x, k.x)?;
     let mut f = Jet2 {
         v: D::constant(z),
         x: D::constant(sx),

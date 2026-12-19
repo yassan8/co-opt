@@ -1,4 +1,5 @@
-//! Offline numerical diagnostics. One JSON request per input line. Timings
+//! Offline numerical diagnostics. One JSON request per input line, or
+//! a spot batch (one JSON array) when built with native-rayon. Timings
 //! include compilation of the optical model and conversion to result rows.
 //! Parsing the input bytes, writing them and process startup are excluded.
 use serde_json::{json, Value};
@@ -24,25 +25,42 @@ fn main() -> io::Result<()> {
             continue;
         }
         let req: Value = serde_json::from_str(&line)?;
-        let run = || surface_origins::surface_v1::execute(black_box(&req));
+        let run = || {
+            #[cfg(feature = "native-rayon")]
+            if let Some(jobs) = req.as_array() {
+                let (answers, observed, _) =
+                    surface_origins::surface_v1::spot_batch(black_box(jobs), None);
+                return (Value::Array(answers), observed);
+            }
+            (surface_origins::surface_v1::execute(black_box(&req)), 1)
+        };
         for _ in 0..warm {
             black_box(run());
         }
         let mut elapsed = Vec::with_capacity(trials);
         let mut result = Value::Null;
+        let mut workers = Vec::with_capacity(trials);
         for _ in 0..trials {
             let start = Instant::now();
-            let sample = run();
+            let (sample, observed) = run();
             elapsed.push(start.elapsed().as_secs_f64() * 1e3);
             if !result.is_null() && sample != result {
                 return Err(io::Error::other("non-repeatable result"));
             }
+            workers.push(observed);
             result = sample;
         }
-        elapsed.sort_by(f64::total_cmp);
-        let p95 = elapsed[(95 * trials).div_ceil(100) - 1];
-        let median = (elapsed[(trials - 1) / 2] + elapsed[trials / 2]) / 2.;
-        let reply = json!({"result":result,"trials":trials,"warmup":warm,"medianMs":median,"p95Ms":p95,"timesMs":elapsed,"threads":1,"cpu":"native"});
+        let mut times = elapsed.clone();
+        times.sort_by(f64::total_cmp);
+        let p95 = times[(95 * trials).div_ceil(100) - 1];
+        let median = (times[(trials - 1) / 2] + times[trials / 2]) / 2.;
+        // Keep the single-request schema and sorting unchanged. For a
+        // batch, pair each sample with the worker count in execution order.
+        let mut reply = json!({"result":result,"trials":trials,"warmup":warm,"medianMs":median,"p95Ms":p95,"timesMs":times,"threads":workers.iter().max(),"cpu":"native"});
+        if cfg!(feature = "native-rayon") && req.is_array() {
+            reply["timesMs"] = json!(elapsed);
+            reply["workersPerTrial"] = json!(workers);
+        }
         serde_json::to_writer(&mut out, &reply)?;
         writeln!(&mut out)?;
         out.flush()?

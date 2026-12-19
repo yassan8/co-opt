@@ -59,6 +59,24 @@ pub struct Report {
     pub(super) last_residual: f64,
 }
 impl Report {
+    #[cfg(feature = "native-rayon")]
+    pub(super) fn merge(&mut self, other: &Self) {
+        if other.count > 0 {
+            self.worst = if self.count == 0 {
+                other.worst
+            } else {
+                self.worst.min(other.worst)
+            };
+            self.last_residual = other.last_residual;
+        }
+        self.count += other.count;
+        self.iterations += other.iterations;
+        self.max = self.max.max(other.max);
+        self.reseeds += other.reseeds;
+        self.reductions += other.reductions;
+        self.stop_recoveries += other.stop_recoveries;
+        self.front_shadows += other.front_shadows;
+    }
     pub fn meta(&self) -> Value {
         json!({"solves":self.count,"iterations":self.iterations,"initialGuessRetries":self.reseeds,"backtracks":self.reductions,"recoveredStopAims":self.stop_recoveries,"frontShadows":self.front_shadows,"maximumResidualMm":self.max,"minimumRcond":if self.count>0{Some(self.worst)}else{None}})
     }
@@ -96,6 +114,16 @@ fn error(s: &str) -> super::Issue {
 }
 // Factor the spatial constraint Jacobian after column equilibration.
 fn inverse(a: Mat, n: usize) -> Result<(Mat, f64)> {
+    // The overwhelmingly common stop solve has just two coordinates. Keep
+    // the same pivots and FP64 operation order as the coupled chief solve.
+    match n {
+        2 => equilibrated_inverse::<2>(a),
+        4 => equilibrated_inverse::<4>(a),
+        _ => Err(error("Invalid aim dimension")),
+    }
+}
+fn equilibrated_inverse<const N: usize>(a: Mat) -> Result<(Mat, f64)> {
+    let n = N;
     let mut scales = [0.; 4];
     let mut r = [[0.; 8]; 4];
     let mut norm = 0_f64;
@@ -296,9 +324,9 @@ impl<'a> Solver<'a> {
             accepted_predictions: 0,
         }
     }
-    // Boundary search and its derivative pass use independent tapes and
+    // Boundary searches, derivative blocks and ray chunks use independent tapes and
     // solver workspaces. Carry over only the numeric start for the same ray field.
-    pub(super) fn for_boundary<'b>(&self, sys: &'b System, x: &'b [D<4>]) -> Solver<'b> {
+    pub(super) fn fork<'b>(&self, sys: &'b System, x: &'b [D<4>]) -> Solver<'b> {
         let mut other = Solver::new(sys, x);
         other.joint_origin = self.joint_origin;
         other
@@ -318,26 +346,27 @@ impl<'a> Solver<'a> {
         let n = g.dim();
         // Discard intermediate traces unless an AD pass will replay them.
         self.scratch.value_only = tape.value_only;
-        let mut evaluate = |h: Four| -> Result<([D<4>; 4], f64)> {
+        let mut evaluate = |h: Four, trial: bool| -> Result<([D<4>; 4], f64)> {
             self.scratch.records.clear();
-            let fast = if g == Goal::Stop {
-                self.prefix
-                    .as_ref()
-                    .and_then(|p| p.residual(h, dir, target, &mut self.scratch))
-            } else {
-                None
+            let fast = match (g, self.prefix.as_ref()) {
+                (Goal::Stop, Some(p)) => {
+                    p.residual(h, dir, target, &mut self.scratch, trial.then_some(w))
+                }
+                _ => prefix::Probe::Retry,
             };
-            let z = if let Some(answer) = fast {
-                answer
-            } else {
-                self.scratch.records.clear();
-                w.residual(
-                    g,
-                    std::array::from_fn(|i| D::seed(h[i], i)),
-                    dir.map(D::constant),
-                    target.map(D::constant),
-                    &mut self.scratch,
-                )?
+            let z = match fast {
+                prefix::Probe::Ready(z) => z,
+                prefix::Probe::Miss => return Err(error("Trial misses the conic")),
+                prefix::Probe::Retry => {
+                    self.scratch.records.clear();
+                    w.residual(
+                        g,
+                        std::array::from_fn(|i| D::seed(h[i], i)),
+                        dir.map(D::constant),
+                        target.map(D::constant),
+                        &mut self.scratch,
+                    )?
+                }
             };
             let norm = z.iter().map(|a| a.x * a.x).sum::<f64>().sqrt();
             if !norm.is_finite() {
@@ -358,7 +387,7 @@ impl<'a> Solver<'a> {
             .filter(|_| g == Goal::Stop)
             .and_then(|[x, y]| {
                 let trial = [x, y, 0., 0.];
-                let response = evaluate(trial).ok()?;
+                let response = evaluate(trial, false).ok()?;
                 (response.1 <= 2e-7).then_some((trial, response))
             });
         #[cfg(feature = "native-rayon")]
@@ -366,10 +395,10 @@ impl<'a> Solver<'a> {
             h = trial;
             Ok(response)
         } else {
-            evaluate(h)
+            evaluate(h, false)
         };
         #[cfg(not(feature = "native-rayon"))]
-        let mut first = evaluate(h);
+        let mut first = evaluate(h, false);
         if first.is_err() && g != Goal::Height {
             let centre = w.guess(w.target([D::default(); 2]), dir.map(D::constant), g);
             for _ in 0..8 {
@@ -381,7 +410,7 @@ impl<'a> Solver<'a> {
                     break;
                 }
                 self.report.reseeds += 1;
-                first = evaluate(h);
+                first = evaluate(h, false);
                 if first.is_ok() {
                     break;
                 }
@@ -431,7 +460,7 @@ impl<'a> Solver<'a> {
             let mut next = None;
             for _ in 0..15 {
                 let t = std::array::from_fn(|i| h[i] - alpha * delta[i]);
-                if let Ok((f, q)) = evaluate(t) {
+                if let Ok((f, q)) = evaluate(t, true) {
                     if q < norm {
                         next = Some((t, f, q));
                         break;
@@ -702,6 +731,42 @@ mod tests {
         v["detectorPose"] = json!({"anglesRad":[0.01,-0.02,0]});
         v["traceRayIds"] = json!([0]);
         v
+    }
+    #[test]
+    fn reject_only_a_certified_backtrack_outside_the_vertex_sheet() {
+        let mut v = aimed();
+        v["surfaces"][0]["pose"] = json!({});
+        v["surfaces"][0]["shape"] =
+            json!({"version":1,"kind":"graph","base":{"kind":"conic","c":0.1,"k":0.}});
+        v["surfaces"][1]["pose"] = json!({"originMm":[0.,0.,12.]});
+        let mut book = Book::default();
+        let sys = System::read(&mut book, &v).unwrap();
+        let work = book.values::<4>();
+        let l = Layout::new(&sys, &work);
+        let p = Prefix::new(&l).unwrap();
+        let d = values(unit([0., 0.03, 1.].map(D::<4>::constant)).unwrap());
+        let h = [12., 0., 0., 0.];
+        let mut tape = Tape::values();
+        assert!(matches!(
+            p.residual(h, d, [0.; 2], &mut tape, Some(&l)),
+            prefix::Probe::Miss
+        ));
+        assert!(matches!(
+            p.residual(h, d, [0.; 2], &mut tape, None),
+            prefix::Probe::Retry
+        ));
+        let err = l.residual(
+            Goal::Stop,
+            h.map(D::constant),
+            d.map(D::constant),
+            [D::default(); 2],
+            &mut tape,
+        );
+        assert_eq!(err.err().unwrap().code, "NO_HIT");
+        assert!(matches!(
+            p.residual([0.; 4], d, [0.; 2], &mut tape, Some(&l)),
+            prefix::Probe::Ready(_)
+        ));
     }
     #[test]
     fn two_coordinate_solver_preserves_launch_and_every_recorded_partial() {

@@ -512,6 +512,49 @@ pub(super) enum TraceTarget {
     Power,
 }
 impl System {
+    // Both compact and full traces obey exactly the same moving-rim convention.
+    #[inline]
+    fn blocked<const N: usize>(
+        &self,
+        idx: usize,
+        target: Option<TraceTarget>,
+        x: &[D<N>],
+        point: V<N>,
+        distance: f64,
+        path: &mut Path<N>,
+    ) -> bool {
+        let surface = &self.faces[idx];
+        let id = &surface.shape.id;
+        if let Some(ap) = &surface.aperture {
+            let clearance = ap.limit(point, x);
+            // The spot solver ties a conventional ring to the stop
+            // radius. Its outermost nodes stay on the moving rim.
+            // All unrelated aperture boundaries remain nonsmooth.
+            let aim_tol = 4e-12 + 2e-13 * x[ap.outer].x;
+            let rim = matches!(target, Some(TraceTarget::Spot(_)))
+                && self.stop.as_ref().is_some_and(|s| s.at == idx)
+                && x[ap.outer].x == x[self.radius].x
+                && clearance.abs() <= aim_tol
+                && ((point[0].x - ap.center[0]).hypot(point[1].x - ap.center[1]) - x[ap.outer].x)
+                    .abs()
+                    <= aim_tol;
+            let tolerance = if rim || matches!(target, Some(TraceTarget::Power)) {
+                aim_tol
+            } else {
+                0.
+            };
+            if clearance.abs() <= surface.range.tol(distance) && !rim {
+                path.singular = Some(
+                    issue("NONSMOOTH", "Ray on aperture boundary").at("surfaceId", id.as_str()),
+                )
+            }
+            if clearance < -tolerance {
+                path.blocked = Some(id.clone());
+                return true;
+            }
+        }
+        false
+    }
     pub(super) fn follow<const N: usize>(
         &self,
         x: &[D<N>],
@@ -577,6 +620,52 @@ impl System {
             {
                 path.blocked = Some(id.clone());
                 return Ok(path);
+            }
+            if !collect
+                && probe.is_none()
+                && matches!(target, Some(TraceTarget::Face(_) | TraceTarget::Spot(_)))
+                && surface.default_range
+                && surface.aim_reference.is_none()
+                && surface.shape.comps.is_empty()
+            {
+                use super::shape::Base;
+                let base = match surface.shape.base {
+                    Base::Conic { c, k } => Some((x[c], x[k])),
+                    Base::Plane => Some((D::default(), D::default())),
+                    _ => None,
+                };
+                if let Some((c, k)) = base {
+                    let last = stop == Some(idx)
+                        || matches!(target,Some(TraceTarget::Spot(Some(i))) if i==idx);
+                    let next = surface.nout.map_or(medium, |i| x[i]);
+                    if let Some((advanced, t)) = super::intersect::compact::advance(
+                        &local,
+                        surface.range,
+                        c,
+                        k,
+                        if last { Action::Pass } else { surface.action },
+                        medium,
+                        next,
+                        tape,
+                    ) {
+                        if stop != Some(idx)
+                            && !ignore
+                            && self.blocked(idx, target, x, advanced.o, t, &mut path)
+                        {
+                            return Ok(path);
+                        }
+                        if last {
+                            path.xy = Some([advanced.o[0], advanced.o[1]]);
+                            return Ok(path);
+                        }
+                        medium = next;
+                        ray = Ray {
+                            o: f.world(advanced.o),
+                            d: f.dir_world(advanced.d),
+                        };
+                        continue;
+                    }
+                }
             }
             let mut fallback = None;
             if let (Some(z), Some(reference), Some(ap)) =
@@ -726,37 +815,8 @@ impl System {
                     }
                 }
             }
-            if !ignore {
-                if let Some(ap) = &surface.aperture {
-                    let clearance = ap.limit(e.p, x);
-                    // The spot solver ties a conventional ring to the stop
-                    // radius. Its outermost nodes stay on the moving rim.
-                    // All unrelated aperture boundaries remain nonsmooth.
-                    let aim_tol = 4e-12 + 2e-13 * x[ap.outer].x;
-                    let rim = matches!(target, Some(TraceTarget::Spot(_)))
-                        && self.stop.as_ref().is_some_and(|s| s.at == idx)
-                        && x[ap.outer].x == x[self.radius].x
-                        && clearance.abs() <= aim_tol
-                        && ((e.p[0].x - ap.center[0]).hypot(e.p[1].x - ap.center[1])
-                            - x[ap.outer].x)
-                            .abs()
-                            <= aim_tol;
-                    let tolerance = if rim || matches!(target, Some(TraceTarget::Power)) {
-                        aim_tol
-                    } else {
-                        0.
-                    };
-                    if clearance.abs() <= surface.range.tol(e.t.x) && !rim {
-                        path.singular = Some(
-                            issue("NONSMOOTH", "Ray on aperture boundary")
-                                .at("surfaceId", id.as_str()),
-                        )
-                    }
-                    if clearance < -tolerance {
-                        path.blocked = Some(id.clone());
-                        return Ok(path);
-                    }
-                }
+            if !ignore && self.blocked(idx, target, x, e.p, e.t.x, &mut path) {
+                return Ok(path);
             }
             if matches!(target,Some(TraceTarget::Spot(Some(i))) if i==idx) {
                 path.xy = Some([e.p[0], e.p[1]]);

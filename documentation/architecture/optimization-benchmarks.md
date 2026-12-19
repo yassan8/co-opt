@@ -126,3 +126,11 @@ npm run diag:optimizer-run -- --model "Examples/Double Gauss Optimization Start.
 - Web版では独立な視野・波長を光線数と像高の大きい順に割り当てる。処理時間にばらつきがあるため、空いたWorkerが次を引き受け、集計は元の順序を守る。[並列機械のスケジューリング](https://perso.ens-lyon.fr/frederic.vivien/Enseignement/Master2-2013-2014/01-parallel-scheduling.pdf#page=2)を参考にした。
 - [Optilandの最適化ガイド](https://docs.optiland.org/optimization_guide.html)を参考に視野・波長の一括計算と重複評価の削減を行った。LM系と座標降下法では同じ実行内でWorkerを再利用する。座標降下法では候補を適用するまで基準値を再利用する。AL-GNで扱える残差は自動微分し、[Ceresの解説](https://ceres-solver.readthedocs.io/latest/nnls_solving.html)を参考に列の感度を減衰に反映した。[OpTaliXの公開解説](https://www.optenso.com/optix/ex_opt.html)は制約処理の比較に用いた。
 - Optiland 0.6.3標準のSLSQPは固定画角・固定像面で10反復235.45秒。別にOptilandの光線追跡、独自の照準、SciPy SLSQPで実像高・通過瞳・近軸合焦をそろえると、300秒で3回採択、評価値1859.889354から1855.470433。co-optは同じ光学条件で10反復11.33秒、1850.687238。後者の比較では両側からDISTを外し、24条件のRMS半径を互いの処方で再計算して0.01 µm以内で照合した。微分法、変数、並列度と終了時点が異なるため速度比にはしない。
+
+## スポットの並列性能を切り分ける
+
+Webの最適化は同じRust計算を最大6個のWorkerに割り当てる。Desktopの最適化と評価表の再計算では、最大24件の視野・波長条件を1回で送る。4,096本を超える条件を含む場合は8件まで。Native Rustは256本以上の条件を128本単位に分け、各区間で独立に絞りを照準する。主光線の解は同じ視野内だけで共有する。遮光、特異点、最初に失敗した光線番号は入力順で集める。RMSと微分の加算順も固定する。
+
+[計算単体の試験](../../rust-wasm/examples/surface_probe.rs)には、バージョン1の `spotRequirement` 要求を複数まとめた1行のJSON配列を標準入力で渡す。勾配指定の有無を分ける。`cargo run --release --manifest-path rust-wasm/Cargo.toml --example surface_probe --features native-rayon -- 5 1` で予熱1回の後5回測定する。`RAYON_NUM_THREADS` を1、物理コア数、論理プロセッサ数と変え、実測の `workersPerTrial` と `timesMs`、応答全体の一致を確認する。`threads` は測定中に使った最大数。入力JSONの解析、出力の書き込み、アプリの描画は含めない。
+
+本番に近い試験では計算時間と開始から最良処方の反映までの時間を分ける。比較対象は同じモデル、制約、初期値、計算法、瞳点、反復数で、採択数と最終値を併記する。1スレッドのNative、Rayon、1個のWorker、通常のWorker群を区別する。実行順による差を抑えるため、複数回の順序を入れ替え、バックグラウンドのビルド中に計時しない。
