@@ -34,7 +34,8 @@ import { applyLayoutVisibility, layoutVisibilityEvent, layoutVisibilityKey, read
 import { hasAutoRadii } from '../../data/auto-aperture';
 import { opticalSubsystems, primaryTraceRows, subsystemColors, surfaceIdentity } from '../../data/optical-subsystems';
 import { layoutRayInputs } from './subsystem-layout-rays';
-import { GlassEditor, openGlass, useGlassCatalog } from './GlassEditor';
+import { openGlass, useGlassCatalog } from './GlassEditor';
+import { LensGlassCatalog } from './LensGlassCatalog';
 import { glassRevision } from '../../data/glass';
 import { uiText, useUiLanguage, setUiLanguage, updateDocumentLanguage } from '../shared/ui-language';
 import { decimalPlaces, setEditorDecimalPlaces, useEditorDecimalPlaces } from '../shared/editor-number-display';
@@ -14878,7 +14879,7 @@ const collectLegacyCrossRays = async (
                   ) : aux.id === 'analysis-sag' ? (
                     <Suspense fallback={null}><SurfaceSag /></Suspense>
                   ) : aux.id === 'glass-editor' ? (
-                    <GlassEditor issues={glassCatalog.issues} version={glassCatalog.version} close={() => closeMdiAuxWindow(aux.id)} />
+                    <LensGlassCatalog issues={glassCatalog.issues} version={glassCatalog.version} close={() => closeMdiAuxWindow(aux.id)} />
                   ) : aux.id === 'optimizer-debug' ? (
                     <OptimizerDiagnosticsPane />
                   ) : isSystemConsoleWindow ? (

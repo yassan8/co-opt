@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { numericAbbe } from '../../../data/lens-medium';
 import { editConfigurationLensValue, lensValueScope, lensFieldLabels, lensFields, lensValue, parseLensValue, poseLensFields, supportsLensField, type LensField } from '../../../data/configuration-lens-values';
 import { editPrescriptionSurface, opticalSubsystems, prescriptionPoseFields, prescriptionValue, type PrescriptionField } from '../../../data/optical-subsystems';
 import { cellControl } from '../../../data/lens-cell-controls';
@@ -53,7 +54,8 @@ export function ConfigurationLensValues({project}: {project:SystemConfiguration}
           const address=face.row && group?.source==='rows'?{config,group,row:face.row,field:key}:undefined;
           const scope=face.row && lensValueScope(face.row,key);
           const rule=face.row && cellControl(face.row,key);
-          signatures.push(JSON.stringify([value,scope,rule,face.number]));
+          const vd = key==='material' && face.row ? numericAbbe(face.row) : undefined;
+          signatures.push(JSON.stringify([value,scope,rule,face.number,vd]));
           const options:Partial<SheetCell>=key==='order'?{choices:['0','1']}:key==='material'?{}:
             {numeric:true,normalize:text=>numberValue(text,key==='thickness'||key.startsWith('radius'))};
           return {...options,value,address,scopeLabel:[face.number!==anchor.number?'S'+face.number:'',scope && uiText(scope==='common'?'Common value':'This configuration only')].filter(Boolean).join(' ') || undefined,

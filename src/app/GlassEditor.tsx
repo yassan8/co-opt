@@ -20,6 +20,8 @@ import {
   serializePersonal,
   parsePersonal,
   glassRevision,
+  glassReference,
+  nearbyGlasses,
   catalogMaterialName,
 } from '../../data/glass';
 import { fileLimit, markDuplicates, type Preview } from '../../data/glass-import';
@@ -32,6 +34,10 @@ export function openGlass() {
 function useText() {
   const language = useUiLanguage();
   return (ja: string, en: string) => (language === 'ja' ? ja : en);
+}
+function signedDelta(delta:number, digits:number) {
+  const magnitude = Math.abs(delta).toFixed(digits);
+  return (Number(magnitude)===0 ? '' : delta>0 ? '+' : '−') + magnitude;
 }
 const formatWave = (x: number) => String(Number(x.toPrecision(10)));
 function draft(g?: Glass) {
@@ -59,7 +65,9 @@ function readDraft(d: ReturnType<typeof draft>) {
     coefficients: parseCoefficients(d.coefficients),
   });
 }
-export function GlassEditor({ close, issues, version, onPick }: {
+export function GlassEditor({ close, issues, version, onPick, source, onAssign }: {
+  source?: {material:string; abbe?:number; label?:string};
+  onAssign?: (name:string, anchor:DOMRect)=>void;
   close: () => void; issues: string[]; version: number; onPick?: (name: string) => void;
 }) {
   const t = useText();
@@ -88,15 +96,28 @@ export function GlassEditor({ close, issues, version, onPick }: {
   }, []);
   const personal = useMemo(personalGlasses, [version]);
   const all = useMemo(() => [...personal, ...builtins], [personal]);
+  const [near, setNear] = useState(true);
+  const [localReference, setLocalReference] = useState('');
+  const reference = useMemo(()=>glassReference(localReference || source?.material || '',source?.abbe),
+    [localReference,source?.material,source?.abbe,version]);
+  const pick = onPick ?? (reference && !localReference ? onAssign : undefined);
+  const ranked = near && !!reference;
+  const ordered = useMemo(()=>ranked ? nearbyGlasses(reference) : all,[ranked,reference,all]);
+  useEffect(()=>{
+    setPage(0);
+    select('');
+    setNear(true);
+    setLocalReference('');
+  },[source?.label,source?.material,source?.abbe]);
   const found = useMemo(
     () =>
-      all.filter(
+      ordered.filter(
         (g) =>
           (!mine || g.personal) &&
           (!maker || g.manufacturer === maker) &&
           glassKey(g).includes(normalized(filter)),
       ),
-    [all, maker, mine, filter],
+    [ordered, maker, mine, filter],
   );
   const visiblePage = Math.min(page, Math.max(0, Math.ceil(found.length / 100) - 1));
   const items = found.slice(visiblePage * 100, visiblePage * 100 + 100);
@@ -123,6 +144,7 @@ export function GlassEditor({ close, issues, version, onPick }: {
     cancel();
     setMaker('');
     setMine(true);
+    setNear(false);
     setFilter('');
     setPage(focus ? Math.floor(entries.indexOf(focus) / 100) : 0);
     select(focus ? glassKey(focus) : '');
@@ -457,30 +479,50 @@ export function GlassEditor({ close, issues, version, onPick }: {
                 select('');
               })}
             </div>
-            {onPick && <div className="gc-bar gc-pick">
-              <span>{t('行をダブルクリックして値欄に入力', 'Double-click a row to fill the material field')}</span>
-              <button type="button" className="gc-primary" disabled={!target}
-                onClick={()=>target && onPick(catalogMaterialName(target))}>{t('選択した硝材を使う','Use selected glass')}</button>
+            {(reference || onPick) && <div className="gc-bar gc-pick">
+              {reference ? <>
+                <label className="gc-proximity" title={reference.vd===undefined
+                  ? t('アッベ数未指定のため屈折率の差だけで並べます。','No Abbe number. Sorted by index difference only.')
+                  : t('nd と νd の差をカタログ全体の各範囲で割り、和が小さい順に表示します。',
+                      'Sort by the sum of absolute nd and νd differences scaled by their catalog ranges.')}>
+                  <input type="checkbox" checked={near} onChange={e=>{setNear(e.target.checked);setPage(0);select('');}}/>
+                  {reference.vd===undefined ? t('nd の近い順','Closest nd') : t('近い順','Closest first')}
+                </label>
+                <span className="gc-reference">
+                  {source?.label && !localReference && <b>{source.label}　</b>}
+                  {reference.glass && <b>{catalogMaterialName(reference.glass)}　</b>}
+                  nd {reference.nd.toFixed(6)}　νd {reference.vd?.toFixed(2) ?? t('未指定','unspecified')}
+                </span>
+                {localReference && <button type="button" onClick={()=>{setLocalReference('');setPage(0);select('');}}>
+                  {t('基準を解除','Clear reference')}
+                </button>}
+              </> : <span>{t('行をダブルクリックして値欄に入力', 'Double-click a row to fill the material field')}</span>}
+              {pick && <button type="button" className="gc-primary" disabled={!target}
+                onClick={e=>target && pick(catalogMaterialName(target),e.currentTarget.getBoundingClientRect())}>
+                {onPick ? t('選択した硝材を使う','Use selected glass') : t(source.label+' の媒質に…','Use for '+source.label+'…')}
+              </button>}
             </div>}
-            <div className="gc-grid">
-              <div className="gc-scroll" key={page + filter + maker + mine}>
+            <div className="gc-grid" data-near={ranked || undefined}>
+              <div className="gc-scroll" key={[page,filter,maker,mine,ranked,reference?.nd,reference?.vd,reference?.glass?.name].join('/')}>
                 <table>
                   <thead>
                     <tr>
                       <th>{glass}</th>
                       <th>{manufacturer}</th>
                       <th>nd</th>
-                      <th>Vd</th>
+                      <th>νd</th>
+                      {ranked && <th>Δnd</th>}
+                      {ranked && reference.vd!==undefined && <th>Δνd</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {items.map((g) => (
                       <tr key={glassKey(g)} aria-selected={target === g} onClick={() => select(glassKey(g))}
-                        onDoubleClick={onPick ? () => onPick(catalogMaterialName(g)) : undefined}
+                        onDoubleClick={pick ? e => pick(catalogMaterialName(g),e.currentTarget.getBoundingClientRect()) : undefined}
                         onKeyDown={e=>{
-                          if(onPick && e.key==='Enter' && !e.nativeEvent.isComposing) {
+                          if(pick && e.key==='Enter' && !e.nativeEvent.isComposing) {
                             e.preventDefault();
-                            onPick(catalogMaterialName(g));
+                            pick(catalogMaterialName(g),e.currentTarget.getBoundingClientRect());
                           }
                         }}>
                         <td>
@@ -492,6 +534,8 @@ export function GlassEditor({ close, issues, version, onPick }: {
                         </td>
                         <td>{g.nd.toFixed(6)}</td>
                         <td>{g.vd.toFixed(2)}</td>
+                        {ranked && <td>{signedDelta(g.nd-reference.nd,6)}</td>}
+                        {ranked && reference.vd!==undefined && <td>{signedDelta(g.vd-reference.vd,2)}</td>}
                       </tr>
                     ))}
                   </tbody>
@@ -509,6 +553,10 @@ export function GlassEditor({ close, issues, version, onPick }: {
                     <p>
                       {formatWave(target.min)} – {formatWave(target.max)} µm　·　{formulaLabels[target.formula]}
                     </p>
+                    {!onPick && (!reference || localReference) && <button type="button" onClick={()=>{
+                      setLocalReference(catalogMaterialName(target));
+                      setFilter('');setMaker('');setMine(false);setNear(true);setPage(0);select('');
+                    }}>{t('この硝材に近い順','Find similar glasses')}</button>}
                     <DispersionEquation glass={target} />
                     {target.coefficients.length > 0 && (
                       <details>

@@ -1,3 +1,4 @@
+import { numericAbbe } from './lens-medium';
 import { migrateLensLimits, type LensLimits } from './lens-constraints';
 import { asphereFamily, lensValue, poseLensFields, type LensField } from './configuration-lens-values';
 import { displaySurfaceNumber, opticalSubsystems, surfaceIdentity, type RowSubsystem } from './optical-subsystems';
@@ -5,7 +6,7 @@ import { prescriptionRowOwner } from '../optimization/design-variables';
 import type { Configuration } from './table-configuration';
 
 type Row = RowSubsystem['rows'][number];
-const gapFields = ['thickness', 'material', 'rindex', 'Ref Index', 'abbe', 'Abbe', 'optimizeT', 'optimizeMaterial', 'optimizeRI', 'optimizeAbbe', '__commandParaxialFocus', '__cooptGapThickness'];
+const gapFields = ['thickness', 'material', 'rindex', 'Ref Index', 'abbe', 'Abbe', 'vd', 'Vd', 'refIndex', 'ref index', 'optimizeT', 'optimizeMaterial', 'optimizeRI', 'optimizeAbbe', '__commandParaxialFocus', '__cooptGapThickness'];
 const sagFields = ['radius', 'radiusX', 'radiusY', 'axis', 'qconOffset', 'qcon_offset', 'coef0', ...Array.from({length:10}, (_,i) => 'coef' + (i+1))];
 const signed = new Set(sagFields);
 
@@ -61,9 +62,10 @@ function reverseFace(face: Row, gap: Row, slot: Row) {
     if (family && family !== asphereFamily(row)) continue;
     const field = fieldName as LensField;
     const value = lensValue(row,field);
-    if (value === lensValue(face,field)) continue;
-    const stored = state as {common:number|string;override?:number|string};
-    if (value === stored.common) delete stored.override;
+    const vd = field==='material' ? numericAbbe(row) : undefined;
+    if (value === lensValue(face,field) && (field!=='material' || vd===numericAbbe(face))) continue;
+    const stored = state as {common:number|string;override?:number|string;commonAbbe?:number};
+    if (value === stored.common && vd === stored.commonAbbe) delete stored.override;
     else stored.override = value;
   }
   return row;

@@ -1,3 +1,4 @@
+import { numericAbbe, numericIndex } from '../../../data/lens-medium';
 import { displaySurfaceNumber } from '../../../data/optical-subsystems';
 import { useEffect, useId, useRef, useState } from 'react';
 import { uiText } from '../../shared/ui-language';
@@ -192,7 +193,10 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
           const canAuto=address && !address.config.metadata?.locked && mode!=='S' &&
             (mode==='A' || !cell.readOnly) && canAutoRadius(address.group,address.row,address.field);
           const issue=rule?.mode==='A' && rule.issue;
-          const original=cell.display??cell.value;
+          const isIndex=address?.field==='material' && numericIndex(cell.value)!==undefined;
+          const abbe=isIndex ? numericAbbe(address.row,cell.value) : undefined;
+          const mediumHint=isIndex ? uiText('Refractive index nd')+' '+cell.value+' · '+uiText('Abbe number νd')+' '+(abbe??'—') : undefined;
+          const original=abbe!==undefined ? cell.value+' / '+abbe : cell.display??cell.value;
           const displayed=cell.coordinates && digits!==null
             ? cell.coordinates.map(v=>displayEditorNumber(String(v),digits)).join(', ')
             : cell.numeric ? displayEditorNumber(original,digits,cell.coefficient) : original;
@@ -213,8 +217,8 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
             onFocus={e=>{if(onMoveRow && selectedRow<0 && e.target===e.currentTarget) setActive(p);}}
             data-column={headings[c]} data-auto-issue={issue || undefined}
             aria-keyshortcuts={edit?undefined:canToggle?(canAuto?'V A':'V'):canAuto?'A':undefined}
-            title={[displayed!==raw?raw:undefined,cell.hint,hint,issue,canAuto?uiText('A toggles automatic clear radius'):undefined,canToggle?uiText('V toggles the optimization variable'):undefined].filter(Boolean).join('\n')||undefined}
-            aria-selected={inRange(r,c)} aria-readonly={!!cell.readOnly} aria-description={[cell.hint,cell.scopeLabel,issue,rule && uiText(rule.mode==='V'?'Optimization variable':rule.mode==='A'?'A · Auto radius':rule.kind==='focus'?'Paraxial focus solve':'Pickup solve')].filter(Boolean).join(' ') || undefined}
+            title={[displayed!==raw?raw:undefined,mediumHint,cell.hint,hint,issue,canAuto?uiText('A toggles automatic clear radius'):undefined,canToggle?uiText('V toggles the optimization variable'):undefined].filter(Boolean).join('\n')||undefined}
+            aria-selected={inRange(r,c)} aria-readonly={!!cell.readOnly} aria-description={[mediumHint,cell.hint,cell.scopeLabel,issue,rule && uiText(rule.mode==='V'?'Optimization variable':rule.mode==='A'?'A · Auto radius':rule.kind==='focus'?'Paraxial focus solve':'Pickup solve')].filter(Boolean).join(' ') || undefined}
             data-value-scope={edit?undefined:cell.scopeLabel} className={selected?'is-active':''}
             onMouseDown={e=>{
               if(e.button!==0||edit)return;

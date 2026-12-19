@@ -1,3 +1,4 @@
+import { numericAbbe, numericIndex, setLensMedium } from './lens-medium';
 import { apertureFieldApplies, apertureHalfSize, isApertureField, type ApertureField } from './lens-aperture';
 import { higherTermsKey, polynomialFamily, setPolynomialCoefficient } from '../optical/asphere-polynomial.ts';
 import { opticalSubsystems, surfaceIdentity, type RowSubsystem } from './optical-subsystems';
@@ -18,7 +19,9 @@ export const lensFieldLabels: Partial<Record<LensField,string>> = {
   tiltX:'Tilt X (deg)',tiltY:'Tilt Y (deg)',tiltZ:'Tilt Z (deg)',order:'Transform order',
 };
 
-type StoredValue = { common: LensValue; override?: LensValue };
+// The override's effective Abbe number is on the row. Keep the common
+// number as well so resetting an override restores the whole medium.
+type StoredValue = { common: LensValue; override?: LensValue; commonAbbe?: number };
 type LensRow = RowSubsystem['rows'][number];
 export { surfaceIdentity };
 
@@ -85,7 +88,7 @@ export function lensValueScope(row: LensRow, field: LensField): 'override'|'comm
   return state && state.override===undefined ? 'common' : 'override';
 }
 
-export function editConfigurationLensValue(project: SystemConfiguration, target: LensTarget, field: LensField, scope: LensScope, value?: LensValue, configId=project.activeConfigId) {
+export function editConfigurationLensValue(project: SystemConfiguration, target: LensTarget, field: LensField, scope: LensScope, value?: LensValue, configId=project.activeConfigId, abbe?: number | null) {
   if (!lensFields.includes(field) && !/^A\d+$/.test(field)) throw Error('Unsupported lens field.');
   if (scope!=='reset' && field==='order' && value!==0 && value!==1) throw Error('Transform order must be 0 or 1.');
   if (scope !== 'reset' && ((isApertureField(field) && !(Number(value) > 0))
@@ -106,23 +109,41 @@ export function editConfigurationLensValue(project: SystemConfiguration, target:
   const controlKey=(fieldFamily(active.row,field) ? fieldFamily(active.row,field)+':' : '')+field;
   if(active.row.lensCellControls?.[controlKey]?.mode==='A') throw Error('A の開口半径は光線追跡で決まります。入力するには固定に戻してください。');
   if(active.row.lensCellControls?.[controlKey]?.mode==='S') throw Error('S の値は参照面から計算します。値を入力するには固定に戻してください。');
-  const common = members.map(({row})=>lensValueState(row,field)?.common).find(v=>v!==undefined) ?? lensValue(active.row,field);
+  const owner = members.find(({row})=>lensValueState(row,field)?.common!==undefined) ?? active;
+  const shared = lensValueState(owner.row,field);
+  const common = shared?.common ?? lensValue(active.row,field);
   const nextCommon = scope==='common' ? value! : common;
+  const medium = field==='material';
+  if (abbe != null && (!medium || !numericIndex(value) || !(abbe>0) || !Number.isFinite(abbe))) {
+    throw Error('Invalid Abbe number.');
+  }
+  const commonAbbe = medium ? shared?.commonAbbe ??
+    (shared?.override===undefined ? numericAbbe(owner.row,common) : undefined) : undefined;
+  // Inline edits of a numeric index retain its dispersion. An explicit blank clears it.
+  const inputAbbe = medium && numericIndex(value) ? (abbe===undefined ? numericAbbe(active.row) : abbe ?? undefined) : undefined;
+  const nextCommonAbbe = scope==='common' ? inputAbbe : commonAbbe;
   for (const member of members) {
     const {row,config} = member;
     if(['S','A'].includes(row.lensCellControls?.[controlKey]?.mode)) continue;
     const previous = lensValue(row,field);
     const saved = lensValueState(row,field);
     // Existing unequal prescriptions start as overrides without changing their effective values.
-    let override = saved ? saved.override : previous===common ? undefined : previous;
+    const previousAbbe = medium ? numericAbbe(row,previous) : undefined;
+    let override = saved ? saved.override : previous===common && previousAbbe===commonAbbe ? undefined : previous;
     if (member===active && scope==='override') override = value;
     if (member===active && scope==='reset') override = undefined;
     const next = override ?? nextCommon;
-    if ((next!==previous || !saved && member===active) && config.metadata?.locked) throw Error('An affected configuration is locked.');
+    const nextAbbe = override===undefined ? nextCommonAbbe : member===active && scope==='override' ? inputAbbe : previousAbbe;
+    const changed = next!==previous || nextAbbe!==previousAbbe;
+    if ((changed || !saved && member===active) && config.metadata?.locked) throw Error('An affected configuration is locked.');
     row.configurationSurfaceId = target.surfaceId;
-    row.configurationLensValues = {...row.configurationLensValues,[family+':'+field]:{common:nextCommon,...(override!==undefined?{override}:{})}};
-    if (next!==previous) {
-      if (field.startsWith('A')) setPolynomialCoefficient(row,Number(field.slice(1)),Number(next));
+    row.configurationLensValues = {...row.configurationLensValues,[family+':'+field]:{
+      common:nextCommon, ...(nextCommonAbbe!==undefined?{commonAbbe:nextCommonAbbe}:{}),
+      ...(override!==undefined?{override}:{})
+    }};
+    if (changed) {
+      if (medium) setLensMedium(row,String(next),nextAbbe);
+      else if (field.startsWith('A')) setPolynomialCoefficient(row,Number(field.slice(1)),Number(next));
       else row[field] = next;
       if (field === 'semidia') delete row.__cooptActualSemidia;
       if(field==='radiusY' && row.surfType==='Toric') row.radius=next;

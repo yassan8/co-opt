@@ -1,3 +1,4 @@
+import { numericIndex } from './lens-medium.ts';
 import upstream from './rii.generated.json' with { type: 'json' };
 import {
   derive,
@@ -261,6 +262,30 @@ export function findSimilarGlassesByNdVd(targetNd, targetVd, maxResults = 20) {
   if (targetNd <= 0 || targetNd >= 4) return [];
   if (targetVd <= 0) return [];
 
+  const n = Number(maxResults);
+  const limit = Number.isFinite(n) && n > 0 ? Math.floor(n) : 20;
+  return rankGlasses(targetNd,targetVd).slice(0,limit).map(({glass, ...match})=>match);
+}
+
+export type GlassReference = {nd: number; vd?: number; glass?: Glass};
+
+export function glassReference(material: string, abbe?: number): GlassReference | undefined {
+  const glass = findCatalogGlass(material);
+  const nd = glass?.nd ?? numericIndex(material);
+  if (!(nd > 1 && Number.isFinite(nd))) return;
+  const vd = glass?.vd ?? abbe;
+  return {nd, vd: vd > 0 && Number.isFinite(vd) ? vd : undefined, glass};
+}
+
+// Rank the same catalog used by the optimizer. Filters and paging are applied
+// afterwards, so narrowing a search never changes the relative distances.
+export function nearbyGlasses(reference: GlassReference): Glass[] {
+  return rankGlasses(reference.nd, reference.vd)
+    .filter(({glass, nd, vd}) => glass !== reference.glass && nd > 1 && vd > 0)
+    .map(({glass}) => glass);
+}
+
+function rankGlasses(targetNd: number, targetVd?: number) {
   const dbs = getAllGlassDatabases();
   let minNd = Infinity;
   let maxNd = -Infinity;
@@ -284,8 +309,8 @@ export function findSimilarGlassesByNdVd(targetNd, targetVd, maxResults = 20) {
   const ndRange = Number.isFinite(maxNd - minNd) && maxNd > minNd ? maxNd - minNd : 1;
   const vdRange = Number.isFinite(maxVd - minVd) && maxVd > minVd ? maxVd - minVd : 1;
 
-  /** @type {Array<{name:string, nd:number, vd:number, manufacturer:string, ndDiff:number, vdDiff:number, totalDiff:number}>} */
-  const out = [];
+  const out: Array<{glass:Glass; name:string; nd:number; vd:number; manufacturer:string;
+    ndDiff:number; vdDiff:number; totalDiff:number}> = [];
 
   for (const db of dbs) {
     if (!Array.isArray(db)) continue;
@@ -296,12 +321,12 @@ export function findSimilarGlassesByNdVd(targetNd, targetVd, maxResults = 20) {
       const vd = Number(glass.vd);
       if (!Number.isFinite(nd) || !Number.isFinite(vd)) continue;
       const ndDiff = nd - targetNd;
-      const vdDiff = vd - targetVd;
+      const vdDiff = targetVd === undefined ? 0 : vd - targetVd;
       const normalizedNdDiff = Math.abs(ndDiff) / ndRange;
       const normalizedVdDiff = Math.abs(vdDiff) / vdRange;
       const totalDiff = normalizedNdDiff + normalizedVdDiff;
       out.push({
-        name: catalogMaterialName(glass),
+        glass, name: catalogMaterialName(glass),
         nd,
         vd,
         manufacturer: glass.manufacturer || 'Unknown',
@@ -324,9 +349,7 @@ export function findSimilarGlassesByNdVd(targetNd, targetVd, maxResults = 20) {
 
     return a.name.localeCompare(b.name);
   });
-  const n = Number(maxResults);
-  const limit = Number.isFinite(n) && n > 0 ? Math.floor(n) : 20;
-  return out.slice(0, limit);
+  return out;
 }
 
 function __normalizeGlassNameForSearch(s) {

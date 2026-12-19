@@ -68,6 +68,8 @@ test('a single configuration can be renamed, saved and reopened',async({page})=>
   })).toBe(true);
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.isVisible()) await nav.click();
+  const pin=page.getByRole('button',{name:'ナビゲーターをピン留め',exact:true});
+  if(await pin.getAttribute('aria-pressed')!=='true') await pin.click();
   await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   await page.getByRole('button',{name:'構成比較',exact:true}).click();
   const row=page.locator('#config-order-list .config-order-row.active');
@@ -143,6 +145,8 @@ test('GUI and console share the zoom surface, overrides, and undo history',async
   await install(system);
   const navigator=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await navigator.count()) await navigator.first().click();
+  const pin=page.getByRole('button',{name:'ナビゲーターをピン留め',exact:true});
+  if(await pin.getAttribute('aria-pressed')!=='true') await pin.click();
   const leaf=(name:string)=>page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+name+'$')});
   const lde=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
   const showLde=async()=>{

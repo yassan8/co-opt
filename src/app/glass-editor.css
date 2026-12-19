@@ -21,6 +21,27 @@
   align-items: center;
   gap: 8px;
 }
+.glass-catalog .gc-pick {
+  gap: 6px 12px;
+  align-items: center;
+}
+.glass-catalog .gc-pick .gc-primary { margin-left: auto; }
+.glass-catalog .gc-proximity { display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
+.glass-catalog .gc-bar > label { display: inline-flex; align-items: center; gap: 5px; }
+.glass-catalog .gc-bar input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--ui-link, #135eb9);
+}
+.glass-catalog .gc-reference { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.glass-catalog .gc-grid[data-near] > .gc-scroll :is(td,th) {
+  padding-inline: 5px;
+  white-space: nowrap;
+}
+.glass-catalog .gc-grid[data-near] > .gc-scroll :is(td,th):nth-child(n+3) { text-align:right; }
+.glass-catalog .gc-grid[data-near] > .gc-scroll td:nth-child(n+5) { color:var(--ui-muted,#516580); }
+.glass-catalog .gc-grid[data-near] > .gc-scroll td:first-child button { min-width: 0; }
 .glass-catalog .gc-bar .gc-bar {
   margin-left: auto;
 }
@@ -153,6 +174,37 @@
   background: #fff5cc;
   border-color: #d5b668;
   color: #603c10;
+}
+.glass-catalog .gc-bar > input[type="search"] { width: min(170px, 45cqw); }
+.glass-catalog .gc-bar > select { width: auto; min-width: 104px; }
+.glass-catalog .gc-grid[data-near] > .gc-scroll :is(td,th):nth-child(-n+2) { text-align: left; }
+.lens-glass-picker .glass-catalog > .gc-content { gap: 8px; padding: 10px; }
+@media (pointer: coarse) {
+  .lens-glass-picker { height: min(750px, calc(100dvh - 8px)); }
+}
+@container glass-catalog (max-width: 500px) {
+  /* Put each signed difference immediately below its own value. */
+  .glass-catalog .gc-grid[data-near] > .gc-scroll :is(table,thead,tbody) { display: block; }
+  .glass-catalog .gc-grid[data-near] > .gc-scroll thead { position: sticky; top: 0; z-index: 1; }
+  .glass-catalog .gc-grid[data-near] > .gc-scroll tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 6.4em 4.45em;
+    border-bottom: 1px solid var(--ui-line,#dde5ef);
+  }
+  .glass-catalog .gc-grid[data-near] > .gc-scroll :is(td,th) {
+    position: static;
+    padding: 2px 4px;
+    line-height: 1.5;
+    border: 0;
+  }
+  .glass-catalog .gc-grid[data-near] > .gc-scroll :is(td,th):nth-child(-n+2) {
+    grid-row: span 2;
+    display: flex;
+    align-items: center;
+    white-space: normal;
+  }
+  .glass-catalog .gc-grid[data-near] > .gc-scroll :is(td,th):nth-child(n+5) { padding-top: 0; }
+  .glass-catalog .gc-grid[data-near] > .gc-scroll td:first-child button { overflow-wrap: anywhere; }
 }
 @container glass-catalog (max-width: 650px) {
   .glass-catalog .gc-grid {
