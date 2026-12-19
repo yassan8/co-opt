@@ -1,12 +1,14 @@
 //! Optional FP64 stop aiming and FFT backends. The caller remains responsible for CPU fallback.
 //! No driver is touched when the user has not selected a GPU backend.
-use std::sync::{mpsc, OnceLock};
+use std::sync::{OnceLock, mpsc};
 #[cfg(feature = "cubecl-cuda")]
 mod aim;
 #[cfg(feature = "cubecl-cuda")]
 mod cube;
 #[cfg(feature = "cuda")]
 mod cufft;
+#[cfg(feature = "cubecl-cuda")]
+mod spot;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Engine {
@@ -31,6 +33,14 @@ impl Engine {
 
 type Samples = Result<Vec<f64>, String>;
 enum Job {
+    #[cfg(feature = "cubecl-cuda")]
+    Spots {
+        train: Vec<f64>,
+        offsets: Vec<f64>,
+        faces: usize,
+        stop: usize,
+        columns: usize,
+    },
     Fft {
         field: Vec<f64>,
         n: usize,
@@ -49,6 +59,14 @@ struct Task {
 }
 fn compute(task: &Task) -> Samples {
     match &task.job {
+        #[cfg(feature = "cubecl-cuda")]
+        Job::Spots {
+            train,
+            offsets,
+            faces,
+            stop,
+            columns,
+        } => spot::run(train, offsets, *faces, *stop, *columns),
         #[cfg(feature = "cuda")]
         Job::Fft {
             field,
@@ -109,6 +127,26 @@ fn execute(job: Job) -> Samples {
     tx.send(Task { job, result })
         .map_err(|_| "GPU worker stopped")?;
     done.recv().map_err(|_| "GPU worker failed".to_string())?
+}
+
+/// All fields, wavelengths and the requested first derivatives share one
+/// device submission. The CPU owns unsupported rays and ordered reductions.
+#[cfg(feature = "cubecl-cuda")]
+pub fn trace_spot_bundle(
+    train: Vec<f64>,
+    offsets: Vec<f64>,
+    faces: usize,
+    stop: usize,
+    columns: usize,
+) -> Samples {
+    spot::check(&train, &offsets, faces, stop, columns)?;
+    execute(Job::Spots {
+        train,
+        offsets,
+        faces,
+        stop,
+        columns,
+    })
 }
 
 /// Rows are [vertex z, radius, curvature, index ratio, gap flag].

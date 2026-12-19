@@ -100,6 +100,10 @@ fn compile(v: &Value) -> Result<(Book, Spot)> {
         accepted: std::cell::Cell::new(0),
         #[cfg(feature = "native-rayon")]
         workers: None,
+        #[cfg(feature = "native-rayon")]
+        device: None,
+        #[cfg(feature = "native-rayon")]
+        differentiated: std::cell::Cell::new(0),
     };
     Ok((book, problem))
 }
@@ -125,6 +129,10 @@ struct Spot {
     accepted: std::cell::Cell<usize>,
     #[cfg(feature = "native-rayon")]
     workers: Option<std::sync::Arc<device::Workers>>,
+    #[cfg(feature = "native-rayon")]
+    device: Option<device::Samples>,
+    #[cfg(feature = "native-rayon")]
+    differentiated: std::cell::Cell<usize>,
 }
 
 // Lower triangle of J^T J for the two *signed* spot coordinates per
@@ -171,7 +179,7 @@ impl Problem for Spot {
         // Split their independent rays as well as the outer field batch.
         // All reductions and the first failure remain in original ray order.
         #[cfg(feature = "native-rayon")]
-        let seeds = &self.seeds;
+        let (seeds, device) = (&self.seeds, &self.device);
         let mut hits = vec![
             Hit {
                 id: 0,
@@ -207,6 +215,11 @@ impl Problem for Spot {
                 {
                     None
                 } else {
+                    #[cfg(feature = "native-rayon")]
+                    if let Some(p) = device.as_ref().and_then(|v| v.read::<N>(id, uv, solver)) {
+                        hit.xy = p;
+                        continue;
+                    }
                     #[cfg(feature = "native-rayon")]
                     if !tape.replay && N == 0 && !seeds.is_empty() {
                         let seed = &seeds[3 * id..][..3];
@@ -290,11 +303,17 @@ impl Problem for Spot {
                     workers.observe();
                     let mut aim = solver.fork(sys, &work);
                     let result = trace(k * WIDTH, slice, &mut aim, lane)?;
-                    Ok((result, aim.report, aim.accepted_predictions))
+                    Ok((
+                        result,
+                        aim.report,
+                        aim.accepted_predictions,
+                        aim.device_tangents,
+                    ))
                 })
                 .collect::<Vec<Result<_>>>();
             for partial in partials {
-                let (err, stats, gpu) = partial?;
+                let (err, stats, gpu, tangents) = partial?;
+                solver.device_tangents += tangents;
                 if singular.is_none() {
                     singular = err
                 }
@@ -305,6 +324,8 @@ impl Problem for Spot {
         #[cfg(feature = "native-rayon")]
         if !tape.replay {
             self.accepted.set(solver.accepted_predictions);
+        } else {
+            self.differentiated.set(solver.device_tangents);
         }
         let chief = hits[0].xy;
         let Some([cx, cy]) = chief else {
@@ -450,6 +471,97 @@ mod tests {
             let (got, _, used) = spot_batch(&input, Some(callback));
             assert_eq!(got, want);
             assert_eq!(used, 0);
+        }
+    }
+    #[test]
+    #[cfg(feature = "native-rayon")]
+    fn device_trace_retries_invalid_samples_and_ignores_unverified_batches() {
+        use super::device::{spot_batch, spot_batch_with_trace, SpotTrace};
+        let mut q = plate();
+        q["gradient"] = json!({"mode":"adRequired","variables":["pupil.radius"]});
+        q["rayNormal"] = json!(true);
+        q["returnRays"] = json!(false);
+        q["field"] = json!({"kind":"parallel","direction":[0.,0.,1.]});
+        q["rayCount"] = json!(512);
+        let input = vec![q; 8];
+        let (want, _, _) = spot_batch(&input, None);
+        assert_eq!(want[0]["ok"], true, "{:?}", want[0]["error"]);
+        let bad: [SpotTrace; 4] = [
+            |_, _, _, _, _| Err("offline".into()),
+            |_, _, _, _, _| Ok(vec![]),
+            |_, _, _, _, _| Ok(vec![f64::NAN; 8 * 4096]),
+            |_, _, _, _, _| Ok(vec![1.; 8 * 4096]),
+        ];
+        for run in bad {
+            let (out, counts) = spot_batch_with_trace(&input, None, Some(run));
+            assert_eq!(out, want);
+            assert_eq!(
+                (counts.aimed, counts.traced, counts.differentiated),
+                (0, 0, 0)
+            );
+        }
+        let (out, counts) = spot_batch_with_trace(
+            &input,
+            None,
+            Some(|a, uv, faces, stop, cols| {
+                assert_eq!((a.len(), uv.len(), faces, stop, cols), (160, 1024, 1, 0, 1));
+                let n = 4096;
+                let mut result = vec![0.; n * 8];
+                for i in 0..n {
+                    let j = (i % 512) * 2;
+                    result[i] = 1.;
+                    result[n + i] = uv[j];
+                    result[2 * n + i] = uv[j + 1];
+                    result[4 * n + i] = 1.;
+                    result[6 * n + i] = uv[j] / 4.;
+                    result[7 * n + i] = uv[j + 1] / 4.;
+                }
+                // Corrupt one tangent, one residual and one final witness field.
+                // Retry the same indices in the nominal pass and replay.
+                result[6 * n + 4] = f64::NAN;
+                result[3 * n + 23] = 0.02;
+                result[(n - 512)..n].fill(-1.);
+                Ok(result)
+            }),
+        );
+        assert_eq!(counts.traced, 7 * 511 - 2);
+        assert_eq!(counts.differentiated, counts.traced);
+        for (a, b) in out.iter().zip(want) {
+            for k in [
+                "passed",
+                "blocked",
+                "activeSetId",
+                "diameterUm",
+                "spotRmsUm",
+                "rows",
+                "rayNormal",
+            ] {
+                assert_eq!(a["result"][k], b["result"][k], "{k}");
+            }
+        }
+        // Never put a finite difference check, finite object or intermediate
+        // target on the centered-sphere fast path.
+        for (key, value) in [
+            ("targetFace", json!(0)),
+            (
+                "gradient",
+                json!({"mode":"finiteDifferenceCheck","variables":["pupil.radius"]}),
+            ),
+            ("field", json!({"kind":"object","objectMm":[0.,0.,-30.]})),
+        ] {
+            let mut other = input.clone();
+            for v in &mut other {
+                v[key] = value.clone();
+            }
+            let (reference, _, _) = spot_batch(&other, None);
+            assert_eq!(reference[0]["ok"], true, "{key}: {}", reference[0]);
+            let (observed, usage) = spot_batch_with_trace(
+                &other,
+                None,
+                Some(|_, _, _, _, _| panic!("unsupported layout")),
+            );
+            assert_eq!(usage.traced, 0);
+            assert_eq!(observed, reference);
         }
     }
     #[test]

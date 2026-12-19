@@ -1,6 +1,16 @@
-//! FP64 predictors for the same stop equations used by a spot requirement.
-//! The device supplies *only* launch estimates. Ray validity, the final
-//! Newton correction, the physical trace and the AD tape stay on the host.
+//! Accelerator options for the same physical stop equation. One dispatch
+//! for aligned spherical systems. Seed-only adapters still use host verification.
+mod bundle;
+pub(super) use bundle::Samples;
+pub use bundle::SpotTrace;
+
+#[derive(Debug, Default)]
+pub struct SpotCounts {
+    pub workers: usize,
+    pub aimed: usize,
+    pub traced: usize,
+    pub differentiated: usize,
+}
 use super::*;
 use crate::optimizer_spot::AimBatch;
 use crate::surface_v1::{aim::Prefix, forward::values};
@@ -101,13 +111,22 @@ fn predict(jobs: &mut [Job], device: AimBatch) {
 }
 
 /// Parallel, ordered batch for the Desktop host. Return the actual CPU
-/// worker count and only those device estimates verified by the solver.
+/// worker count and number of verified device predictions.
 pub fn spot_batch(requests: &[Value], device: Option<AimBatch>) -> (Vec<Value>, usize, usize) {
+    let (out, counts) = spot_batch_with_trace(requests, device, None);
+    (out, counts.workers, counts.aimed)
+}
+
+pub fn spot_batch_with_trace(
+    requests: &[Value],
+    device: Option<AimBatch>,
+    trace: Option<SpotTrace>,
+) -> (Vec<Value>, SpotCounts) {
     let size = requests
         .iter()
         .map(|q| q["rayCount"].as_u64().unwrap_or(0).min(1_048_577))
         .sum::<u64>();
-    let eligible = device.is_some()
+    let eligible = (device.is_some() || trace.is_some())
         && (4096..=524288).contains(&size)
         && requests.len() <= 24
         && requests.iter().all(|q| {
@@ -115,11 +134,6 @@ pub fn spot_batch(requests: &[Value], device: Option<AimBatch>) -> (Vec<Value>, 
                 && q["op"] == "spotRequirement"
                 && q["gradient"]["mode"] != "finiteDifferenceCheck"
         });
-    let mut jobs = Vec::new();
-    if eligible {
-        jobs = requests.iter().map(compile).collect();
-        predict(&mut jobs, device.unwrap());
-    }
     let workers = Arc::new(Workers(
         (0..rayon::current_num_threads())
             .map(|_| AtomicBool::new(false))
@@ -127,17 +141,71 @@ pub fn spot_batch(requests: &[Value], device: Option<AimBatch>) -> (Vec<Value>, 
     ));
     let process = |(job, q): (Job, &Value)| {
         workers.observe();
-        let mut used = 0;
+        let mut used = SpotCounts::default();
         let result = job.and_then(|(book, mut spot)| {
             spot.workers = Some(Arc::clone(&workers));
             let out = spot.evaluate(&book, q)?;
-            used = spot.accepted.get();
+            used.aimed = spot.accepted.get();
+            if spot.device.is_some() {
+                used.traced = used.aimed;
+                used.differentiated = spot.differentiated.get();
+            }
             Ok(out)
         });
         (super::super::response(result), used)
     };
     let outputs: Vec<_> = if eligible {
-        jobs.into_par_iter().zip(requests).map(process).collect()
+        let mut order = (0..requests.len()).collect::<Vec<_>>();
+        // Keep the most oblique fields (which often need many backtracks)
+        // on the CPU. Overlap their traces with one device dispatch instead
+        // of waiting for readback before starting the slow tail.
+        let host = if trace.is_some()
+            && requests.len() >= 8
+            && size >= 8192
+            && rayon::current_num_threads() >= 4
+        {
+            let extent = |i: usize| {
+                let f = &requests[i]["field"];
+                let v = if f["kind"] == "imageHeight" {
+                    &f["xyMm"]
+                } else {
+                    &f["direction"]
+                };
+                v[0].as_f64()
+                    .unwrap_or(0.)
+                    .hypot(v[1].as_f64().unwrap_or(0.))
+            };
+            order.sort_by(|&i, &j| extent(i).total_cmp(&extent(j)));
+            requests.len() / 4
+        } else {
+            0
+        };
+        let (on_device, on_cpu) = order.split_at(order.len() - host);
+        let (mut rows, mut tail) = rayon::join(
+            || {
+                let inputs = on_device.iter().map(|&i| &requests[i]).collect::<Vec<_>>();
+                let mut jobs = inputs.iter().map(|q| compile(q)).collect::<Vec<_>>();
+                let handled = trace.is_some_and(|run| bundle::submit(&mut jobs, &inputs, run));
+                if !handled {
+                    if let Some(seed) = device {
+                        predict(&mut jobs, seed);
+                    }
+                }
+                jobs.into_par_iter()
+                    .zip(on_device)
+                    .map(|(job, &i)| (i, process((job, &requests[i]))))
+                    .collect::<Vec<_>>()
+            },
+            || {
+                on_cpu
+                    .par_iter()
+                    .map(|&i| (i, process((compile(&requests[i]), &requests[i]))))
+                    .collect::<Vec<_>>()
+            },
+        );
+        rows.append(&mut tail);
+        rows.sort_unstable_by_key(|row| row.0);
+        rows.into_iter().map(|(_, item)| item).collect()
     } else {
         requests
             .par_iter()
@@ -146,7 +214,7 @@ pub fn spot_batch(requests: &[Value], device: Option<AimBatch>) -> (Vec<Value>, 
                     process((compile(q), q))
                 } else {
                     workers.observe();
-                    (super::super::execute(q), 0)
+                    (super::super::execute(q), SpotCounts::default())
                 }
             })
             .collect()
@@ -156,10 +224,18 @@ pub fn spot_batch(requests: &[Value], device: Option<AimBatch>) -> (Vec<Value>, 
         .iter()
         .filter(|f| f.load(Ordering::Relaxed))
         .count();
-    let used = outputs.iter().map(|(_, n)| *n).sum();
-    (
-        outputs.into_iter().map(|(v, _)| v).collect(),
-        observed,
-        used,
-    )
+    let mut counts = SpotCounts {
+        workers: observed,
+        ..Default::default()
+    };
+    let rows = outputs
+        .into_iter()
+        .map(|(v, used)| {
+            counts.aimed += used.aimed;
+            counts.traced += used.traced;
+            counts.differentiated += used.differentiated;
+            v
+        })
+        .collect();
+    (rows, counts)
 }

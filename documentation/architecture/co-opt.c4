@@ -225,7 +225,7 @@ model {
     }
     component gpu '04 Windows GPU（選択式）' {
       technology 'CubeCL / CUDA・cuFFT'
-      description 'crates/co-opt-gpu/。FP64の瞳照準予測と複素FFT。標準はCPU。失敗時はCPUで解く。NVIDIAライブラリは同梱しない。'
+      description 'crates/co-opt-gpu/。FP64で瞳照準、球面の追跡・微分と複素FFT。標準はCPU。失敗時はCPUで解く。NVIDIAライブラリは同梱しない。'
       source profile '演算ごとの実測' {
         description 'Windows x64・RTX 5060 Laptop。共通処方の輪帯スポットと、複素瞳512²のFFTを個別評価。FFTは準備後の9回の中央値。'
       }
@@ -238,8 +238,8 @@ model {
       verified cufft 'cuFFT / CUDA' {
         description 'プラン・転送領域を再利用して6.96 ms。初回は初期化時間が加わる。'
       }
-      verified aim '最適化の瞳照準' {
-        description '球面列の照準予測をCPUで検証。10反復の中央値はRayon 6.24秒、GPU併用7.45秒。予測採用887,283本。'
+      verified aim '最適化の追跡と微分' {
+        description '主光線をCPUで解き、GPUで照準・開口判定・像面追跡と最大16変数の微分。収束した交点をGPU内で再利用。周辺視野や難しい光線はRayonが分担。RTX 5060 Laptop、50 mm F1.665、10反復の再実行でCPU 3.137秒、GPU併用 2.433秒。'
       }
       task output '実行結果' {
         description '視野と波長の順に返す。対応外や失敗時はCPUで計算。画面描画は計算に含めない。'
@@ -250,7 +250,7 @@ model {
       profile -> cpu '通常'
       profile -> cube 'Windowsで選択'
       profile -> aim '光線束ごとに選択'
-      aim -> output '採用した光線数'
+      aim -> output '照準・追跡・微分の延べ本数'
       profile -> cufft 'Windowsで選択'
       cpu -> output
       cube -> output
@@ -359,7 +359,7 @@ model {
       description '同軸球面で近軸量、歪曲、コバ厚を差分列ごとにまとめる。初回は通常評価に照合。32変数・32行・必須64条件までの反復補正をRust内で処理。負の面間隔を含む歪曲は通常の主光線追跡を使う。絞り径の逆数が発散する候補は棄却。自動開口は採択候補の再追跡で更新。'
     }
     task spot '輪帯・格子の実光線' {
-      description '同軸系と特殊面の照準・遮光をRustで判定。球面・円錐面は交点なしを区間演算で証明できる場合だけ探索を省略。独立したWebの計算は光線数・像高の順に空いたWorkerへ配分。評価表の1行に最大2個、最適化中は最大6個。Desktopは最大24件を一括送信し、256本以上は128本単位でRayonに配分。遮光と微分を入力順で集計。x64のAVX2は実行時に判定。Windows版は瞳照準にCUDAを選択可能。'
+      description '同軸系と特殊面の照準・遮光をRustで判定。球面・円錐面は交点なしを区間演算で証明できる場合だけ探索を省略。独立したWebの計算は光線数・像高の順に空いたWorkerへ配分。評価表の1行に最大2個、最適化中は最大6個。Desktopは最大24件を一括送信し、256本以上は128本単位でRayonに配分。遮光と微分を入力順で集計。x64のAVX2は実行時に判定。Windowsでは球面系の照準、追跡、微分にCUDAを選択可能。'
     }
     task rayStep 'KKT-SQP・AL + GNの更新量' {
       description '対応する残差では自動微分。16変数までは光線ごとのX・Y偏差の感度を集計。単位や感度に応じて列ごとに減衰を調整。脱出項はRustで解析微分し、未対応項目を数値微分。KKT-SQPの更新棄却時には、同じ微分から拡張ラグランジュ法で別の方向を計算し、光線と必須制約を再検査。'
@@ -680,7 +680,7 @@ model {
     }
     planned gpu '04 GPU' {
       technology 'CubeCL'
-      description 'Windowsの選択式FFTは実装済み。光線追跡、Metal、WebGPUは精度・転送時間と処理全体の速度で判断。'
+      description 'Windowsの選択式FFTと球面系スポットの追跡・微分は実装済み。対応面の拡張、Metal、WebGPUは精度・転送時間と処理全体の速度で判断。'
       planned cuda 'Windows / CUDA'
       planned metal 'Mac / Metal'
       planned webgpu 'ブラウザー / WebGPU'
@@ -1041,7 +1041,7 @@ model {
       description '19計算器は直接実行。通常の24解析・最適化・連続操作は同梱画面を使用。surfaceV1の専用要求は直接処理。'
     }
     review reuse '計算の共通化は途中' {
-      description '探索制御と再追跡の判断は主にTypeScript。共通Rustは複数箇所。Windowsで選択式の瞳照準と複素FFTを使用。'
+      description '探索制御と再追跡の判断は主にTypeScript。共通Rustは複数箇所。Windowsでは球面の照準・追跡・微分と複素FFTにGPUを選択できる。'
     }
     review coverage '比較範囲に限りがある' {
       description '残る24項目は専用検算。ネイティブ型から生成する契約は波面RMS。全操作の単位・既定値・計算経路の同等性は未確認。'
@@ -1116,7 +1116,7 @@ model {
       description '型・単位・既定値・公開先の照合を拡大。影響が不明な変更と配布前は全経路を確認する。'
     }
     review gpu 'P3　04・09　GPUの採否' {
-      description '初回・反復・転送込みでFP64基準と比較。Windowsの瞳照準とFFTを計測し、Metal・WebGPUは別途判断。有料署名・公証は保留。'
+      description '初回・反復・転送込みでFP64基準と比較。Windowsの照準・追跡・微分とFFTを計測し、Metal・WebGPUは別途判断。有料署名・公証は保留。'
     }
     verify -> timing
     timing -> core
@@ -1154,7 +1154,7 @@ model {
   current.desktop -> current.psf '波長別解析'
   current.psf -> current.wasm 'Web・CLI・MCP'
   current.psf -> current.rust '対応するDesktop計算'
-  current.rust -> current.gpu '瞳照準とFFTを選択時のみ'
+  current.rust -> current.gpu '球面スポットとFFTの選択時'
   current.gpu -> current.execution '照準採用数とFFTの方式'
   current.cli -> current.saved 'ファイルを読み取り'
   current.cli -> current.workspace '解析・最適化・連続操作'
@@ -1501,8 +1501,8 @@ views {
     include decision with { navigateTo checks }
   }
   view nativeFft of current.gpu {
-    title '03・04・06・08｜Desktopの瞳照準と複素FFT'
-    description 'FP64で光線ごとの予測と512角のFFTを測定。CPUと照合し、初回・反復と転送の時間を確認します。'
+    title '03・04・06・08｜Desktopのスポット微分と複素FFT'
+    description 'FP64で通過した光線、スポット径、微分、正規行列を照合。FFTは512角で測定。GPU初期化を含む初回と反復を区別します。'
     autoLayout TopBottom 36 30
     rank same { cpu, aim, cube, cufft }
     include *
@@ -1514,7 +1514,7 @@ views {
   }
   view spectralPsf of current.psf {
     title '02・03・08｜PSFと多視野PSF'
-    description '実装済みの経路。Web WorkerとRayonの記録は別に扱います。GPUによる照準予測の採用とFFTの完了も記録します。'
+    description '実装済みの経路。Web WorkerとRayonの記録は別に扱います。GPUでの照準・追跡・微分の採用本数とFFTの完了も記録します。'
     autoLayout TopBottom 40 32
     rank same { browser, native, general }
     include *

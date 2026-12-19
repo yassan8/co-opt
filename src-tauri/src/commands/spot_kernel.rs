@@ -171,27 +171,34 @@ fn compute(r: SpotRequest, _gpu_aiming: Option<bool>) -> Result<SpotResponse, St
 
 #[cfg(all(windows, feature = "cubecl-cuda"))]
 fn desktop_aim(rows: &[f64], samples: &[f64]) -> Result<Vec<f64>, String> {
-    checked_device(co_opt_gpu::aim_pupil, rows, samples)
+    checked_device(|| co_opt_gpu::aim_pupil(rows, samples))
 }
 
 #[cfg(all(windows, feature = "cubecl-cuda"))]
 fn desktop_seed(rows: &[f64], samples: &[f64]) -> Result<Vec<f64>, String> {
-    checked_device(co_opt_gpu::predict_pupil, rows, samples)
+    checked_device(|| co_opt_gpu::predict_pupil(rows, samples))
 }
 
 #[cfg(all(windows, feature = "cubecl-cuda"))]
-fn checked_device(
-    run: surface_origins::optimizer_spot::AimBatch,
-    rows: &[f64],
-    samples: &[f64],
+fn desktop_trace(
+    train: Vec<f64>,
+    offsets: Vec<f64>,
+    faces: usize,
+    stop: usize,
+    columns: usize,
 ) -> Result<Vec<f64>, String> {
+    checked_device(|| co_opt_gpu::trace_spot_bundle(train, offsets, faces, stop, columns))
+}
+
+#[cfg(all(windows, feature = "cubecl-cuda"))]
+fn checked_device(run: impl FnOnce() -> Result<Vec<f64>, String>) -> Result<Vec<f64>, String> {
     static FAILURE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     if let Some(error) = FAILURE.get() {
         return Err(error.clone());
     }
-    run(rows, samples).map_err(|error| {
+    run().map_err(|error| {
         FAILURE.get_or_init(|| {
-            eprintln!("GPU pupil aiming unavailable, using native CPU: {error}");
+            eprintln!("GPU spot calculation unavailable, using native CPU: {error}");
             error.clone()
         });
         error
@@ -218,6 +225,8 @@ pub struct SurfaceSpots {
     backend: &'static str,
     rayon_workers_observed: usize,
     gpu_aimed_rays: usize,
+    gpu_traced_rays: usize,
+    gpu_differentiated_rays: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     accelerator: Option<&'static str>,
     kernel_ms: f64,
@@ -259,15 +268,21 @@ fn compute_surface_spots(
         use_gpu(_gpu_aiming).then_some(desktop_seed as surface_origins::optimizer_spot::AimBatch);
     #[cfg(not(all(windows, feature = "cubecl-cuda")))]
     let device = None;
-    let (answers, observed, gpu_aimed_rays) =
-        surface_origins::surface_v1::spot_batch(&jobs, device);
+    #[cfg(all(windows, feature = "cubecl-cuda"))]
+    let trace = device.map(|_| desktop_trace as surface_origins::surface_v1::SpotTrace);
+    #[cfg(not(all(windows, feature = "cubecl-cuda")))]
+    let trace = None;
+    let (answers, counts) =
+        surface_origins::surface_v1::spot_batch_with_trace(&jobs, device, trace);
     Ok(SurfaceSpots {
         answers,
-        gpu_aimed_rays,
-        accelerator: (gpu_aimed_rays > 0).then_some("cubecl-cuda"),
+        gpu_aimed_rays: counts.aimed,
+        gpu_traced_rays: counts.traced,
+        gpu_differentiated_rays: counts.differentiated,
+        accelerator: (counts.aimed > 0).then_some("cubecl-cuda"),
         kernel_ms: start.elapsed().as_secs_f64() * 1000.,
         backend: "native-rust-surface-spot-rayon",
-        rayon_workers_observed: observed,
+        rayon_workers_observed: counts.workers,
     })
 }
 
@@ -325,6 +340,15 @@ mod surface_tests {
         let result =
             compute_surface_spots(requests.iter().map(Value::to_string).collect()).unwrap();
         assert!((1..=3).contains(&result.rayon_workers_observed));
+        assert_eq!(
+            (
+                result.gpu_aimed_rays,
+                result.gpu_traced_rays,
+                result.gpu_differentiated_rays
+            ),
+            (0, 0, 0)
+        );
+        assert!(result.accelerator.is_none());
         assert_eq!(result.answers.len(), 3);
         for (q, answer) in requests.iter().zip(&result.answers) {
             assert_eq!(*answer, surface_origins::surface_v1::execute(q));

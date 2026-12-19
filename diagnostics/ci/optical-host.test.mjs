@@ -76,6 +76,7 @@ test('Desktop spot batches preserve field order, derivatives, failed aims and ca
       if (jobs[0].cancel) closed=true;
       return {
         backend:'native-rust-surface-spot-rayon',rayonWorkersObserved:jobs[0].workers??Math.min(requests.length,3),
+        gpuTracedRays:jobs[0].traced,gpuDifferentiatedRays:jobs[0].differentiated,
         ...(jobs[0].receipt?{gpuAimedRays:jobs[0].receipt,accelerator:'cubecl-cuda',kernelMs:2}:{}),
         answers:jobs.map(q=>q.failed ? {version:1,ok:false,error:{
           code:'AIM_FAILED',surfaceId:'s5',rayId:996,message:'Aim stalled',
@@ -111,7 +112,15 @@ test('Desktop spot batches preserve field order, derivatives, failed aims and ca
   assert.equal(events[0].gpuAimedRays,15552);
   assert.equal(events[0].kernelMs,2);
   await assert.rejects(batch(job(15,{rayCount:128,receipt:129})),/Invalid pupil predictor/);
+  assert.equal(events[0].gpuTracedRays,0); // seed-only adapter
+  await assert.rejects(batch(job(12,{rayCount:128,receipt:11,traced:12})),/Invalid GPU trace/);
+  await assert.rejects(batch(job(13,{rayCount:128,receipt:11,traced:10,differentiated:11})),/Invalid GPU trace/);
+  await assert.rejects(batch(job(14,{rayCount:128,receipt:11,traced:10,differentiated:5,gradient:null})),/Invalid GPU trace/);
+  await assert.rejects(submit(job(15,{rayCount:128,receipt:11})),/Invalid GPU trace/);
   assert.equal(events.length,1);
+  await batch(job(15,{rayCount:128,receipt:100,traced:96,differentiated:79}));
+  assert.equal(events[1].gpuTracedRays,96);
+  assert.equal(events[1].gpuDifferentiatedRays,79);
   const settled = await Promise.allSettled([batch(job(16,{workers:12,rayCount:1024})),
     batch(job(17,{failed:true,rayCount:1024})),batch(job(18,{rayCount:1024}))]);
   assert.deepEqual(settled.map(s=>s.status),['fulfilled','rejected','fulfilled']);

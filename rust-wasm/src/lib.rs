@@ -15931,22 +15931,23 @@ pub fn generate_annular_offsets_flat(
         let radius = step * ((idx + 1) as f64);
         let rings_remaining = rings - idx;
         let angles = remaining_rays / rings_remaining;
-        let angle_step = (2.0 * std::f64::consts::PI) / (angles as f64);
-        let start_angle = if (idx % 2) == 0 {
-            0.0
-        } else {
-            angle_step * 0.5
-        };
-
+        let half_step = std::f64::consts::PI / angles as f64;
+        let stagger = idx % 2;
+        // An integer half-step identifies the same meridian on both sides
+        // of the pupil, even for a staggered ring or an odd sample count.
+        // Evaluate only the first quadrant. Otherwise the tiny mismatch in
+        // sin(2π−a) and −sin(a) contaminates cancelling terms of JᵀJ.
         for i in 0..angles {
-            if remaining_rays == 0 {
-                break;
-            }
-            let angle = start_angle + (i as f64) * angle_step;
-            out.push(radius * angle.cos());
-            out.push(radius * angle.sin());
-            remaining_rays -= 1;
+            let opposite = angles - i - stagger;
+            let k = 2 * i.min(opposite) + stagger;
+            let phase = k.min(angles - k);
+            let a = phase as f64 * half_step;
+            let x = if 2 * phase == angles { 0. } else { radius * a.cos() };
+            let y = if phase == 0 { 0. } else { radius * a.sin() };
+            out.push(if k > angles - k { -x } else { x });
+            out.push(if i > opposite { -y } else { y });
         }
+        remaining_rays -= angles;
     }
 
     out
@@ -18790,6 +18791,30 @@ mod tests {
             }
             assert!(!outside_circle(limit * (1.0 + f64::EPSILON), limit));
             assert!(outside_circle(limit * (1.0 + 1e-12), limit));
+        }
+    }
+
+    #[test]
+    fn annular_meridians_share_coordinates_without_changing_order() {
+        for count in [9, 10, 42, 515, 1024, 4096] {
+            let rings = 10.min((count - 1) / 4);
+            let points = super::generate_annular_offsets_flat(count, 4.15, rings);
+            let mut start = 1;
+            for ring in 0..rings {
+                let n = (count - start) / (rings - ring);
+                let radius = (ring + 1) as f64 * 4.15 / rings as f64;
+                for i in 0..n {
+                    let a = (i as f64 + (ring % 2) as f64 / 2.) * std::f64::consts::TAU / n as f64;
+                    let p = 2 * (start + i);
+                    let q = 2 * (start + (n - i - ring % 2) % n);
+                    assert_eq!(points[p], points[q]);
+                    assert_eq!(points[p+1], -points[q+1]);
+                    assert!((points[p] - radius * a.cos()).abs() < 1e-14);
+                    assert!((points[p+1] - radius * a.sin()).abs() < 1e-14);
+                }
+                start += n;
+            }
+            assert_eq!(start, count);
         }
     }
 

@@ -11310,10 +11310,10 @@ const collectLegacyCrossRays = async (
                 <span>{uiText("Enforce constraints")}</span>
               </label>}
               {optGpuAiming !== undefined && <label className="optimize-progress-toggle"
-                title={uiText("Use CubeCL for supported spherical batches. The CPU checks each prediction and solves the rest.")}>
+                title={uiText("Trace supported spherical batches and their derivatives with CubeCL. The CPU handles the other rays.")}>
                 <input type="checkbox" data-coopt-gpu-aim="" checked={optGpuAiming} disabled={optRunning}
                   onChange={e => setOptGpuAiming(e.target.checked)} />
-                <span>{uiText("CUDA pupil aiming")}</span>
+                <span>{uiText("CUDA spot acceleration")}</span>
               </label>}
               <label className="optimize-progress-toggle">
                 <input type="checkbox" aria-label={uiText("Auto-render accepted steps")} checked={optAutoRenderOnAccept} disabled={optRunning} onChange={(e) => setOptAutoRenderOnAccept(!!e.target.checked)} />
@@ -11336,8 +11336,11 @@ const collectLegacyCrossRays = async (
                 </dd>
               </div>}
               {optGpuAiming !== undefined && optCompute && <div className="is-wide">
-                <dt>{uiText("GPU predictions accepted (rays)")}</dt>
-                <dd data-coopt-gpu-aimed={optCompute.gpuAimedRays}>{optCompute.gpuAimedRays.toLocaleString()}</dd>
+                <dt>{uiText("GPU rays used · aiming / tracing / derivatives")}</dt>
+                <dd data-coopt-gpu-aimed={optCompute.gpuAimedRays} data-coopt-gpu-traced={optCompute.gpuTracedRays}
+                    data-coopt-gpu-differentiated={optCompute.gpuDifferentiatedRays}>
+                  {optCompute.gpuAimedRays.toLocaleString()} / {optCompute.gpuTracedRays.toLocaleString()} / {optCompute.gpuDifferentiatedRays.toLocaleString()}
+                </dd>
               </div>}
               {optCompute && (optCompute.adSpotRows + optCompute.fdSpotRows > 0) && <div className="is-wide">
                 <dt>{uiText("Spot derivatives by field and wavelength")}</dt>

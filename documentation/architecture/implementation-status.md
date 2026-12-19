@@ -1,6 +1,6 @@
 # 01｜実装状況と開発優先順位
 
-2026年12月19日。基点は `main` の `c9732fd8`。自動開口・コバ厚と最適化、Windowsの選択式GPU照準を含む。配布状況は[リリース](https://github.com/yassan8/co-opt/releases)で確認する。
+2026年12月19日。基点は `main` の `a81f6170`。CPUでの光線の分割とWindowsのGPUによる球面系の像面追跡・微分は、以降の開発版で検証した。配布状況は[リリース](https://github.com/yassan8/co-opt/releases)で確認する。
 
 **次は、Web・Desktop・CLI・MCPで、採択前後と棄却後の処方を照合する回帰試験を整える。** ダブルガウスでは、開口半径の更新で最も薄いレンズが入れ替わり、更新前の条件で計算した候補を繰り返し棄却していた。最適化を速くするには、採択できる条件を固定してから、再追跡と微分にかかる時間を減らす必要がある。
 
@@ -17,7 +17,7 @@ LikeC4では「実装状況と不足点」`implementationStatus` →「今後の
 | P1b | 02 ＋ 03 | 時間を占める処理から共通Rustへ移す | 光線束や残差をまとめて処理する。直列FP64を基準にRayonとWASMで通過判定、値、勾配を照合する。転送を含めて時間が短縮し、必須条件を維持した変更だけを採用する。 |
 | P2a | 02 ＋ 07 | 保存設計から直接実行できる操作を増やす | 最適化と評価の条件を共通化する。ブラウザーなしのCLIとMCPが同じデータを受け取り、単位、実行先、失敗理由、停止時の評価を返す。UI固有の連続操作は分けて残す。 |
 | P2b | 05 ＋ 08 | 入出力と公開範囲の検査を広げる | 波面RMSからMTFと最適化へ広げる。追加・削除・単位変更を試し、型、CLIヘルプ、MCP、Web、Desktopへの反映漏れを検出する。影響不明の変更と配布前は全体を検証する。 |
-| P3 | 04 ＋ 09 | 時間を短縮できる処理に絞ってGPUを採用する | Windowsの瞳照準とFFTで、転送込みの初回・反復速度と数値誤差、失敗時のCPU復帰を確認する。大量光線・Metal・WebGPUは個別に採否を決める。有料の署名と公証は保留する。 |
+| P3 | 04 ＋ 09 | 時間を短縮できる処理に絞ってGPUを採用する | Windowsのスポット追跡・微分とFFTで、転送込みの初回・反復速度と数値誤差、失敗時のCPU復帰を継続して検査する。大量光線・Metal・WebGPUは個別に採否を決める。有料の署名と公証は保留する。 |
 
 現在の自動検査と配布を維持した上での提案。フォルダーの移動は計算経路が固まった単位で分ける。P0とP1では[時間を区切った試験](optimization-benchmarks.md#時間を区切って試す)を行う。最適化は検証時に1試行300秒で停止し、直前の採択処方、最良値、評価履歴、停止理由を残す。打ち切りから完了時間の倍率を計算しない。
 
@@ -30,7 +30,7 @@ LikeC4では「実装状況と不足点」`implementationStatus` →「今後の
 | 02　共通計算API | [保存設計API](../../src/analysis/operation-schema.mjs) は設計確認、波面RMS、MTF、計算器、自由曲面の5操作。計算器は19種類。[自由曲面 v1](../../src/analysis/surface-contract.mjs) は17操作。 | **部分実装**。通常の解析・最適化には画面側で設定を解決する処理が残る。自由曲面 v1 専用の入力ではFFT、非逐次追跡、ZMX・STL・FCStdを扱わない。通常の解析画面の対応範囲とは分けて判断する。 |
 | 02・03　最適化 | [探索と採否](../../optimization/optimizer-mvp.ts) の進行をTypeScriptで管理する。共通Rustで85項目の残差と制約、スポット、微分、[球面系の制約の一括計算](../../rust-wasm/src/requirements/projection.rs)、[KKT-SQPの制約補正](../../rust-wasm/src/requirements/restoration.rs)とALの更新、[脱出と多点探索](optimization-benchmarks.md)を処理する。[自動開口](../../raytracing/core/auto-aperture.ts) と [コバ厚の補正](../../optimization/auto-edge-limits.ts) は採否に接続済み。 | **部分実装**。KKT-SQPで対応するスポットは自動微分、横収差や歪曲には差分も使う。すべての評価項目の自動微分や再追跡を含む共通Rustへの集約は未完了。Aは円形絞り1面の逐次系が対象。 |
 | 03・06　CPU・Desktop | [Tauri](../../src-tauri/Cargo.toml) は光学カーネルをネイティブにリンクする。[実行先の選択](../../src/desktop/ipc/kernel-runtime.ts) と [Rayonの計測](../../rust-wasm/src/parallel.rs) がある。 | **部分実装**。共通コードは `rust-shared`、`rust-wasm/src`、`src-tauri` にある。`crates/co-opt-core` への集約は未実施。フォルダー名からWASMの実行有無を判断しない。全処理の並列化や任意の処方での高速化は未検証。 |
-| 04　GPU | Windows x64配布ビルドで [CubeCL/CUDA と cuFFT](../../crates/co-opt-gpu/src/lib.rs) を選べる。[ホスト側の対象](../../rust-wasm/src/accelerator.rs) は一辺64〜4096の2のべき乗の正方複素FFT、倍精度。最適化の[瞳照準](../../rust-shared/surface_v1/requirement/device.rs)にCubeCLで同軸球面の予測を加えた。CPUが採用した光線数を表示し、失敗時はCPUのみで解く。 | **未実装**。任意面の追跡や求解全体のGPU化、Metal・WebGPUによる同等の計算、処方ごとの速度に基づく実行先選択。[WebGPUの検出](../../evaluation/psf/fft-backend.ts) や3D描画だけでは光学計算の証拠にならない。 |
+| 04　GPU | Windows x64配布ビルドで [CubeCL/CUDA と cuFFT](../../crates/co-opt-gpu/src/lib.rs) を選べる。[ホスト側の対象](../../rust-wasm/src/accelerator.rs) は一辺64〜4096の2のべき乗の正方複素FFT、倍精度。開発版では[照準と光線の分担](../../rust-shared/surface_v1/requirement/device.rs)に加え、[同軸球面の像面追跡と16変数までの微分](../../crates/co-opt-gpu/src/spot.rs)をCubeCLで実行できる。照準・追跡・微分の各本数を表示し、失敗時はCPUで解く。 | **未実装**。任意面の追跡や求解全体のGPU化、Metal・WebGPUによる同等の計算、処方ごとの速度に基づく実行先選択。[WebGPUの検出](../../evaluation/psf/fft-backend.ts) や3D描画だけでは光学計算の証拠にならない。 |
 | 05　Web | [カタログ](../../src/commands/catalog.mjs) にテキストコマンド82件とJSON操作26件。[解析メニュー](../../src/app/analysis-menu.ts) に24解析。Rust-WASMとJavaScript、Web Workersなどを処理ごとに使う。 | **部分実装**。JSONの操作名26件は連続操作と一致。全引数、既定値、エラー、単位、出力の同等性は未検証。全結果を同じ定義でCSVにする仕組みは未実装。 |
 | 07　CLI・MCP | [同じ登録表](../../tools/local/operations.mjs) の9操作を [CLI](../../tools/cli/main.mjs) と [MCP](../../tools/mcp/server.mjs) で利用できる。保存設計の5操作に一覧、解析、最適化、連続操作を追加。CLIはAI契約不要。 | **部分実装**。通常の24解析、6方式の最適化、連続操作には [PC内のブラウザー](../../tools/local/workspace.mjs) を使う。画面を表示しない場合もブラウザーが必要。接続中のアプリや最速のNative計算に自動で転送する仕組みはない。 |
 | 08　数値検証 | [評価・制約](requirement-validation.md) は85項目。うち61項目をOptilandの固定参照値でも確認し、残る24項目は専用ケースで検算する。[4処方の照合](../../diagnostics/cross-tool/README.md) は別試験。 | **部分実装**。保存処方の一部を4入口で手元照合。全入口で同じ候補の採択・棄却後の状態と評価値合計を自動照合する試験は未整備。全85項目を3製品で同じ定義で評価した実績はない。 |
@@ -56,15 +56,19 @@ LikeC4では「実装状況と不足点」`implementationStatus` →「今後の
 - 歪曲率（DIST）は最大視野の主光線で判定する。欠測を0%に置き換えない。自動開口を伴う全レンズのコバ厚の補正では、各視野を再試行しても主光線が不足する場合、その補正を打ち切る。通常の解析と最終確認では従来の再計算も使う。
 - 計算時間は最初の採択までと、全反復が終わるまでを分ける。反復時の光線格子と保存した輪帯サンプリング数が違うと、同じ処方でもスポット径や評価値合計が変わる。採択時は同じ格子、保存時は同じ保存条件で比較する。
 
-## 今回確認した範囲
+## 12月19日　開発版の最適化
+
+[Windowsの最適化とGPU照準](native-validation.md#windowsの最適化とgpu照準)で初回と再実行を分けた。50 mm F1.665の輪帯1,024本で10反復したとき、同じNative版で1スレッド11.698秒、16スレッド2.823秒、Webの6 Workerは6.089秒。各4回の中央値。GPUの初期化を含む初回と再実行で差がある。公開F2は1,024本と4,096本を比較し、各経路の最終処方でOptilandと照合した。開口が可変の系や別の最適化方法には固有の費用がかかる。
+
+## 自動開口とコバ厚の変更時に確認した範囲
 
 - 自動開口10面のダブルガウスで、Web・Windowsがそれぞれ採択した最終処方を相互に再評価。6枚のコバ厚の差は10⁻¹⁰ mm未満、評価10行の適否が一致し、各値は許容差 `10⁻⁸ + 10⁻⁸ × |参照値|` 以内だった。各入口で最初から最適化すると採択の履歴と最終処方は異なった。WindowsはRayonを使ってもWebより遅かった。微分と評価の時間から、次は横収差・歪曲の差分、再追跡、IPCの内訳を計測する。
 - Webで保存した処方をCLIとMCPで開き、コバ厚6値とその最小・最大、中心厚6値、最小空気間隔、焦点距離、Fナンバー、歪曲率の18項目を照合した。両者の出力値が一致し、10面の開口半径もWebと一致。保存処方の再評価までを確認した。個人の処方は配布用のテストデータに含めない。
 - Windows x64の[Desktop検査](../../diagnostics/ci/desktop.mjs)で、メニューの24解析にNative Rustの実行記録があり、光学WASMの使用は0件。PSF、多視野PSF、視野別MTF、色収差マップ、結像シミュレーションの5件でRayonを観測した。処理量や設定で変わる。クックトリプレットのKKT-SQPは8×8・2反復で2採択、スポット24バッチにRayonを使用し最大8スレッド。処理の制御にはTypeScriptも含む。
 - [IPCの定義](../../src/desktop/ipc/kernel-signatures.ts) 181件の名前を [Rust側](../../rust-wasm/src/desktop.rs) と照合。名前の欠落は0件。引数の完全な互換性と各処理の速度は別途試験する。
 - 保存モデルのMTF 96値で最大絶対差は5.56×10⁻¹¹未満、許容差は10⁻⁹。Webを参照したPSF 6枚の最大強度差は6.00×10⁻¹⁵未満。波面RMS 4条件と像側アフォーカルの基準平面・角度単位も検査した。
-- ローカルのCLI・MCP試験3件とオフライン実行・アフォーカル試験7件が合格。Optiland 0.6.3の保存値を用いた評価・制約の80比較が合格。別の公開4処方で566判定、失敗0、表示精度の注意4。今回OptilandとOpTaliXの再計算、Mac実機、GPU実機、公開先の確認は行っていない。
-- GPUの判断材料には[過去のWindows測定](native-validation.md)がある。512²複素FFTの反復時間はRayon 7.29 ms、cuFFT 6.96 ms、CubeCL/CUDA 38.45 ms。最適化全体の速度は別に測る。
+- ローカルのCLI・MCP試験3件とオフライン実行・アフォーカル試験7件が合格。Optiland 0.6.3の保存値を用いた評価・制約の80比較が合格。別の公開4処方で566判定、失敗0、表示精度の注意4。この時点の検査にはOptilandとOpTaliXの再計算、Mac実機、GPU実機、公開先の確認を含めていない。
+- GPUの判断材料には[過去のWindows測定](native-validation.md)がある。512²複素FFTの反復時間はRayon 7.29 ms、cuFFT 6.96 ms、CubeCL/CUDA 38.45 ms。最適化全体の速度とは分けて扱う。
 
 ### 再確認するコマンド
 

@@ -60,6 +60,18 @@ pub struct Report {
 }
 impl Report {
     #[cfg(feature = "native-rayon")]
+    pub(super) fn record_device(&mut self, iterations: usize, residual: f64, rc: f64) {
+        self.worst = if self.count == 0 {
+            rc
+        } else {
+            self.worst.min(rc)
+        };
+        self.count += 1;
+        self.max = self.max.max(residual);
+        self.last_residual = residual;
+        self.iterations += iterations;
+    }
+    #[cfg(feature = "native-rayon")]
     pub(super) fn merge(&mut self, other: &Self) {
         if other.count > 0 {
             self.worst = if self.count == 0 {
@@ -307,6 +319,8 @@ pub struct Solver<'a> {
     pub(super) prediction: Option<[f64; 2]>,
     #[cfg(feature = "native-rayon")]
     pub(super) accepted_predictions: usize,
+    #[cfg(feature = "native-rayon")]
+    pub(super) device_tangents: usize,
 }
 impl<'a> Solver<'a> {
     pub fn new(sys: &'a System, x: &'a [D<4>]) -> Self {
@@ -322,6 +336,8 @@ impl<'a> Solver<'a> {
             prediction: None,
             #[cfg(feature = "native-rayon")]
             accepted_predictions: 0,
+            #[cfg(feature = "native-rayon")]
+            device_tangents: 0,
         }
     }
     // Boundary searches, derivative blocks and ray chunks use independent tapes and

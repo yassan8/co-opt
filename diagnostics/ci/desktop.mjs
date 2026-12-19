@@ -162,16 +162,30 @@ assert.equal(optimizer.cuda, String(hasGpuAim));
 assert.equal(optimizer.profile.device, optimizer.device);
 assert.equal(optimizer.profile.cudaUsed, hasGpuAim);
 assert.equal(optimizer.profile.cubeclUsed, hasGpuAim);
-assert.equal(optimizer.execution.steps.some(s=>s.stage==='Pupil aiming' && s.accelerator==='cubecl-cuda'),hasGpuAim);
+// Batches report the furthest stage that actually consumed GPU results.
+const cudaStages = new Set(optimizer.execution.steps.filter(s=>s.accelerator==='cubecl-cuda').map(s=>s.stage));
+const {gpuAimedRays, gpuTracedRays, gpuDifferentiatedRays} = optimizer.profile;
+assert.ok([gpuAimedRays,gpuTracedRays,gpuDifferentiatedRays].every(v=>Number.isSafeInteger(v) && v>=0));
+assert.ok(gpuAimedRays>=gpuTracedRays && gpuTracedRays>=gpuDifferentiatedRays);
+assert.equal(cudaStages.has('Spot derivatives'),gpuDifferentiatedRays>0);
+assert.equal(cudaStages.has('Spot tracing') || cudaStages.has('Spot derivatives'),gpuTracedRays>0);
+assert.equal(cudaStages.has('Pupil aiming') || gpuTracedRays>0,hasGpuAim);
 if (win && (expectedGpu || process.env.COOPT_BUNDLE_GPU==='1')) {
   assert.equal(optimizer.gpuToggle, expectedGpu==='cubecl-cuda');
-  assert.equal(optimizer.gpuCount, String(optimizer.profile.gpuAimedRays));
+  assert.equal(optimizer.gpuCount, String(gpuAimedRays));
+  assert.equal(optimizer.gpuTraced, String(gpuTracedRays));
+  assert.equal(optimizer.gpuDifferentiated, String(gpuDifferentiatedRays));
 } else {
   assert.equal(optimizer.gpuToggle, null);
   assert.equal(optimizer.gpuCount, null);
+  assert.equal(optimizer.gpuTraced, null);
+  assert.equal(optimizer.gpuDifferentiated, null);
 }
 if(expectedGpu!=='cubecl-cuda')assert.equal(hasGpuAim,false);
-if(full&&expectedGpu==='cubecl-cuda')assert.ok(hasGpuAim,'No stop launches were accepted from CUDA');
+if(full&&expectedGpu==='cubecl-cuda') {
+  assert.ok(hasGpuAim,'No stop launches were accepted from CUDA');
+  assert.ok(gpuDifferentiatedRays>0,'No CUDA spot sensitivities were used by Cooke KKT-SQP');
+}
 assert.ok(optimizer.profile.adJacobianCalls > 0, 'Cooke KKT-SQP did not consume an AD Jacobian');
 assert.ok(optimizer.profile.nativeSpotBatches > 0 && optimizer.profile.nativeRayonBatches > 0);
 if (full) {

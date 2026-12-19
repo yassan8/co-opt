@@ -5,8 +5,8 @@ import { readSurfaceSpot, packSurfaceSpot } from '../../analysis/surface-spot.mj
 import { invokeOptics } from './optical-invoke';
 
 type Response = {backend:string; answers:unknown[]; rayonWorkersObserved:number;
-  accelerator?:'cubecl-cuda'; gpuAimedRays?:number; kernelMs?:number};
-type Timing = {prepareMs:number; kernelMs:number; waitMs:number; gpuAimedRays:number};
+  accelerator?:'cubecl-cuda'; gpuAimedRays?:number; gpuTracedRays?:number; gpuDifferentiatedRays?:number; kernelMs?:number};
+type Timing = {prepareMs:number; kernelMs:number; waitMs:number; gpuAimedRays:number; gpuTracedRays:number; gpuDifferentiatedRays:number};
 type Pending = {
   job: SurfaceJob;
   resolve: (result:Float64Array) => void;
@@ -42,6 +42,12 @@ export function nativeSurfaceSpots(closed:()=>boolean, observed:(workers:number,
         const gpuAimedRays=result.gpuAimedRays??0;
         if (!Number.isSafeInteger(gpuAimedRays) || gpuAimedRays<0 || gpuAimedRays>totalRays ||
             (gpuAimedRays>0)!==(result.accelerator==='cubecl-cuda')) throw Error('Invalid pupil predictor receipt');
+        const {gpuTracedRays=0, gpuDifferentiatedRays=0}=result;
+        const differentiable=items.reduce((n,{job:{surfaceRequest:q}})=>n+(q.gradient?Number(q.rayCount):0),0);
+        if (![gpuTracedRays,gpuDifferentiatedRays].every(n=>Number.isSafeInteger(n) && n>=0)
+            || gpuTracedRays>gpuAimedRays || gpuDifferentiatedRays>gpuTracedRays
+            || gpuDifferentiatedRays>differentiable || (gpuAiming===false && gpuAimedRays>0))
+          throw Error('Invalid GPU trace receipt');
         const kernelMs=result.kernelMs??0;
         if (!Number.isFinite(kernelMs) || kernelMs<0) throw Error('Invalid trace duration');
         // A failed chief at one field must not mark its neighbours as FAIL.
@@ -53,8 +59,9 @@ export function nativeSurfaceSpots(closed:()=>boolean, observed:(workers:number,
           } catch (error) { reject(error); return null; }
         });
         if (!values.some(Boolean)) continue;
-        observed(workers,{gpuAimedRays,prepareMs:prepared-start,kernelMs,waitMs:Math.max(0,received-prepared-kernelMs)});
-        if (gpuAimedRays) owner?.response('Pupil aiming',{backend,accelerator:result.accelerator});
+        observed(workers,{gpuAimedRays,gpuTracedRays,gpuDifferentiatedRays,prepareMs:prepared-start,kernelMs,waitMs:Math.max(0,received-prepared-kernelMs)});
+        if (gpuAimedRays) owner?.response(gpuDifferentiatedRays ? 'Spot derivatives' : gpuTracedRays ? 'Spot tracing' : 'Pupil aiming',
+          {backend,accelerator:result.accelerator});
         owner?.response(items[0].job.surfaceRequest.gradient ? 'Spot derivatives' : 'Spot tracing',
           {backend,rayonWorkersObserved:workers});
         items.forEach(({resolve},j)=>{ if (values[j]) resolve(values[j]); });

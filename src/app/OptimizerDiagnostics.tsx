@@ -72,6 +72,10 @@ function Timings({r,t}:{r:RunReport;t:Label}) {
         <dd>{c.kktCollapsedPupils.toLocaleString()}</dd></>}
       {c.cubeclAimedRays>0 && <><dt>{t('GPU照準の採用本数','GPU launches used')}</dt>
         <dd>{c.cubeclAimedRays.toLocaleString()}</dd></>}
+      {c.cubeclTracedRays>0 && <><dt>{t('GPU追跡の採用本数','GPU traces used')}</dt>
+        <dd>{c.cubeclTracedRays.toLocaleString()}</dd></>}
+      {c.cubeclDifferentiatedRays>0 && <><dt>{t('GPUで微分した光線数','Rays differentiated on GPU')}</dt>
+        <dd>{c.cubeclDifferentiatedRays.toLocaleString()}</dd></>}
       {c.rustSqpRecoveryDirections>0 && <><dt>{t('再探索 採択／試行','Recovery accepted/tried')}</dt>
         <dd>{c.rustSqpRecoveryAccepts} / {c.rustSqpRecoveryDirections}</dd></>}
       {c.rustGlobalProposals>0 && <><dt>{t('開始点 有効／追跡／生成','Starts usable/traced/proposed')}</dt>

@@ -30,8 +30,8 @@ mod power;
 pub(crate) mod pupil;
 mod q_table;
 mod requirement;
-#[cfg(feature="native-rayon")]
-pub use requirement::device::spot_batch;
+#[cfg(feature = "native-rayon")]
+pub use requirement::device::{spot_batch, spot_batch_with_trace, SpotCounts, SpotTrace};
 mod sag;
 mod shadow;
 mod shape;

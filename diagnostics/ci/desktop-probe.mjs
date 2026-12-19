@@ -38,8 +38,13 @@ async function verifyOptimizer({ triplet, iterations, grid, mac }) {
     }
     const frame = document.querySelector('iframe[data-coopt-window="optimize"]')?.contentWindow;
     const status = frame?.__cooptOptimizerCommand?.({ action: 'status' });
+    const metrics = Array.from(frame?.document.querySelectorAll('.optimize-progress-metrics dd') ?? [], e => e.textContent);
+    if (description.startsWith('completion of ')) {
+      frame?.__cooptOptimizerCommand?.({ action: 'stop' });
+      await stage('optimizer-timeout', { status, metrics, limitMs: ms });
+    }
     throw new Error('Optimizer timeout waiting for ' + description + ' / ' + JSON.stringify({
-      visibility: document.visibilityState, child: frame?.document.visibilityState, status,
+      metrics, visibility: document.visibilityState, child: frame?.document.visibilityState, status,
       details: frame?.document.querySelector('.optimize-progress-details')?.textContent,
     }));
   };
@@ -78,14 +83,17 @@ async function verifyOptimizer({ triplet, iterations, grid, mac }) {
     if (!status) return false;
     if (status.classList.contains('is-error')) throw new Error(child.document.querySelector('.optimize-progress-details').innerText);
     return status.dataset.optimizeState === 'done' && child.__cooptExecutionReport?.status !== 'running';
-  }, 'completion of ' + command, mac ? (iterations >= 10 ? 480000 : 240000) : (iterations >= 10 ? 300000 : 120000));
+  }, 'completion of ' + command, iterations >= 10 ? 299000 : (mac ? 240000 : 120000));
   const compute = child.document.querySelector('[data-coopt-compute]');
+  const gpu = child.document.querySelector('[data-coopt-gpu-aimed]')?.dataset;
   return {
     before, after: await labels(), command, accepted,
     renderFrames: document.querySelectorAll('iframe[data-coopt-window="render"]').length,
     device: compute.dataset.device, cuda: compute.dataset.cuda, label: compute.textContent,
     gpuToggle: child.document.querySelector('[data-coopt-gpu-aim]')?.checked ?? null,
-    gpuCount: child.document.querySelector('[data-coopt-gpu-aimed]')?.dataset.cooptGpuAimed ?? null,
+    gpuCount: gpu?.cooptGpuAimed ?? null,
+    gpuTraced: gpu?.cooptGpuTraced ?? null,
+    gpuDifferentiated: gpu?.cooptGpuDifferentiated ?? null,
     execution: child.__cooptExecutionReport,
     profile: child.OptimizationMVP?.getLastProfile?.()?.compute,
     adFallback: child.OptimizationMVP?.getLastProfile?.()?.adFallbackReason,

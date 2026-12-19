@@ -77,7 +77,7 @@ Webの表への共通CSV保存は、入出力を共通化する段階で検討�
 | [スマホ設計・数値制約](phone-design.md) | Webの表示設定、基本レンズ表、[変数の範囲](phone-design.md#lens-limits)、焦点距離。数値での制約指定と結像シミュレーションのSVG原図と拡大。中央のe-SFRを共通Rustで計算。 | Webのタッチ操作と保存後の再評価をCIで確認。実機の操作性も別途確認する。 |
 | [評価・制約の検証](requirement-validation.md) | 85項目を共通Rustで評価。WebとDesktopの操作に加え、61項目を含む80比較をOptilandの固定値で検査。 | 独立照合、内部回帰、定義の異なる参考値を分ける。OpTaliXの生データはローカルに限定する。 |
 | [共通UIと計算経路](execution-ui.md) | 解析24種類、最適化、光学配置、光学諸量。処理別にNative Rust、Rust-WASM、JavaScript、Rayon、Web Workersを表示。 | 画面追加時は計算結果と表示の照合を同じ変更に含める。 |
-| GPU | Windowsで[瞳照準・複素FFT](native-validation.md)を選択可能。初期値はCPU。GPUで完了したFFTとCPUで検証し採用した照準予測を記録する。 | 大量光線とFFTを候補に、Windows/CUDA、Mac/Metal、ブラウザー/WebGPUの対応と精度・速度を個別に確認する。 |
+| GPU | Windowsで[球面系の照準・追跡・微分と複素FFT](native-validation.md)を選択可能。標準はCPU。GPUで採用した照準・追跡・微分の光線数と、完了したFFTを記録する。 | 初回と反復を分けてCPUとの組み合わせを検証する。MacのMetal、ブラウザーのWebGPUは別途確認する。 |
 
 LikeC4の「実装を確認した入口と計算経路」から「05・06 実際の計算経路」を開くと、実行から画面表示・自動検査までを追える。
 

@@ -31,6 +31,8 @@ export function optimizerCompute(route: 'native' | 'shared', counts: Record<stri
   if (gpu) engines.push('CubeCL / CUDA');
   return {
     device: gpu ? 'CPU+GPU' as const : 'CPU' as const, cudaUsed: gpu, cubeclUsed: gpu, gpuAimedRays, gpuAimBatches,
+    gpuTracedRays: gpu ? hits('cubeclTracedRays') : 0,
+    gpuDifferentiatedRays: gpu ? hits('cubeclDifferentiatedRays') : 0,
     engines, nativeBatches, nativeSolves, wasmSolves, workerBatches,
     nativeSpotBatches, wasmSpotBatches, workerSpotColumns,
     adJacobianCalls, adFallbacks, fdJacobianCalls, rayonWorkers, nativeRayonBatches,

@@ -4,23 +4,28 @@
 fn main() {
     use serde_json::Value;
     use std::time::Instant;
-    use surface_origins::surface_v1::{execute, spot_batch};
+    use surface_origins::surface_v1::{execute, spot_batch, spot_batch_with_trace};
     let args = std::env::args().collect::<Vec<_>>();
     let batches: Vec<Value> = serde_json::from_slice(&std::fs::read(&args[1]).unwrap()).unwrap();
     let repeats = args
         .get(2)
         .map_or(1, |n| n.parse::<usize>().unwrap())
         .clamp(1, 9);
-    let mut gpu_total = 0;
-    println!("id,model,pattern,points,gradient,backend,workers,accepted,ms,fields,rms_um,diameter_um,absolute_ad,scaled_ad,scaled_normal,worst_stop_mm");
+    let mut traced_total = 0;
+    let mut differentiated_total = 0;
+    println!(
+        "id,model,pattern,points,gradient,backend,workers,accepted,traced,differentiated,ms,fields,rms_um,diameter_um,absolute_ad,scaled_ad,scaled_normal,worst_stop_mm"
+    );
     for (i, b) in batches.iter().enumerate() {
         let requests = b["requests"].as_array().unwrap();
         let expected = b["expected"].as_array().unwrap();
         let mut host = vec![];
-        for backend in ["serial", "rayon", "cubecl"] {
+        for backend in ["serial", "rayon", "cubecl", "trace"] {
             let mut timings = vec![];
             let mut workers = 0;
             let mut gpu = 0;
+            let mut traced = 0;
+            let mut differentiated = 0;
             let mut err = [0f64; 6];
             let mut calls = 0;
             for _ in 0..repeats {
@@ -28,7 +33,27 @@ fn main() {
                 let (out, w, n) = match backend {
                     "serial" => (requests.iter().map(execute).collect::<Vec<_>>(), 1, 0),
                     "rayon" => spot_batch(requests, None),
-                    _ => spot_batch(requests, Some(co_opt_gpu::predict_pupil)),
+                    "cubecl" => spot_batch(requests, Some(co_opt_gpu::predict_pupil)),
+                    _ => {
+                        let (out, counts) = spot_batch_with_trace(
+                            requests,
+                            None,
+                            Some(co_opt_gpu::trace_spot_bundle),
+                        );
+                        if calls != 0 {
+                            assert_eq!(
+                                (counts.traced, counts.differentiated),
+                                (traced, differentiated)
+                            );
+                        }
+                        traced = counts.traced;
+                        differentiated = counts.differentiated;
+                        assert!(differentiated <= traced && traced <= counts.aimed);
+                        if b["ad"] == false {
+                            assert_eq!(differentiated, 0);
+                        }
+                        (out, counts.workers, counts.aimed)
+                    }
                 };
                 timings.push(start.elapsed().as_secs_f64() * 1e3);
                 workers = workers.max(w);
@@ -40,7 +65,7 @@ fn main() {
                 if backend == "serial" && calls == 0 {
                     host = out.clone();
                 }
-                if backend != "cubecl" {
+                if backend != "cubecl" && backend != "trace" {
                     assert_eq!(out, host);
                 }
                 for (j, (a, e)) in out.iter().zip(expected).enumerate() {
@@ -65,21 +90,29 @@ fn main() {
                             continue;
                         };
                         assert_eq!(xs.len(), ys.len());
-                        for (x, y) in xs.iter().zip(ys) {
+                        for (slot, (x, y)) in xs.iter().zip(ys).enumerate() {
                             let d = (num(x) - num(y)).abs();
                             if index == 0 {
                                 err[2] = err[2].max(d);
                             }
-                            err[3 + index] = err[3 + index].max(d / (1. + num(y).abs()));
+                            let scaled = d / (1. + num(y).abs());
+                            if calls == 0 && scaled >= 1e-7 {
+                                eprintln!(
+                                    "batch {i}, {backend}, field {j}, {}[{slot}] = {x}, expected {y}",
+                                    if index == 0 { "derivatives" } else { "normal" }
+                                );
+                            }
+                            err[3 + index] = err[3 + index].max(scaled);
                         }
                     }
                 }
                 calls += 1;
             }
-            gpu_total += gpu;
+            traced_total += traced;
+            differentiated_total += differentiated;
             timings.sort_by(f64::total_cmp);
             println!(
-                "{i},{},{},{},{},{backend},{workers},{gpu},{:.5},{},{:e},{:e},{:e},{:e},{:e},{:e}",
+                "{i},{},{},{},{},{backend},{workers},{gpu},{traced},{differentiated},{:.5},{},{:e},{:e},{:e},{:e},{:e},{:e}",
                 b["name"],
                 b["pattern"],
                 b["rayCount"],
@@ -94,14 +127,17 @@ fn main() {
                 err[5]
             );
             assert!(
-                err[0] < 1e-6 && err[1] < 1e-5 && err[3] < 1e-6 && err[4] < 1e-6 && err[5] < 1e-9,
+                err[0] < 1e-6 && err[1] < 1e-5 && err[3] < 1e-7 && err[4] < 1e-7 && err[5] < 1e-9,
                 "case {i} {backend}: {err:?}"
             );
         }
     }
-    assert!(gpu_total > 0, "No on-device estimate accepted");
+    assert!(traced_total > 0, "No device trace accepted");
+    if batches.iter().any(|b| b["ad"] == true) {
+        assert!(differentiated_total > 0, "No device derivatives accepted");
+    }
     eprintln!(
-        "{} batches, {gpu_total} verified predictions",
+        "{} batches, {traced_total} device traces, {differentiated_total} differentiated",
         batches.len()
     );
 }

@@ -141,8 +141,19 @@ fn predict(train: &[f64], input: &[f64], out: &mut [f64]) {
                 break;
             }
             if step == 0 {
-                let (rx, ry, r) = stop_estimate(train, x + 0.0001, y, h, l, m, n);
-                let (wx, wy, w) = stop_estimate(train, x, y + 0.0001, h, l, m, n);
+                // Use mirrored probes for mirrored launches. Always stepping
+                // in the positive direction biases the secant on one side
+                // of a symmetric pupil and perturbs odd Jacobian products.
+                let mut dx = 0.0001;
+                let mut dy = 0.0001;
+                if x < 0.0 {
+                    dx = -dx;
+                }
+                if y < 0.0 {
+                    dy = -dy;
+                }
+                let (rx, ry, r) = stop_estimate(train, x + dx, y, h, l, m, n);
+                let (wx, wy, w) = stop_estimate(train, x, y + dy, h, l, m, n);
                 if !r || !w {
                     break;
                 }
@@ -150,11 +161,12 @@ fn predict(train: &[f64], input: &[f64], out: &mut [f64]) {
                 if f64::abs(det) < 1.0e-18 {
                     break;
                 }
-                let scale = 0.0001 / det;
-                a = (wy - v) * scale;
-                b = -(wx - u) * scale;
-                c = -(ry - v) * scale;
-                d = (rx - u) * scale;
+                let sx0 = dx / det;
+                let sy0 = dy / det;
+                a = (wy - v) * sx0;
+                b = -(wx - u) * sx0;
+                c = -(ry - v) * sy0;
+                d = (rx - u) * sy0;
             } else {
                 let hx = u - last_x;
                 let hy = v - last_y;

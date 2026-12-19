@@ -1,6 +1,6 @@
 # Desktop の計算と精度試験
 
-2026年12月14〜16日のローカル測定。Windows x64、論理CPU 16、GeForce RTX 5060 Laptop GPU 8 GB。Apple Siliconにはこの所要時間を適用しない。
+2026年12月14〜19日のローカル測定。Windows x64、論理CPU 16、GeForce RTX 5060 Laptop GPU 8 GB。Apple Siliconにはこの所要時間を適用しない。
 
 ## 経路を確認する
 
@@ -8,7 +8,7 @@
 - TypeScriptはモデルの準備、画面、結果の合成、探索の制御などを担う。Rustで計算した範囲は画面の「計算経路」で確認する。WASM資材を同梱するオフライン画面もあるため、ファイルの有無だけでは判断できない。
 - 長時間の波長・視野計算はTauriコマンドを使う。同期演算は[型を限定した入力](../../src/desktop/ipc/kernel-signatures.ts)から[ホストの関数](../../rust-wasm/src/desktop.rs)へ渡す。外部にポートは開かない。Windowsの小さな反復計算にはWebView2共有バッファ、非対応時はアプリ内スキームを使う。
 - 相対照度、ゴースト、平面波信号は画面からホストに非同期で計算を依頼する。色収差マップは像面と焦点の断面を指定して複素瞳MTFと同じTauriコマンドを使う。ブラウザーのWorker環境を前提にしない。
-- CPUが標準。Rayonの数字は一つのバッチに参加したワーカー数の最大値。描画やライブラリの読み込みをGPU計算に数えない。FFTがGPUで完了したときだけ、方式をPSFの結果や演算記録に載せる。照準ではCPUの照合を通ったGPUの予測だけを数える。CUDAだけが使用ならcuFFT、両方が使用ならCubeCLのCUDAバックエンドを確認する。
+- CPUが標準。Rayonの数字は一つのバッチに参加したワーカー数の最大値。描画やライブラリの読み込みをGPU計算に数えない。FFTがGPUで完了したときだけ、方式をPSFの結果や演算記録に載せる。最適化では採用した光線だけを照準・像面追跡・微分の段階ごとに数える。CUDAだけが使用ならcuFFT、両方が使用ならCubeCLのCUDAバックエンドを確認する。
 
 ## クックトリプレットの最適化
 
@@ -88,14 +88,34 @@ cargo test --locked --release --manifest-path rust-wasm/Cargo.toml --features na
 
 ## Windowsの最適化とGPU照準
 
-Windows x64では最適化の［実行オプション］で［瞳の照準にCUDAを使用］を選択できる。選択はウィンドウ内で有効。CPUが標準で、起動時に `COOPT_GPU=cubecl` を指定した場合は選択済み。設定の変更はほかの解析や保存処方に影響しない。［実行の詳細］で採用した照準予測の延べ光線数を確認する。
+Windows x64では最適化の［実行オプション］で［スポット計算にCUDAを使用］を選択できる。選択はウィンドウ内で有効。CPUが標準で、起動時に `COOPT_GPU=cubecl` を指定した場合は選択済み。設定の変更はほかの解析や保存処方に影響しない。［実行の詳細］の3つの値は、GPUで照準・追跡・微分した延べ光線数。照準は初期値だけに使った光線も含む。追跡は開口で遮光された光線も含む。微分は通過した光線を1本と数え、列数は掛けない。
 
 - [同軸の前群](../../rust-shared/surface_v1/aim/prefix.rs)は、絞りまでの交点の枝と範囲を確認して球面・円錐面の2座標を計算する。偏心、反射、特殊面、範囲外などは汎用処理へ戻す。視野や波長をまたいだ推定値の再利用はしない。
 - [視野と波長のまとめ方](../../src/desktop/ipc/surface-spots.ts)は1要求4,096光線以下なら最大24件、超える場合は最大8件。CPUはRayonで束ごとに処理し、結果は入力順に返す。[Windowsの共有バッファ](../../src-tauri/src/optical_buffer.rs)で再試行できるのは、セッションを進めない演算に制限している。
-- [実面の評価](../../rust-shared/surface_v1/requirement/device.rs)でGPU予測の対象になるのは計4,096〜524,288本、1群4,096本以上の光線。絞りまでの同じ球面・平面列をまとめる。有限物体、非球面の前群など対象外の照準はCPUで実行する。CPUは[元の絞り方程式](../../rust-shared/surface_v1/aim.rs)で残差を照合し、2×10⁻⁷ mm以下の予測だけを初期値に使う。収束は通常計算と同じ基準。透過判定、微分、制約評価と求解はCPU。GPUが利用できない場合はCPUで再計算し、採用数は0本と表示する。
+- [計算の分担](../../rust-shared/surface_v1/requirement/device.rs)の単位は計4,096〜524,288本。8条件以上、8,192本以上、4スレッド以上なら、視野の大きい側から約1/4の条件をRayonで同時に追跡する。単一の条件を抜き出した精度比較と、分担・転送を含む時間比較を分ける。
+- [光学系の変換](../../rust-shared/surface_v1/requirement/device/bundle.rs)ではCPUが主光線を解く。像高指定ではその方向の変化も微分する。物体が無限遠、同軸・同心の円形開口、球面または平面、共通の瞳座標、像面が対象の束をまとめる。処方と波長別の屈折率を毎回再取得する。対象外では絞りまでの球面列が同じ4,096本以上の群で照準予測だけを使える場合がある。この場合は[元の方程式](../../rust-shared/surface_v1/aim.rs)の残差が2×10⁻⁷ mm以下の初期値からCPUが解き直す。
+- [CubeCLとCUDAの実装](../../crates/co-opt-gpu/src/spot.rs)では、2方向の照準微分を同じ光線で求める。収束時の交点とスネルの法則の微分係数をGPUに保持し、最大16変数の偏微分を光線と変数で並列処理する。絞り上のヒットを S、像面のヒットを P、入射位置を h、目標を T とすると、変数 v に対して dP/dv = Pᵥ + Pₕ(Sₕ)⁻¹(Tᵥ − Sᵥ)。Tᵥ は可変の絞り半径も含む。履歴は1回の要求内で完結し、出力と作業領域の上限は各128 MiB。
+- 対応範囲を外れる処方はCPUで処理する。各条件で主光線以外の通過点をCPUと照合し、像面座標差が10⁻¹⁰ mm以上ならその条件にGPU結果を使わない。光線ごとに残差・条件数・収束・微分の有限性を確認する。開口境界、全反射付近、逆方向、縮小ステップが必要な照準もCPUで解く。集計と正規行列はCPUで入力順を維持する。視野や波長を混ぜた加算、候補をまたぐGPU交点の再利用は行わない。
+- 参考にしたのは[OptilandのRMSからの微分](https://docs.optiland.org/examples/Tutorial_7a_Differentiable_Ray_Tracing_Hello_World.html)、[FREDmpcの一括光線処理](https://photonengr.com/fredmpc)、[Wangらの交点の陰関数微分](https://vccimaging.org/Publications/Wang2022DiffOptics/Wang2022DiffOptics.pdf)、[NVIDIAのメモリ転送指針](https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html#data-transfer-between-host-and-device)。アルゴリズムの検討に使用し、実装は共通のRustの式から作成した。
 - [NVIDIAの浮動小数点演算仕様](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/mathematical-functions.html)、[CubeCL](https://tracel.ai/cubecl/)、[Rayonのスレッド設定](https://docs.rs/rayon/latest/rayon/struct.ThreadPoolBuilder.html)を参照。光線の通過集合、微分、採択後の評価値も個別に照合する。
 
-### 速度と精度の測定
+### 光線追跡と微分をGPUに移した後の実測
+
+2026年12月19日、Core Ultra 9 386H、GeForce RTX 5060 Laptop、Windows x64。KKT-SQP、前進モード自動微分、8視野×3波長、輪帯、10反復。Tauri検証用release（LTO無効、codegen-units=8、Rayon 16スレッド）とEdgeで静的ビルドを実行。ファイル読込後の実行指示から完了表示までを計った。各4回の中央値、単位は秒。Desktopは「起動後の初回 / 同じ初期処方を読み直した2回目」、Webは毎回新しいブラウザーで6 Workerを使用した初回。初回はGPUの初期化も含む。
+
+| 処方と1条件の本数 | Native CPU | Native CPU＋CUDA | Web | GPU併用による2回目の変化 |
+|---|---:|---:|---:|---:|
+| 50 mm F1.665・1,024本 | 2.823 / 3.137 | 2.866 / 2.433 | 6.089 | 22.4%短縮 |
+| 公開F2・1,024本 | 1.814 / 2.642 | 1.767 / 1.819 | 5.105 | 31.1%短縮 |
+| 公開F2・4,096本 | 6.276 / 6.368 | 3.395 / 3.641 | 14.071 | 42.8%短縮 |
+
+50 mm F1.665では同じ実行形式でRayonを1スレッドに制限すると初回11.698秒。16スレッドでは4.14倍速く、採択した10処方とスコアはすべて一致。初期値予測だけのGPU経路（CPU並列化後の d2e45bb7）を同じ順序試験に含めると 3.198 / 3.337 秒。今回のGPU経路はCPU並列に対して初回は1.5%増加、2回目は22.4%短縮。GPUの初期化、転送、光線数、CPUとGPUの負荷で結果は変わる。異なる測定回の秒数を割って改善率としない。
+
+72試行はすべて10回採択。同じ経路内ですべての採択処方と評価値が再現した。50 mm F1.665の最終RMS半径はCPU 38.522596350 µm、GPU併用 38.522596329 µm。公開F2の1,024本はCPU 36.703086053 µm、GPU併用 36.703074075 µm、4,096本はCPU 36.565581744 µm、GPU併用 36.566550173 µm。各経路の代表処方を独立にOptiland 0.6.3で再追跡した。屈折率・波長・視野・瞳座標をそろえ、通過本数差は0、RMS差は最大1.293×10⁻¹¹ µm未満（許容差10⁻⁶ µm未満）。最適化で到達した処方どうしの差と、同じ処方を追跡したときの誤差は分けて扱う。
+
+Windowsで `COOPT_GPU=cubecl` と `COOPT_DESKTOP_OPT_FULL=1` を設定し `npm run verify:desktop` を実行すると、[クックトリプレットでの実機検査](../../diagnostics/ci/desktop.mjs)が3段階の本数、画面表示、処理別の実行記録を照合する。上記の端末では照準と追跡が各1,141,539本、微分は146,691本。採択7回、Native Rust、光学WASM未使用。処方や端末が変わるため本数や採択回数は固定せず、微分にGPUを使用していなければ検査は失敗する。
+
+### 照準の初期値だけをGPUで求めた版の記録
 
 2026年12月19日、Windows x64、Core Ultra 9 386H、GeForce RTX 5060 Laptop。50 mm、F1.665の4群6枚、8視野×3波長、各1,024光線、KKT-SQP 10反復。レンズの開口は固定し、球面10面の曲率半径と絞り半径を可変にした。各方式4回、実行順を巡回し、表示・転送込みで比較した。Webは開発サーバーをEdgeのヘッドレスモードで、WindowsはTauriの検証用実行形式を使用。Rustは検証用のrelease設定でLTO無効、codegen-units=8。インストーラーの速度を保証する試験ではない。
 
@@ -115,6 +135,10 @@ $batch = Join-Path $env:TEMP ('coopt-spots-' + [Guid]::NewGuid() + '.json')
 node --import tsx diagnostics/optimizer/surface-batches.mjs $batch
 cargo run --release --locked --manifest-path crates/co-opt-gpu/Cargo.toml --features cuda,cubecl-cuda --example compare_surface -- $batch 1
 ```
+
+追加の屈折率・面間隔・入射方向の検査では、上の生成コマンドに `--mixed` を付け、別の出力先を使う。1、2、4、10、16列、515本の輪帯、角度と保存視野を検査する。光線の順序と各輪の位相を維持し、整数の半ステップから鏡映対を生成する。照準予測の差分も鏡映した方向に取る。対称軸に垂直な入射方向と曲率の相互項に丸めが蓄積するのを抑えるためである。
+
+2026年12月19日、公開の2処方で通常16組と追加20組の各24条件を、同じ入力のRust-WASMと照合した。CPU直列とRayonは全結果一致。GPUで追跡・微分を併用した場合も通過集合、通過数、遮光数、失敗数は一致。RMS差7.69×10⁻¹² µm以下、最大径差9.09×10⁻¹¹ µm以下。偏微分と正規行列の要素差をそれぞれ 1＋参照値の絶対値で割った最大値は5.32×10⁻¹⁰、3.18×10⁻¹⁰。合格基準はRMS差10⁻⁶ µm未満、最大径差10⁻⁵ µm未満、微分・正規行列の上記の差各10⁻⁷未満、絞りでの最大残差10⁻⁹ mm未満。GPUを使用した本数が0のままなら検証用プログラムを失敗させる。
 
 ## GPUへの往復を含む比較
 
