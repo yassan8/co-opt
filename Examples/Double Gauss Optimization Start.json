@@ -419,16 +419,6 @@
                     "mode": "V"
                   }
                 },
-                "lensConstraints": {
-                  "radius": {
-                    "min": 26.836172,
-                    "max": 36.899736
-                  },
-                  "thickness": {
-                    "min": 4.116913,
-                    "max": 5.438391
-                  }
-                },
                 "configurationLensValues": {
                   ":thickness": {
                     "common": 5.438361936846208,
@@ -461,16 +451,6 @@
                   },
                   "semidia": {
                     "mode": "A"
-                  }
-                },
-                "lensConstraints": {
-                  "radius": {
-                    "min": 84.98121,
-                    "max": 116.849164
-                  },
-                  "thickness": {
-                    "min": 0.3,
-                    "max": 1.5
                   }
                 },
                 "configurationLensValues": {
@@ -506,16 +486,6 @@
                     "mode": "V"
                   }
                 },
-                "lensConstraints": {
-                  "radius": {
-                    "min": 16.996242,
-                    "max": 23.369833
-                  },
-                  "thickness": {
-                    "min": 4.625174,
-                    "max": 5.946652
-                  }
-                },
                 "configurationLensValues": {
                   ":radius": {
                     "common": 22.444209832799746,
@@ -549,16 +519,6 @@
                     "mode": "V"
                   }
                 },
-                "lensConstraints": {
-                  "radius": {
-                    "min": 44.726953,
-                    "max": 61.49956
-                  },
-                  "thickness": {
-                    "min": 1.677261,
-                    "max": 2.795435
-                  }
-                },
                 "configurationLensValues": {
                   ":radius": {
                     "common": 48.75719788207347,
@@ -589,16 +549,6 @@
                     "mode": "A"
                   }
                 },
-                "lensConstraints": {
-                  "radius": {
-                    "min": 14.312625,
-                    "max": 19.679859
-                  },
-                  "thickness": {
-                    "min": 4.269391,
-                    "max": 8.132173
-                  }
-                },
                 "configurationLensValues": {
                   ":radius": {
                     "common": 14.539916950455531,
@@ -618,16 +568,6 @@
                 "configurationSurfaceId": "gauss-s6",
                 "conic": 0,
                 "comment": "Stop",
-                "lensConstraints": {
-                  "semidia": {
-                    "min": 2.419468,
-                    "max": 4.493298
-                  },
-                  "thickness": {
-                    "min": 4.269391,
-                    "max": 8.132173
-                  }
-                },
                 "configurationLensValues": {
                   ":semidia": {
                     "common": 2.419468,
@@ -669,16 +609,6 @@
                     "mode": "V"
                   }
                 },
-                "lensConstraints": {
-                  "radius": {
-                    "min": -19.679859,
-                    "max": -14.312625
-                  },
-                  "thickness": {
-                    "min": 1.677261,
-                    "max": 2.795435
-                  }
-                },
                 "configurationLensValues": {
                   ":radius": {
                     "common": -14.86550372081059,
@@ -712,16 +642,6 @@
                     "mode": "V"
                   }
                 },
-                "lensConstraints": {
-                  "radius": {
-                    "min": -61.49956,
-                    "max": -44.726953
-                  },
-                  "thickness": {
-                    "min": 4.625174,
-                    "max": 5.946652
-                  }
-                },
                 "configurationLensValues": {
                   ":radius": {
                     "common": -59.907059880204535,
@@ -750,16 +670,6 @@
                   },
                   "semidia": {
                     "mode": "A"
-                  }
-                },
-                "lensConstraints": {
-                  "radius": {
-                    "min": -23.369833,
-                    "max": -16.996242
-                  },
-                  "thickness": {
-                    "min": 0.3,
-                    "max": 1.5
                   }
                 },
                 "configurationLensValues": {
@@ -866,7 +776,7 @@
         "metadata": {
           "locked": false,
           "created": "2026-12-17T18:25:37.815Z",
-          "modified": "2026-12-19T19:17:10.121Z"
+          "modified": "2026-12-19T21:51:40.119Z"
         },
         "sourceSets": [
           {

@@ -70,7 +70,18 @@ test('published samples load sequentially, retain eight image heights and round-
       expect([1,3,4,7,8,10].map(i=>surfaces[i].lensCellControls?.material?.mode==='V')).toEqual(
         [true,true,true,true,true,false]);
       expect(surfaces[6].lensCellControls.semidia.mode).toBe('V');
-      expect(surfaces[6].lensConstraints.semidia.max).toBe(4.493298);
+      expect(Number(surfaces[6].semidia)).toBeCloseTo(4.493298,8);
+      expect(surfaces.slice(1,10).every((r:any)=>!r.lensConstraints)).toBe(true);
+      expect(surfaces[10].lensConstraints).toEqual({
+        radius:{min:-116.849164,max:-84.98121},thickness:{min:4.116913,max:5.438391},
+      });
+      expect(surfaces[11].lensConstraints.radius).toEqual({min:-36.899736,max:-26.836172});
+      const limits=await page.evaluate(()=>(window as any).loadSystemRequirementsTableData());
+      expect(limits.find((q:any)=>q.operand==='FNO_IMG')).toMatchObject({
+        enabled:true,op:'=',target:'1.7',sqpRole:'constraint',
+      });
+      expect(limits.filter((q:any)=>q.operand==='DIST').map((q:any)=>[q.op,Number(q.target),q.sqpRole]))
+        .toEqual([['<=',1.5,'constraint'],['>=',-1.5,'constraint']]);
       const last=c.opticalSubsystems[0].rows[11];
       expect(last.lensCellControls.thickness).toEqual({mode:'S',kind:'focus'});
       expect(Number(last.thickness)).toBeCloseTo(26.094596023903016,9);

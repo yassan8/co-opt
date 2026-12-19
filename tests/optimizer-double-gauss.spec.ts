@@ -289,23 +289,32 @@ test.describe('Double Gauss requirement matrix', () => {
   });
 });
 
-// This prescription can run with either saved range. Override the range in
-// each isolated page explicitly so both failure and recovery stay covered.
+// Only the failure case has the older bounds. Exercise the published
+// prescription with both optimizers without injecting variable limits.
 test.describe('F1.7 Double Gauss stop variable', () => {
   test.use({locale:'ja-JP'});
-  for (const [method,upper] of [['kkt',4.493298],['kkt',11],['kkt-sqp',11]] as const) {
-    test(method+' at S6 max '+upper, async ({page})=>{
+  for (const [method,bounded] of [['kkt',true],['kkt',false],['kkt-sqp',false]] as const) {
+    test(method+(bounded?' with a capped stop':' with the published variable ranges'), async ({page})=>{
       test.setTimeout(125_000);
       const filename='Double Gauss Optimization Start.json';
-      const model=JSON.parse(readFileSync('Examples/'+filename,'utf8'));
+      const model=JSON.parse(readFileSync(bounded ?
+        'tests/fixtures/double-gauss-s6-limits.json' : 'Examples/'+filename,'utf8'));
       const rows=model.configurations.configurations[0].opticalSubsystems[0].rows;
       const stop=rows[6];
       expect(stop.lensCellControls.semidia.mode).toBe('V');
       expect(rows.filter((r:any)=>r.lensCellControls?.material?.mode==='V')).toHaveLength(5);
-      expect(Number(model.systemRequirements.find((q:any)=>q.operand==='FNO_IMG').target)).toBe(1.7);
-      stop.lensConstraints.semidia.max=upper;
-      if(upper===11) expect(model).toEqual(JSON.parse(readFileSync(
-        'public/manual/examples/double-gauss-stop-11mm.json','utf8')));
+      expect(model.systemRequirements.find((q:any)=>q.operand==='FNO_IMG')).toMatchObject({
+        target:'1.7',op:'=',sqpRole:'constraint',enabled:true,
+      });
+      expect(stop.semidia).toBe(4.493298);
+      if (bounded) {
+        expect(stop.lensConstraints.semidia.max).toBe(11);
+        stop.lensConstraints.semidia.max=stop.semidia;
+      } else {
+        expect(rows.slice(1,10).every((r:any)=>!r.lensConstraints)).toBe(true);
+        expect(model).toEqual(JSON.parse(readFileSync(
+          'public/manual/examples/double-gauss-f17.json','utf8')));
+      }
       const options={method,maxIterations:1,grid:16};
       Object.assign(model.configurations.optimizationRules.runSettings,options);
       page.on('dialog',d=>d.accept());
@@ -338,17 +347,18 @@ test.describe('F1.7 Double Gauss stop variable', () => {
         return {radii:w.stopRadii,stop:live[6],fields,edges:w.meritFunctionEditor.elementEdges(
           reqs.find((r:any)=>r.operand==='ALL_EDGE_ELEMENT'),live).map((e:any)=>e.current)};
       },model.systemRequirements);
-      expect(result.stop.lensConstraints.semidia.max).toBe(upper);
-      if(upper<5) {
+      if(bounded) {
+        expect(result.stop.lensConstraints.semidia.max).toBe(4.493298);
         expect(result.radii).toEqual([]);
-        expect(Number(result.stop.semidia)).toBe(upper);
+        expect(Number(result.stop.semidia)).toBe(4.493298);
         await expect(frame.locator('.optimize-notice')).toContainText('S6');
         await expect(frame.locator('.optimize-notice')).toContainText('4.493298');
         await expect(frame.locator('.optimize-notice')).toContainText('8.290532');
         return;
       }
+      expect(result.stop.lensConstraints?.semidia).toBeUndefined();
       expect(result.radii.length).toBeGreaterThan(0);
-      expect(result.radii.every((r:number)=>r>4.493298 && r<=upper)).toBe(true);
+      expect(result.radii.every((r:number)=>Number.isFinite(r) && r>4.493298)).toBe(true);
       expect(result.edges).toHaveLength(6);
       expect(Math.min(...result.edges)).toBeGreaterThanOrEqual(0.5-1e-9);
       for (const [i,q] of model.systemRequirements.entries()) {
