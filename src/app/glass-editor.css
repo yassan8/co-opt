@@ -67,12 +67,12 @@
   padding: 8px 10px;
   line-height: 1.45;
 }
+.glass-catalog p {
+  margin: 0 0 10px;
+}
 .glass-catalog aside > * {
   display: block;
   margin: 0 0 4px;
-}
-.glass-catalog p {
-  margin: 0 0 10px;
 }
 .glass-catalog [role='status'],
 .glass-catalog [role='alert'] {
@@ -244,7 +244,7 @@
   border-block: 1px solid var(--ui-line, #d7e0ed);
 }
 .glass-catalog .gc-coefficients :is(th, td) {
-  padding: 2px 5px;
+  padding: 1px 5px;
   white-space: nowrap;
   line-height: 1.4;
   border-color: var(--ui-line, #d7e0ed);
