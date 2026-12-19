@@ -1,4 +1,5 @@
 import { priorityWeight, requirementTableScore } from '../../optimization/requirement-score';
+import { withMeritContext } from '../../optimization/merit-context';
 /**
  * System Requirements Editor (DOM)
  * - Requirements are the source of truth (pass/fail constraints)
@@ -3758,8 +3759,14 @@ class SystemRequirementsEditor {
     }
     this._isEvaluating = true;
     const revision = this._projectRevision;
-    this._evaluationPromise = (async () => {
-
+    // Automatic reads share the evaluator with the local optimizer.
+    // Explicit measurements (including an awaited progress callback) are
+    // kept callable. Only the background reads wait for the committed lens.
+    const reason = String(options?.reason ?? '').trim().toLowerCase();
+    const background = options?.displayOnly || reason === 'optimize-window-prerun'
+      || reason === 'pending' || reason === 'scheduled' || reason === 'scheduled-deferred';
+    const measure = async () => {
+    if (revision !== this._projectRevision) return;
     try {
       w.__cooptLastRequirementsEval = { at: Date.now(), stage: 'enter' };
     } catch (_) {}
@@ -3769,14 +3776,12 @@ class SystemRequirementsEditor {
       try {
         w.__cooptLastRequirementsEval = { at: Date.now(), stage: 'deferred-edit' };
       } catch (_) {}
-      this._isEvaluating = false;
       return;
     }
 
     const editor = w.meritFunctionEditor;
     if (!editor || typeof editor.calculateOperandValue !== 'function') {
       try { w.__cooptLastRequirementsEval = { at: Date.now(), stage: 'no-merit-editor' }; } catch (_) {}
-      this._isEvaluating = false;
       return;
     }
     const prevRuntimeCache = Object.prototype.hasOwnProperty.call(editor, '_runtimeCache')
@@ -3814,19 +3819,18 @@ class SystemRequirementsEditor {
     const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
     const prevFast = g ? g.__cooptMeritFastMode : null;
     const prevReqFlag = g ? g.__COOPT_EVALUATING_REQUIREMENTS : undefined;
+    const tableCache = new Map();
+    const tableMode = prevFast && typeof prevFast === 'object' ? { ...prevFast, enabled: false } : undefined;
     try {
       if (editor && typeof editor === 'object') {
-        editor._runtimeCache = new Map();
+        editor._runtimeCache = tableCache;
       }
-      if (g && prevFast && typeof prevFast === 'object') {
-        g.__cooptMeritFastMode = { ...prevFast, enabled: false };
-      }
+      if (g && tableMode) g.__cooptMeritFastMode = tableMode;
       if (g) {
         g.__COOPT_EVALUATING_REQUIREMENTS = true;
       }
     } catch (_) {}
 
-    const reason = String(options?.reason ?? '').trim().toLowerCase();
     const shouldEvaluateOffRows = options?.evaluateDisabled === true
       || reason.startsWith('load-file')
       || reason.startsWith('update-button');
@@ -4001,11 +4005,11 @@ class SystemRequirementsEditor {
     }
     } finally {
       try {
-        if (g) g.__cooptMeritFastMode = prevFast;
+        if (g && tableMode && g.__cooptMeritFastMode === tableMode) g.__cooptMeritFastMode = prevFast;
         if (g) g.__COOPT_EVALUATING_REQUIREMENTS = prevReqFlag;
       } catch (_) {}
       try {
-        if (editor && typeof editor === 'object') {
+        if (editor?._runtimeCache === tableCache) {
           editor._runtimeCache = prevRuntimeCache === undefined ? null : prevRuntimeCache;
         }
       } catch (_) {}
@@ -4013,7 +4017,6 @@ class SystemRequirementsEditor {
     }
 
     if (revision !== this._projectRevision) {
-      this._isEvaluating = false;
       return;
     }
 
@@ -4067,17 +4070,19 @@ class SystemRequirementsEditor {
 
     w.__cooptLastRequirementsEval = {at: Date.now(), stage: 'done', updated: updates.length};
     if (!options?.displayOnly) this._publishRequirementScore('system-requirements-editor', activeConfigId);
-    this._isEvaluating = false;
-    if (this._pendingEvalRequested) {
-      this._pendingEvalRequested = false;
-      try { await this.evaluateAndUpdateNow({ reason: 'pending' }); } catch (_) {}
-    }
-    })();
+    };
 
+    const pass = background ? withMeritContext(measure) : measure();
+    this._evaluationPromise = pass;
     try {
-      await this._evaluationPromise;
+      await pass;
     } finally {
+      this._isEvaluating = false;
       this._evaluationPromise = null;
+      if (this._pendingEvalRequested) {
+        this._pendingEvalRequested = false;
+        try { await this.evaluateAndUpdateNow({ reason: 'pending' }); } catch (_) {}
+      }
     }
   }
 

@@ -2,6 +2,7 @@
 import { lensLimitsError, intersectLensLimits } from '../data/lens-constraints';
 import {isZoneMetric,zoneKeys} from '../data/zone-operands';
 import { GlobalStarts } from './global-starts';
+import { withMeritContext } from './merit-context';
 import { storageGetItem } from '../utils/local-storage-gateway.ts';
 import { diagramMetrics } from '../data/curve-operand-definitions';
 import { optimizerCompute, reportOptimizerCompute } from './compute-report.ts';
@@ -5782,6 +5783,18 @@ export async function runOptimizationMVP(options = {}) {
     } catch (_) {}
   }
 
+  // Reset global stop flags at the start of each run.
+  __optimizerStopRequested = false;
+  try {
+    if (typeof globalThis !== 'undefined') {
+      globalThis.__stopOptimization = false;
+    }
+  } catch (_) {}
+
+  // Each local solve owns the evaluator until its final verification has
+  // restored the prescription. Outer searches can read the saved result
+  // between rounds without trying to enter the same context recursively.
+  return withMeritContext(async () => {
   // Lightweight profiler to quickly identify bottlenecks.
   // Disabled by default; enable via { profile:true }.
   // The app enables it for normal interactive runs, but suppresses the verbose
@@ -6266,14 +6279,6 @@ export async function runOptimizationMVP(options = {}) {
     } catch (_) {}
   };
 
-  // Reset global stop flags at the start of each run.
-  __optimizerStopRequested = false;
-  try {
-    if (typeof globalThis !== 'undefined') {
-      globalThis.__stopOptimization = false;
-    }
-  } catch (_) {}
-  
   // Reset MeritFunctionEditor debug counters to ensure clean state
   try {
     if (typeof window !== 'undefined' && window.meritFunctionEditor) {
@@ -16049,6 +16054,7 @@ export async function runOptimizationMVP(options = {}) {
       try { if (!__profileEmitted) __emitProfileSummary(null); } catch (_) {}
     }
   }
+  });
 }
 
 // Global entrypoint (console-driven)

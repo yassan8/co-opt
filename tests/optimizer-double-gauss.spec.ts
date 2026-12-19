@@ -18,7 +18,7 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
   page.on('pageerror', e => errors.push(e.message));
   await page.goto('./', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => (window as any).OptimizationMVP?.run && window.getWASMSystem?.()?.isWASMReady);
-  const out = await page.evaluate(async ({model, name, wide, iterations}) => {
+  const out = await page.evaluate(async ({model, name, wide, iterations, published}) => {
     const w = window as any;
     w.__COOPT_SPOT_PROFILE = true;
     await w.__loadAllDataObjectIntoApp(model, {filename: name});
@@ -33,6 +33,8 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
     const before = await w.__cooptEvaluateCommittedRequirements(conditions);
     const grid = wide ? await w.__cooptEvaluateCommittedRequirements(conditions.slice(-3).map((r:any) =>
       ({...r,operand:'SPOT_SIZE_RECT',param4:'32'}))) : [];
+    let display: Promise<any[]> | undefined;
+    let samplingIntact = false;
     const accepted: any[] = [];
     const evaluations: number[] = [];
     const trials: {score:number|null; status:string}[] = [];
@@ -44,6 +46,13 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
       systemRequirementsRows: model.systemRequirements,
       observeEvaluation: (trial:any) => trials.push(trial),
       onProgress(event: any) {
+        if (event.phase === 'start' && !display && published) {
+          // Make the delayed status-bar read coincide with the yield before
+          // the spot pool is constructed. No timeout or CPU-speed assumptions.
+          const sampling = w.__cooptMeritFastMode;
+          display = w.__cooptDisplayRequirements(model.systemRequirements, 'gauss-at-start');
+          samplingIntact = sampling?.enabled === true && sampling === w.__cooptMeritFastMode;
+        }
         if (event.phase === 'evaluating') evaluations.push(event.evaluations);
         if (event.phase !== 'iter' || !event.accepted) return;
         const measurements = event.requirementSnapshots;
@@ -54,12 +63,13 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
       },
     });
     const ms = performance.now() - t;
+    const monitor = await display;
     const profile = w.OptimizationMVP.getLastProfile();
     const final = await read();
     const after = wide ? await w.__cooptEvaluateCommittedRequirements(conditions) : [];
     const rows = w.loadSystemConfigurations().configurations[0].opticalSubsystems[0].rows;
-    return {ok: r.ok, reason: r.reason, strict: r.strictValidation, ms, start, before, grid, after, final, rows, profile, evaluations, trials, accepted};
-  }, {model, name, wide, iterations});
+    return {ok: r.ok, reason: r.reason, strict: r.strictValidation, ms, start, before, grid, after, final, rows, profile, evaluations, trials, accepted, samplingIntact, monitor};
+  }, {model, name, wide, iterations, published});
   writeFileSync(info.outputPath('gauss.json'), JSON.stringify(out, null, 2));
   model.configurations.configurations[0].opticalSubsystems[0].rows = out.rows;
   writeFileSync(info.outputPath('final.json'), JSON.stringify(model, null, 2));
@@ -81,7 +91,10 @@ for (const design of ['f46','f28','published']) test('Double Gauss '+design+' ·
   expect(profile.counts.kktDirectLimitTrials).toBeGreaterThan(0);
   if (published) {
     expect(profile.counts.kktFdDistortionRows).toBe(profile.compute.adJacobianCalls);
+    expect(out.samplingIntact).toBe(true);
     expect(profile.compute.workerSpotColumns).toBeGreaterThan(0);
+    expect(out.monitor?.map((r: any) => [r.id, r.status, r.current])).toEqual(
+      out.final.map((r: any) => [r.id, r.status, r.current]));
     expect(profile.strictConditions.filter((r:any)=>r.operand==='DIST')).toHaveLength(1);
     expect(out.start.at(-1).current).toBeCloseTo(12.2352385,5);
   }
