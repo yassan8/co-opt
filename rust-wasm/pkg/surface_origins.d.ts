@@ -428,6 +428,13 @@ export function requirement_statistics(data: Float64Array, mode: number): Float6
 export function requirement_sweep(rows: Float64Array, penalty: number): Float64Array;
 
 /**
+ * Last two columns: editor row index and pooled RMS weight (-1 for a sum).
+ * Keep the solver's residuals and signed constraints unchanged. Only slot 1
+ * ranks candidates, in the same units and with the same groups as the editor.
+ */
+export function requirement_table_sweep(rows: Float64Array, penalty: number): Float64Array;
+
+/**
  * Per line: weight, chief x/y, unit field direction x/y, followed by
  * (real, imaginary, diffraction limit) for every tangential then sagittal
  * frequency. Shift each OTF to the same origin before summing.
@@ -798,6 +805,7 @@ export interface InitOutput {
     readonly requirement_spot: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly requirement_statistics: (a: number, b: number, c: number) => [number, number];
     readonly requirement_sweep: (a: number, b: number, c: number) => [number, number];
+    readonly requirement_table_sweep: (a: number, b: number, c: number) => [number, number];
     readonly requirement_transfer: (a: number, b: number, c: number, d: number) => [number, number];
     readonly requirement_trials: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number];
     readonly requirement_weighted_mean: (a: number, b: number) => number;

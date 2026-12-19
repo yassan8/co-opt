@@ -1251,6 +1251,7 @@ impl Session {
                 r.number()?,
             ))?,
             "requirement_sweep" => out.put(super::requirements::requirement_sweep(&r.floats()?, r.number()?))?,
+            "requirement_table_sweep" => out.put(super::requirements::requirement_table_sweep(&r.floats()?, r.number()?))?,
             "requirement_restore" => out.put(super::requirements::requirement_restore(
                 &r.floats()?, &r.floats()?, &r.floats()?, &r.floats()?, &r.unsigned()?, &r.floats()?,
                 r.number()?, &r.floats()?, &r.floats()?, &r.floats()?, &r.unsigned()?, r.number()? as usize,

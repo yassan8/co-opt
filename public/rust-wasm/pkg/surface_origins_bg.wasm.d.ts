@@ -126,6 +126,7 @@ export const requirement_seidel_sum: (a: number, b: number) => number;
 export const requirement_spot: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const requirement_statistics: (a: number, b: number, c: number) => [number, number];
 export const requirement_sweep: (a: number, b: number, c: number) => [number, number];
+export const requirement_table_sweep: (a: number, b: number, c: number) => [number, number];
 export const requirement_transfer: (a: number, b: number, c: number, d: number) => [number, number];
 export const requirement_trials: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number];
 export const requirement_weighted_mean: (a: number, b: number) => number;

@@ -100,6 +100,7 @@ impl View {
                 | "generate_parallel_start_points_flat"
                 | "requirement_curve"
                 | "requirement_sweep"
+                | "requirement_table_sweep"
                 | "OptimizerLoop.trial"
                 | "OptimizerLoop.bounded_step"
                 | "OptimizerLoop.difference_columns"

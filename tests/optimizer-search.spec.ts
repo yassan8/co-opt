@@ -62,3 +62,45 @@ for (const method of ['global-search', 'global-sqp', 'global-al', 'global-lm']) 
       expect(final).toBeCloseTo(Math.min(...rounds.map(r=>r.score)),5);
   });
 }
+
+for(const method of ['kkt-sqp','kkt']){
+  test(method+' compares a pooled spot row and individual field penalties in editor units',async({page})=>{
+    page.on('dialog',d=>d.accept());
+    await page.goto('./?coopt_analytics=off',{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady &&
+      typeof window.__loadAllDataObjectIntoApp==='function');
+    const data=JSON.parse(await readFile('Examples/Double Gauss F2 Reference Start.json','utf8'));
+    Object.assign(data.configurations.optimizationRules.runSettings,
+      {method,maxIterations:5,grid:32,inequalityConstraints:true,autoDiff:true});
+    const spot=data.systemRequirements.find((r:any)=>r.operand==='SPOT_SIZE_ANNULAR');
+    data.systemRequirements.push({...spot,id:11,fieldScope:'1',param2:'1',weight:2,op:'<=',target:10});
+    await page.evaluate(d=>window.__loadAllDataObjectIntoApp(d,{filename:'mixed-F2.json'}),data);
+    await page.getByRole('menubar').getByRole('button',{name:/^(最適化|Optimize)$/}).click();
+    const opt=page.frameLocator('iframe[data-coopt-window="optimize"]');
+    await expect(opt.locator('[data-coopt-optimize-method]')).toHaveValue(method);
+    const evaluate=()=>page.evaluate(async rows=>{
+      const evaluated=await (window as any).__cooptEvaluateCommittedRequirements(rows);
+      return evaluated.reduce((v:number,r:any)=>v+r._contribution,0);
+    },data.systemRequirements);
+    const before=await evaluate();
+    expect(before).toBeCloseTo(70.516942,4);
+    const steps:number[]=[];
+    await page.exposeFunction('reportAcceptance',(score:number)=>steps.push(score));
+    await page.evaluate(()=>window.addEventListener('coopt:optimizer-lens-preview',(e:any)=>{
+      if(e.detail.phase==='accepted'){
+        void (window as any).reportAcceptance(e.detail.requirements.reduce((s:number,r:any)=>s+r.contribution,0));
+      }
+    }));
+    await opt.locator('button[data-coopt-action=calculate]').click();
+    const status=opt.locator('.optimize-progress-status');
+    await expect(status).toHaveAttribute('data-optimize-state',/^(done|error)$/,{timeout:105000});
+    await expect(status).toHaveAttribute('data-optimize-state','done');
+    const score=await evaluate();
+    expect(steps.length).toBeGreaterThan(0);
+    expect(score).toBeLessThan(before);
+    expect(score).toBeCloseTo(Math.min(...steps),5);
+    expect(Number(await opt.locator('.optimize-progress-metrics dd').first().textContent())).toBeCloseTo(score,5);
+    const counts=await opt.locator('body').evaluate(()=>(window as any).OptimizationMVP.getLastProfile().counts);
+    expect(counts.rustTableSweeps).toBeGreaterThan(0);
+  });
+}

@@ -210,6 +210,13 @@ export async function measureRequirements(michelson) {
       if(op===0)signed.push(Math.sqrt(weight)*r[5]);
     }
     const scores=api.requirement_sweep(new Float64Array(inputs),1000);
+    // A zero-target spot row pools its fields once. The independent
+    // per-field limits still contribute their weighted excesses.
+    const mixed=api.requirement_table_sweep(Float64Array.of(
+      3,0,0,0,2,0,0,0,2, 4,0,0,0,2,0,1,0,2,
+      8,1,5,0,3,0,2,1,-1, 1,2,2,0,4,1,3,2,-1),1000);
+    if(mixed.length!==15 || Math.abs(mixed[1]-(2*Math.sqrt(12.5)+13))>1e-12 || mixed[14]!==2)
+      throw Error('Mixed RMS and limit scores differ from the requirements table');
     const check=[cost,total,...expected,...signed];
     const verified=scores.length===check.length && check.every((v,i)=>Number.isFinite(v)&&Math.abs(v-scores[i])<=1e-10+1e-10*Math.abs(v));
     return {available,out:all,sweep:verified?available.length:0,native:extra.native, backend, wavefront,

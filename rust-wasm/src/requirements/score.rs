@@ -52,14 +52,96 @@ pub fn requirement_limits(
 /// N triples (amount, contribution, residual), then signed hard constraints.
 #[wasm_bindgen]
 pub fn requirement_sweep(rows: &[f64], penalty: f64) -> Vec<f64> {
-    if rows.is_empty() || rows.len() % 7 != 0 || !(penalty > 0. && penalty.is_finite()) {
+    sweep::<7>(rows, penalty)
+}
+
+#[derive(Clone, Default)]
+struct RowTotal {
+    weight: Option<f64>,
+    linear: f64,
+    square: f64,
+    count: usize,
+}
+
+/// Last two columns: editor row index and pooled RMS weight (-1 for a sum).
+/// Keep the solver's residuals and signed constraints unchanged. Only slot 1
+/// ranks candidates, in the same units and with the same groups as the editor.
+#[wasm_bindgen]
+pub fn requirement_table_sweep(rows: &[f64], penalty: f64) -> Vec<f64> {
+    let mut result = sweep::<9>(rows, penalty);
+    if result.is_empty() {
+        return result;
+    }
+    let n = rows.len() / 9;
+    // Each condition is represented by the scenario with the largest weighted
+    // violation. A row can mix fields and wavelengths, never independent operands.
+    let mut selected = vec![usize::MAX; n];
+    let mut totals = vec![RowTotal::default(); n];
+    for (i, p) in rows.chunks_exact(9).enumerate() {
+        let condition = p[6] as usize;
+        let row = p[7] as usize;
+        if !p[7].is_finite()
+            || p[7] != row as f64
+            || row >= n
+            || !p[8].is_finite()
+            || (p[8] < 0. && p[8] != -1.)
+            || (p[8] >= 0. && (p[1] == 2. || p[2] != 0. || p[3] != 0. || p[5] != 0.))
+        {
+            return vec![];
+        }
+        let total = &mut totals[row];
+        if total.weight.is_some_and(|w| w != p[8]) {
+            return vec![];
+        }
+        total.weight = Some(p[8]);
+        let prev = selected[condition];
+        if prev != usize::MAX {
+            if rows[9 * prev + 7] != p[7] {
+                return vec![];
+            }
+            if !rows[9 * prev].is_finite()
+                || (p[0].is_finite() && result[3 + 3 * prev] >= result[3 + 3 * i])
+            {
+                continue;
+            }
+        }
+        selected[condition] = i;
+    }
+    for i in selected.into_iter().filter(|&i| i != usize::MAX) {
+        let r = &rows[9 * i..];
+        let total = &mut totals[r[7] as usize];
+        total.count += 1;
+        total.linear += result[3 + 3 * i];
+        if r[8] >= 0. {
+            let value = if r[0].is_finite() { r[0] } else { penalty };
+            total.square += value * value;
+        }
+    }
+    result[1] = totals
+        .into_iter()
+        .map(|r| match r.weight {
+            Some(weight) if weight >= 0. && r.count > 1 => {
+                weight * (r.square / r.count as f64).sqrt()
+            }
+            _ => r.linear,
+        })
+        .sum();
+    if result[1].is_finite() {
+        result
+    } else {
+        vec![]
+    }
+}
+
+fn sweep<const WIDTH: usize>(rows: &[f64], penalty: f64) -> Vec<f64> {
+    if rows.is_empty() || rows.len() % WIDTH != 0 || !(penalty > 0. && penalty.is_finite()) {
         return vec![];
     }
-    let n = rows.len() / 7;
+    let n = rows.len() / WIDTH;
     let mut result = Vec::with_capacity(2 + 5 * n);
     result.resize(2 + 3 * n, 0.);
-    let mut worst = vec![0_f64; n];
-    for (i, p) in rows.chunks_exact(7).enumerate() {
+    let mut worst = vec![0_f64; if WIDTH == 7 { n } else { 0 }];
+    for (i, p) in rows.chunks_exact(WIDTH).enumerate() {
         if !p[1..].iter().all(|v| v.is_finite())
             || !matches!(p[1], 0. | 1. | 2.)
             || p[4] < 0.
@@ -81,7 +163,9 @@ pub fn requirement_sweep(rows: &[f64], penalty: f64) -> Vec<f64> {
         } else {
             (penalty, penalty * weight, penalty * scale)
         };
-        worst[group] = worst[group].max(contribution);
+        if WIDTH == 7 {
+            worst[group] = worst[group].max(contribution);
+        }
         result[0] += residual * residual;
         result[2 + 3 * i..5 + 3 * i].copy_from_slice(&[amount, contribution, residual]);
         if p[5] > 0. {
@@ -97,6 +181,54 @@ pub fn requirement_sweep(rows: &[f64], penalty: f64) -> Vec<f64> {
     } else {
         vec![]
     }
+}
+
+#[test]
+fn table_ranks_one_rms_per_row_and_keeps_every_signed_limit() {
+    // Condition 0 selects 4 at scenario weight 2 ahead of 6 at weight 1.
+    let mut rows = [
+        6., 0., 0., 0., 2., 0., 0., 0., 2., 4., 0., 0., 0., 4., 0., 0., 0., 2., 3., 0., 0., 0., 2.,
+        0., 1., 0., 2., 12., 1., 10., 0., 3., 0., 2., 1., -1., 2., 2., 3., 0., 4., 1., 3., 2., -1.,
+    ];
+    let r = requirement_table_sweep(&rows, 1000.);
+    assert!((r[1] - (2. * 12.5_f64.sqrt() + 6. + 4.)).abs() < 1e-12);
+    let linear: Vec<f64> = rows
+        .chunks_exact(9)
+        .flat_map(|p| p[..7].iter().copied())
+        .collect();
+    let original = requirement_sweep(&linear, 1000.);
+    assert_eq!(r[0], original[0]);
+    assert_eq!(&r[2..], &original[2..]);
+    assert_eq!(r[17], 2.);
+    rows[0] = f64::NAN;
+    assert!(requirement_table_sweep(&rows, 1000.)[1] > 1000.);
+    rows[0] = 6.;
+    rows[7] = 1.;
+    assert!(requirement_table_sweep(&rows, 1000.).is_empty());
+    rows[7] = 5.;
+    assert!(requirement_table_sweep(&rows, 1000.).is_empty());
+    rows[7] = 0.;
+    rows[8] = -2.;
+    assert!(requirement_table_sweep(&rows, 1000.).is_empty());
+    assert!(requirement_table_sweep(&rows[..44], 1000.).is_empty());
+}
+
+#[test]
+fn table_ranking_does_not_multiply_a_spot_row_by_the_field_count() {
+    let sweep = |r: f64, e: f64| {
+        requirement_table_sweep(
+            &[
+                r, 0., 0., 0., 1., 0., 0., 0., 1., r, 0., 0., 0., 1., 0., 1., 0., 1., e, 1., 10.,
+                0., 2., 0., 2., 1., -1.,
+            ],
+            1000.,
+        )
+    };
+    let a = sweep(40., 10.);
+    let b = sweep(30., 16.);
+    assert_eq!(a[1], 40.);
+    assert_eq!(b[1], 42.);
+    assert!(b[0] < a[0]); // lower least-squares cost but worse editor total
 }
 
 #[test]

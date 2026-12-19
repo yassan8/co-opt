@@ -154,6 +154,7 @@ export const nativeSignatures: Record<string,string> = {
   "requirement_geometry": "dnnnnn",
   "requirement_curve": "dnn",
   "requirement_sweep": "dn",
+  "requirement_table_sweep": "dn",
   "requirement_restore": "ddddudndddun",
   "requirement_trials": "ddddudn",
   "requirement_probes": "dd",

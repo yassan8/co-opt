@@ -2222,6 +2222,23 @@ export function requirement_sweep(rows, penalty) {
 }
 
 /**
+ * Last two columns: editor row index and pooled RMS weight (-1 for a sum).
+ * Keep the solver's residuals and signed constraints unchanged. Only slot 1
+ * ranks candidates, in the same units and with the same groups as the editor.
+ * @param {Float64Array} rows
+ * @param {number} penalty
+ * @returns {Float64Array}
+ */
+export function requirement_table_sweep(rows, penalty) {
+    const ptr0 = passArrayF64ToWasm0(rows, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_table_sweep(ptr0, len0, penalty);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
  * Per line: weight, chief x/y, unit field direction x/y, followed by
  * (real, imaginary, diffraction limit) for every tangential then sagittal
  * frequency. Shift each OTF to the same origin before summing.

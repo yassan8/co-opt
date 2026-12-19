@@ -9325,8 +9325,10 @@ export async function runOptimizationMVP(options = {}) {
     // artificial escape penalty is removed before selecting the winner.
     const rmsWeight = hasHeavyAsyncRequirementOperands
       ? spotRmsWeight(residualItems, isRequirementLimit) : 0;
-    const scoreForSelection = (squaredError: number, requirementSum: number) =>
-      rmsWeight > 0 ? Math.sqrt(squaredError / rmsWeight) : requirementSum;
+    // Use the editor total for the filter, best snapshot and final result.
+    // The local least-squares model still needs each individual residual.
+    const pooledRows = residualItems.some(({req})=>req?.conditionIndex!=null && displayRms(req));
+    const collectScores = !!onProgress || (pooledRows && !requirementWasm()?.requirement_table_sweep);
     const kktAllowNonmonotoneScore = opts?.kktAllowNonmonotoneScore === true;
     const kktSqpExactScaledModelPrediction = opts?.kktSqpExactScaledModelPrediction !== false;
     const kktSqpShrinkTrustOnBacktrack = opts?.kktSqpShrinkTrustOnBacktrack === true;
@@ -9836,19 +9838,29 @@ export async function runOptimizationMVP(options = {}) {
       // distinct condition. Alternatives in a scenario share a worst value.
       const meritSweep = (capacity:number) => {
         const groups = new Map<string,number>();
-        const data = new Float64Array(capacity*7);
+        const kernel=requirementWasm();
+        const table=pooledRows && kernel?.requirement_table_sweep;
+        const rowIds = new Map<string,number>();
+        const width = table ? 9 : 7;
+        const data = new Float64Array(capacity*width);
         const slots:{index:number,key?:string}[]=[];
         return {
           add(index:number,r:any,configId:string,current:number,weight:number,key?:string){
             const group=conditionKey(r,configId);
             if (!groups.has(group)) groups.set(group,groups.size);
             data.set([current,limitCode(r.op),toFiniteNumber(r.target,0),
-              Math.max(0,toFiniteNumber(r.tol,0)),weight,Number(isRequirementLimit(r)),groups.get(group)!],slots.length*7);
+              Math.max(0,toFiniteNumber(r.tol,0)),weight,Number(isRequirementLimit(r)),groups.get(group)!],slots.length*width);
+            if (table) {
+              const id=String(r.id ?? group);
+              if (!rowIds.has(id)) rowIds.set(id,rowIds.size);
+              data[slots.length*width+7]=rowIds.get(id)!;
+              data[slots.length*width+8]=displayRms(r) ? toFiniteNumber(r.weight,1) : -1;
+            }
             slots.push({index,key});
           },
           finish(readings?:Float64Array){
-            const buffer=data.subarray(0,slots.length*7);
-            const run=requirementWasm()?.requirement_sweep;
+            const buffer=data.subarray(0,slots.length*width);
+            const run=table || kernel?.requirement_sweep;
             const measured=run && slots.length ? run(buffer,__INVALID_OPERAND_PENALTY_AMOUNT) : null;
             const firstLimit=2+slots.length*3;
             const constraints:number[]=[];
@@ -9858,13 +9870,14 @@ export async function runOptimizationMVP(options = {}) {
             if (measured) {
               if(measured.length<firstLimit) throw Error('Invalid Rust merit sweep');
               bumpOptimizerProfileCount('rustMeritSweeps');
+              if (table) bumpOptimizerProfileCount('rustTableSweeps');
               bumpOptimizerProfileCount('rustMeritRows',slots.length);
               objective=measured[0];
               requirementScore=measured[1];
               for(let i=firstLimit;i<measured.length;i++) constraints.push(measured[i]);
             }
             for(let i=0;i<slots.length;i++){
-              const {index,key}=slots[i], current=buffer[7*i];
+              const {index,key}=slots[i], current=buffer[width*i];
               const valid=Number.isFinite(current);
               let amount:number, contribution:number;
               if(measured){
@@ -9873,15 +9886,15 @@ export async function runOptimizationMVP(options = {}) {
                 residuals.push(measured[4+3*i]);
               }else{
                 // Reference evaluator retained for explicit Rust-off comparisons.
-                const op=['=','<=','>='][buffer[7*i+1]];
-                const target=buffer[7*i+2],tol=buffer[7*i+3],weight=buffer[7*i+4],group=buffer[7*i+6];
+                const op=['=','<=','>='][buffer[width*i+1]];
+                const target=buffer[width*i+2],tol=buffer[width*i+3],weight=buffer[width*i+4],group=buffer[width*i+6];
                 amount=valid ? computeViolationAmount(op,current,target,tol) : __INVALID_OPERAND_PENALTY_AMOUNT;
                 contribution=weight*amount;
                 const residual=Math.sqrt(weight)*(valid ? amount/Math.max(1,tol) : amount);
                 residuals.push(residual);
                 objective+=residual*residual;
                 worst.set(group,Math.max(worst.get(group)??0,contribution));
-                if(buffer[7*i+5]) {
+                if(buffer[width*i+5]) {
                   for(const limit of requirementConstraintResiduals(op,current,target,tol))
                     constraints.push(valid ? Math.sqrt(weight)*limit : __INVALID_OPERAND_PENALTY_AMOUNT);
                 }
@@ -9891,6 +9904,12 @@ export async function runOptimizationMVP(options = {}) {
               if(key!=null) kktOperandPriorityScores.set(key,Math.max(kktOperandPriorityScores.get(key)||0,contribution));
             }
             for (const v of worst.values()) requirementScore+=v;
+            // A legacy kernel, or the explicit Rust-off comparison, still
+            // needs the same pooled score when ranking a complete trial.
+            if (!table && pooledRows && readings) {
+              const score=progressMeasurements({readings}).requirementScore;
+              if (typeof score==='number' && Number.isFinite(score)) requirementScore=score;
+            }
             return {objective,requirementScore,residuals,constraints};
           },
         };
@@ -10076,7 +10095,7 @@ export async function runOptimizationMVP(options = {}) {
         let constraints: number[] = [];
         let residuals: number[] = [];
         const trialKind = evalPolicy?.constraintsOnly ? 'limits' : evalPolicy?.forceFullOperandEval ? 'full' : 'objective';
-        const readings = onProgress && !evalPolicy?.constraintsOnly && !evalPolicy?.nonSpotRows
+        const readings = collectScores && !evalPolicy?.constraintsOnly && !evalPolicy?.nonSpotRows
           ? new Float64Array(2 * residualItems.length).fill(NaN) : undefined;
 
         try {
@@ -10284,7 +10303,7 @@ export async function runOptimizationMVP(options = {}) {
         const probe = evalPolicy?.constraintsOnly || evalPolicy?.nonSpotRows;
         const escapePenalty = probe ? 0 : escapeCost(xClamped,residuals);
         if (!evalPolicy?.nonSpotRows) observeEvaluation?.(trialKind, {readings, feasible});
-        const raw = scoreForSelection(objective,requirementScore);
+        const raw = requirementScore;
         const score = !escapeCount || probe ? raw
           : Math.sqrt((objective+escapePenalty)/(rmsWeight || 1));
         return { objective:objective+escapePenalty, requirementScore:score,
@@ -11081,7 +11100,7 @@ export async function runOptimizationMVP(options = {}) {
 
       const buildKktEvaluationFromNativeCurrents = (currents: Array<number | null>) => {
         const totals=meritSweep(nativeBatchResidualItems.length);
-        const readings = onProgress && nativeBatchCoversAllResidualItems
+        const readings = collectScores && nativeBatchCoversAllResidualItems
           ? new Float64Array(2 * currents.length).fill(NaN) : undefined;
 
         for (let index = 0; index < nativeBatchResidualItems.length; index++) {
@@ -11095,7 +11114,7 @@ export async function runOptimizationMVP(options = {}) {
         const {objective,requirementScore,residuals,constraints}=totals.finish(readings);
         return {
           objective,
-          requirementScore: scoreForSelection(objective, requirementScore),
+          requirementScore,
           constraints,
           readings,
           feasible: constraints.every(value => value <= 0),

@@ -37,6 +37,7 @@ export type RustRayTracingWasm = {
   accumulate_fringe_modes?: typeof import('../../pkg/surface_origins.js').accumulate_fringe_modes;
   requirement_curve?: typeof import('../../pkg/surface_origins.js').requirement_curve;
   requirement_sweep?: typeof import('../../pkg/surface_origins.js').requirement_sweep;
+  requirement_table_sweep?: typeof import('../../pkg/surface_origins.js').requirement_table_sweep;
   requirement_restore?: typeof import('../../pkg/surface_origins.js').requirement_restore;
   requirement_trials?: typeof import('../../pkg/surface_origins.js').requirement_trials;
   requirement_probes?: typeof import('../../pkg/surface_origins.js').requirement_probes;
@@ -620,6 +621,7 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           accumulate_fringe_modes: mod.accumulate_fringe_modes,
           requirement_curve: mod.requirement_curve,
           requirement_sweep: mod.requirement_sweep,
+          requirement_table_sweep: mod.requirement_table_sweep,
           requirement_restore: mod.requirement_restore,
       requirement_trials: mod.requirement_trials,
       requirement_probes: mod.requirement_probes,
