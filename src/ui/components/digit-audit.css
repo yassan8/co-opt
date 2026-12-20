@@ -1,0 +1,76 @@
+.digit-audit {
+  --audit-line:var(--ui-line,#d6e0eb);
+  --audit-fill:var(--ui-subtle,#f4f7fa);
+  --audit-error:#a73619;
+  color:var(--ui-text,#23324b);
+  container-type:inline-size;
+}
+:where(.dark,.dark-mode,[data-theme=dark],[data-ui-theme=dark]) .digit-audit {--audit-error:#ffb498;--audit-action:#9ac5ff;}
+.digit-controls,.digit-selected {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 12px;
+  flex:none;
+  padding:4px 9px;
+}
+.digit-audit label {display:flex;gap:5px;align-items:center;cursor:pointer;}
+.digit-audit input[type=checkbox] {margin:0;flex:none;}
+.digit-controls output {margin-left:auto;font-variant-numeric:tabular-nums;font-weight:600;}
+.digit-scroll {position:relative;min-width:0;min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;}
+.digit-scroll table {
+  border-collapse:separate;
+  border-spacing:0;
+  width:100%;
+  white-space:nowrap;
+  font:inherit;
+  color:inherit;
+  font-variant-numeric:tabular-nums;
+}
+.digit-scroll :is(th,td) {
+  border:0;
+  border-bottom:1px solid var(--audit-line);
+  padding:0 8px;
+  height:var(--editor-row-height,26px);
+  box-sizing:border-box;
+  text-align:right;
+}
+.digit-scroll thead th {
+  position:sticky;
+  top:0;
+  z-index:1;
+  border-top:1px solid var(--audit-line);
+  background:var(--audit-fill);
+  font-weight:500;
+}
+.digit-scroll tr > :first-child {text-align:left;}
+.digit-scroll tr:hover {background:var(--ui-selection,#edf5ff);}
+.digit-scroll tbody th {font-weight:400;}
+.digit-scroll th button {
+  border:none;
+  background:none;
+  box-shadow:none;
+  color:var(--audit-action,var(--ui-accent,#125ebe));
+  min-height:0;
+  height:auto;
+  padding:0;
+  font:inherit;
+  cursor:pointer;
+}
+.digit-scroll th button:hover {text-decoration:underline;}
+.digit-scroll .digit-sequence,.digit-selected b {font-family:ui-monospace,Consolas,monospace;letter-spacing:.045em;}
+.digit-selected {overflow-wrap:anywhere;}
+.digit-audit :is(strong,output)[data-error=true],
+.digit-scroll [data-error=true] td:is(:nth-child(2),:nth-child(4),:nth-child(5)) {color:var(--audit-error);font-weight:600;}
+.digit-scroll td label {justify-content:flex-end;gap:9px;padding:0 4px;}
+.digit-scroll td label:has(:checked) {font-weight:600;color:var(--audit-action,var(--ui-accent,#125ebe));}
+.digit-scroll p,.digit-notes p {margin:5px 8px;overflow-wrap:anywhere;}
+.digit-notes {max-height:40%;overflow:auto;flex:none;border-top:1px solid var(--audit-line);}
+.digit-notes summary {padding:6px 9px;cursor:pointer;}
+.digit-notes summary span {margin-left:14px;color:var(--ui-dim,#596c85);}
+@container (max-width: 550px) {
+  .digit-notes summary span {display:none;}
+  .digit-scroll :is(th,td) {padding:0 5px;}
+  .digit-scroll tr > :first-child {position:sticky;left:0;background:var(--audit-fill);}
+  .digit-scroll thead th:first-child {z-index:2;}
+}

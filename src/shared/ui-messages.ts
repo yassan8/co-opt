@@ -1,5 +1,6 @@
 // English source labels and their Japanese interface equivalents.
 export const uiMessages: Record<string, string> = {
+  "Digit check": "数字照合",
   "Variable limits": "変数の範囲",
   "Set numeric limits in Requirements → Variable limits.": "数値の範囲は［評価・制約］→［変数の範囲］で設定します。",
   "Invalid limits": "範囲に誤り",

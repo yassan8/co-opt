@@ -11,6 +11,11 @@
 <p>The table flags an initial value outside its interval. Opening the design preserves that value. Turning V off suspends the interval. Turning V back on restores it. A shared variable must satisfy the limits of all configurations in the optimization. Resolve any conflicting limits before starting.</p>
 <p>Limits stored in a V control in older files appear here automatically. Saving the file stores them separately from V. For catalog glass choices, open Replacement range in the material cell.</p>
 <!-- src/ui/components/LensConstraints.tsx, data/lens-constraints.ts -->
+<h2 id="digit-audit">Checking digits in radii and spacings</h2>
+<p>Choose Requirements → More → Digit check. On a phone, tap Digit check. Each group must use every digit 0–9 exactly once. The check adds no merit terms and does not affect optimization.</p>
+<p>By lens combines the two signed radii, center thickness and following air gap. A planar stop and an optional final dummy each form a separate pair with the next spacing. Choose a surface number or Select rows to build a group from individual radius and spacing cells.</p>
+<p>The check ignores signs and decimal points. It reads 0.5 as 05 and 2.40 as 24, keeping the zeros in 10 and 105. Strict comparison is the default. Allow small errors displays the correction separately for a tail of zeros or nines within 10⁻⁷ mm. This leaves the stored value intact. A difference of 10⁻⁶ mm requires inspection.</p>
+<p>See <a href="https://iodc.info/2026/09/the-2027-iodc-shafer-cup-competition/">IODC 2027</a> and the <a href="https://iodc.info/2026/09/the-2027-iodc-shafer-cup-competition-faq/">FAQ</a>. The error threshold is a co-opt setting. Check lens geometry and optical performance separately.</p>
 <h2 id="command-example">Command example</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
 <p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>

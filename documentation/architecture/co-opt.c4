@@ -650,6 +650,9 @@ model {
     verified regression '86項目の回帰試験' {
       description '全3,655組で重み付き寄与・残差・等式の両側を個別計算と照合。分岐・接続・検出器は専用の処方。無効値をゼロにしない。'
     }
+    task digits '半径・面間隔の数字照合' {
+      description '利用者が指定した行、または各レンズと平面ダミーについて、0～9の重複と不足を表示。既定は端数補正なし。保存値は変えず、勾配と残差から独立して検査する。'
+    }
     task mixed '68項目を併用した最適化' {
       description 'F2の単一処方でスポットと屈折力の自動微分、差分、行参照、採択後の合計を照合。Webでは2,278組をKKT-SQPとAL-GNで各1反復。'
     }
@@ -664,6 +667,8 @@ model {
     }
     inputs -> kernel
     inputs -> optiland
+    inputs -> digits
+    digits -> decision
     kernel -> browser
     kernel -> host
     browser -> regression

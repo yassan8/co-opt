@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LensSheet, SheetOptions, type SheetCell, type SheetEdit } from './LensSheet';
 import { InspectorManager, OPERAND_DEFINITIONS, OPERAND_GROUPS } from '../../../ui/editors/merit-function-inspector';
 import { connectedRequirementOptions } from '../../../ui/editors/connected-requirement-options';
+import { DigitAudit } from './DigitAudit';
 import { EdgeDetails } from './EdgeDetails';
 import { PhaseDetails } from './PhaseDetails';
 import { isConnectedOperand, isPhaseOperand } from '../../../data/connected-operand-definitions';
@@ -218,6 +219,7 @@ export default function RequirementsSection() {
   const phone=usePhoneLayout();
   const [full,setFull]=useState(false);
   const [limitsOpen,setLimitsOpen]=useState(false);
+  const [auditOpen,setAuditOpen]=useState(false);
   const [rows, setRows] = useState<RequirementRow[]>([]);
   const [matrixOpen,setMatrixOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -462,8 +464,9 @@ export default function RequirementsSection() {
   };
   const compact=phone && !full;
   return <>
+    {auditOpen && <DigitAudit phone={compact} back={()=>setAuditOpen(false)}/>}
     {limitsOpen && <LensConstraints phone={compact} back={()=>setLimitsOpen(false)}/>}
-    {compact && !limitsOpen && <PhoneRequirements rows={rows} cells={cells} headings={headings} limits={()=>setLimitsOpen(true)}
+    {compact && !limitsOpen && !auditOpen && <PhoneRequirements digits={()=>setAuditOpen(true)} rows={rows} cells={cells} headings={headings} limits={()=>setLimitsOpen(true)}
       selected={selectedIndex} select={id=>{setSelectedId(id);setExpandedId(id);setMatrixOpen(false);setSelection(new Set());}}
       add={addRequirement} change={applyEdits} remove={deleteSelected} save={commitRows}
       recalculate={recalculate} full={()=>setFull(true)}
@@ -471,7 +474,7 @@ export default function RequirementsSection() {
         row={selected} rows={rows} patch={(patch,evaluate)=>patchRow(selected.id,patch,evaluate)}
         configurationOptions={configurationOptions()} wavelengthOptions={scopeOptions('wavelength',selected)} fieldOptions={scopeOptions('field',selected)}/>}/>}
     <section ref={section} className="merit-function-section requirements-section ide-section-card" id="requirements-container" aria-label={uiText("Requirements")}
-      style={compact||limitsOpen?{display:'none'}:undefined}>
+      style={compact||limitsOpen||auditOpen?{display:'none'}:undefined}>
       {phone && <div className="phone-target-tools"><button type="button" onClick={()=>setFull(false)}>{uiText('Compact columns')}</button></div>}
       <div className="merit-function-buttons-container ide-toolbar window-commandbar" role="toolbar" aria-label={uiText("Requirements controls")}>
         <button className="window-primary-action" type="button" onClick={addRequirement}>{uiText("Add requirement")}</button>
@@ -506,6 +509,7 @@ export default function RequirementsSection() {
         <details className="window-action-menu">
           <summary aria-label={uiText("More requirement actions")}>{uiText("More")}</summary>
           <div className="window-action-menu__panel window-action-menu__panel--wide" role="group" aria-label={uiText("Requirement actions")} onClick={(event) => { const menu = event.currentTarget.closest('details'); if (menu) menu.open = false; }}>
+            <button type="button" onClick={()=>setAuditOpen(true)}>{uiText("Digit check")}</button>
             <button type="button" onClick={addMemo}>{uiText("Add memo")}</button>
             <button id="update-requirement-btn" type="button" onClick={async () => { await getEditor()?.updateAllConfigsAndEvaluate?.(); refresh(); }}>{uiText("Recalculate all")}</button>
             <div className="window-action-menu__divider" />
