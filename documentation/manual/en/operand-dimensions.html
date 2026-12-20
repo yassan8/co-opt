@@ -10,7 +10,7 @@ EVAL SDIST param1=2 param2=3</code></pre>
 <h2 id="s7-28">Operands: ALL_EDGE_ELEMENT and EDGE_AIR</h2>
 <p>The operand evaluates the selected configuration. A parameter number can have a different meaning for each operand. The definition below gives the units of Current.</p>
 <h3>ALL_EDGE_ELEMENT All Edge Element</h3>
-<p>All Edge Element</p>
+<p>Checks the edge thickness of every lens. Leaving Height blank uses the front semi-aperture of each lens. If either surface has no real sag at that height, the current value is FAIL and the status is NG. The lens remains part of the check.</p>
 <div class="table-wrap"><table>
 
 <thead>
@@ -39,7 +39,7 @@ EVAL SDIST param1=2 param2=3</code></pre>
 </tbody>
 </table>
 </div>
-<p>Evaluates edge thickness for all lens elements. Mode=MIN returns the smallest finite edge thickness, so use `&gt;= target` to constrain every element edge from below. Mode=MAX returns the largest finite edge thickness, so use `&lt;= target` to constrain every element edge from above. Supports toric surfaces with X/Y direction. For spherical/aspheric, leave Direction blank for radial calculation. Unit: mm.</p>
+<p>Mode=MIN returns the smallest edge thickness. Use <code>&gt;= target</code> to constrain every element edge from below. Mode=MAX returns the largest edge thickness. Use <code>&lt;= target</code> to constrain every element edge from above. Supports toric surfaces with X/Y direction. For spherical/aspheric, leave Direction blank for radial calculation. Unit: mm.</p>
 <h3>EDGE_AIR EDGE_AIR</h3>
 <p>Edge Air Gap</p>
 <div class="table-wrap"><table>

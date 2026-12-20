@@ -5005,7 +5005,7 @@ export default function App() {
   })();
   function readRunDefaults() {
     const defaults = { method: 'kkt-sqp', maxIterations: 20, maxEscapeLoops: 2, searchSeed:42, searchSpan:15,
-      width: 1, height: 0.1, autoRender: true, autoDiff: true, inequalityConstraints: false, grid: loadOptimizeRayGridSize() };
+      width: 1, height: 0.1, autoRender: true, autoDiff: true, rankGlass: false, inequalityConstraints: false, grid: loadOptimizeRayGridSize() };
     if (!isOptimizeWindowMode) return defaults;
     try {
       const host = window.parent !== window ? window.parent : window.opener;
@@ -5022,6 +5022,7 @@ export default function App() {
       if (valid(run.height)) defaults.height = run.height;
       defaults.inequalityConstraints = run.inequalityConstraints === true;
       defaults.autoDiff = run.autoDiff !== false;
+      defaults.rankGlass = run.rankGlass === true;
       if (typeof run.autoRender === 'boolean') defaults.autoRender = run.autoRender;
       if (valid(run.grid) && sanitizeOptimizeRayGridSize(run.grid) === run.grid) defaults.grid = run.grid;
     } catch { /* Legacy standalone window without a host. */ }
@@ -5040,6 +5041,7 @@ export default function App() {
   const [optAutoRenderOnAccept, setOptAutoRenderOnAccept] = useState(runDefaults.autoRender);
   const [optInequalityConstraints, setOptInequalityConstraints] = useState(runDefaults.inequalityConstraints);
   const [optAutoDiff, setOptAutoDiff] = useState(runDefaults.autoDiff);
+  const [optRankGlass, setOptRankGlass] = useState(runDefaults.rankGlass);
   // Machine-specific preference, excluded from the optical prescription.
   const [optGpuAiming, setOptGpuAiming] = useState<boolean>();
   const [nativeWait, setNativeSummary] = useState<WaitSummary>();
@@ -5055,9 +5057,9 @@ export default function App() {
   const readRunSettings = useCallback(() => ({
     method: optMethod, maxIterations: optMaxIterations, maxEscapeLoops: optMaxEscapeLoops,
     searchSeed:optSearchSeed, searchSpan:optSearchSpan,
-    inequalityConstraints: optInequalityConstraints, autoDiff: optAutoDiff,
+    inequalityConstraints: optInequalityConstraints, autoDiff: optAutoDiff, rankGlass: optRankGlass,
     width: optEscapeFunctionWidth, height: optEscapeFunctionHeight, autoRender: optAutoRenderOnAccept, grid: optRunGrid,
-  }), [optMethod, optMaxIterations, optMaxEscapeLoops, optInequalityConstraints, optAutoDiff,
+  }), [optMethod, optMaxIterations, optMaxEscapeLoops, optInequalityConstraints, optAutoDiff, optRankGlass,
     optSearchSeed, optSearchSpan,
     optEscapeFunctionWidth, optEscapeFunctionHeight, optAutoRenderOnAccept, optRunGrid]);
   useEffect(() => {
@@ -5084,6 +5086,7 @@ export default function App() {
       setOptAutoRenderOnAccept(next.autoRender);
       setOptInequalityConstraints(next.inequalityConstraints);
       setOptAutoDiff(next.autoDiff);
+      setOptRankGlass(next.rankGlass);
       setOptRunGrid(next.grid);
     };
     host.addEventListener('coopt:project-replaced', resetRunSettings);
@@ -9523,7 +9526,7 @@ const collectLegacyCrossRays = async (
     const percent = optimizeHasDoneStatus ? rawOptimizePercent : Math.min(99, rawOptimizePercent);
 
     const performOptimize = async ({method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid,
-      maxEscapeLoops: rounds=optMaxEscapeLoops, searchSeed=optSearchSeed, searchSpan=optSearchSpan}: OptimizationSettings) => {
+      maxEscapeLoops: rounds=optMaxEscapeLoops, searchSeed=optSearchSeed, searchSpan=optSearchSpan, rankGlass=optRankGlass}: OptimizationSettings) => {
       // A console command can select a different method before React rerenders.
       const hardLimits = allowsLimits(optMethod) && optInequalityConstraints;
       const useOptAd = (isSqpMethod(optMethod) || hardLimits) && optAutoDiff;
@@ -9561,7 +9564,7 @@ const collectLegacyCrossRays = async (
       if (synchronizedHostConfigAtRunClick) {
         synchronizedHostConfigAtRunClick.optimizationRules = {
           ...synchronizedHostConfigAtRunClick.optimizationRules,
-          runSettings: { ...readRunSettings(), method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid, maxEscapeLoops: rounds, searchSeed, searchSpan },
+          runSettings: { ...readRunSettings(), method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid, maxEscapeLoops: rounds, searchSeed, searchSpan, rankGlass },
         };
         try {
           if (typeof hostWindow?.saveSystemConfigurationsFromTableConfig === 'function') {
@@ -10349,6 +10352,7 @@ const collectLegacyCrossRays = async (
             spotRayCountFast: optRunGrid * optRunGrid,
             mtfSamplingSizeFast: Math.max(16, optRunGrid),
             kktUseAutoDiff: useOptAd,
+            rankGlass: allowsLimits(optMethod) && rankGlass,
             gpuAiming: optGpuAiming,
             kktRequirementsAsConstraints: hardLimits,
             kktStrictRayGridSize: optRunGrid,
@@ -11086,6 +11090,10 @@ const collectLegacyCrossRays = async (
       const settings = { method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid, ...overrides };
       if ((settings.searchSpan!==undefined || settings.searchSeed!==undefined) && settings.method!=='global-search')
         throw new Error('SEED and SPAN require GLOBAL-SEARCH');
+      if (settings.rankGlass!==undefined) {
+        if (!allowsLimits(settings.method)) throw new Error('GLASS requires an SQP or AL method');
+        setOptRankGlass(settings.rankGlass);
+      }
       if (settings.searchSpan!==undefined) setOptSearchSpan(settings.searchSpan);
       if (settings.searchSeed!==undefined) setOptSearchSeed(settings.searchSeed);
       if (settings.maxEscapeLoops !== undefined) {
@@ -11341,6 +11349,12 @@ const collectLegacyCrossRays = async (
                 <input type="checkbox" data-coopt-optimize-constraints="" aria-label={uiText(isSqpMethod(optMethod) ? "Enforce required design constraints in SQP" : "Enforce required design constraints in AL")} checked={optInequalityConstraints} disabled={optRunning} onChange={e => setOptInequalityConstraints(e.target.checked)} />
                 <span>{uiText("Enforce constraints")}</span>
               </label>}
+              {supportsHardLimits && <label className="optimize-progress-toggle"
+                title={uiText("Rank the final joint glass and curvature search. Cemented interfaces, steep surfaces and aperture changes may need extra checks. Clear to compare all candidates.")}>
+                <input type="checkbox" data-coopt-optimize-rank-glass="" checked={optRankGlass} disabled={optRunning}
+                  onChange={e => setOptRankGlass(e.target.checked)} />
+                <span>{uiText("Glass search: learned top 5")}</span>
+              </label>}
               {optGpuAiming !== undefined && <label className="optimize-progress-toggle"
                 title={uiText("Trace supported spherical batches and their derivatives with CubeCL. The CPU handles the other rays.")}>
                 <input type="checkbox" data-coopt-gpu-aim="" checked={optGpuAiming} disabled={optRunning}
@@ -11359,6 +11373,21 @@ const collectLegacyCrossRays = async (
             <summary>{uiText("Run details")}</summary>
             <dl className="optimize-progress-details">
               {optLastRunMs !== null && <div><dt>{uiText('Last run time')}</dt><dd>{formatOptimizeElapsed(optLastRunMs)}</dd></div>}
+              {optCompute && optCompute.glassRankedCandidates>0 && <div>
+                <dt>{uiText("Shortlisted / candidates")}</dt>
+                <dd>{optCompute.glassRankedSelected} / {optCompute.glassRankedCandidates}</dd>
+              </div>}
+              {optCompute && (optCompute.glassMatchedExtras>0 || optCompute.glassBoundaryExtras>0 || optCompute.glassReserveTrials>0) && <div>
+                <dt>{uiText("Additional checks")}</dt>
+                <dd>{optCompute.glassMatchedExtras+optCompute.glassBoundaryExtras+optCompute.glassReserveTrials}</dd>
+              </div>}
+              {optCompute && optCompute.glassRankingFallbacks>0 && <div>
+                <dt>{uiText("Surfaces using all candidates")}</dt><dd>{optCompute.glassRankingFallbacks}</dd>
+              </div>}
+              {optCompute && optCompute.glassApertureRetries>0 && <div>
+                <dt>{uiText("Aperture retries / accepted")}</dt>
+                <dd>{optCompute.glassApertureRetries} / {optCompute.glassApertureRecoveries}</dd>
+              </div>}
               {optCompute && (optCompute.adJacobianCalls + optCompute.fdJacobianCalls > 0) && <div className="is-wide">
                 <dt>{uiText("Jacobian evaluations")}</dt>
                 <dd data-coopt-ad-count={optCompute.adJacobianCalls} data-coopt-fd-count={optCompute.fdJacobianCalls}>

@@ -18,6 +18,7 @@ test('ImageHeight aiming uses chief-only probes and preserves full-pupil MTF', a
     const input = { rows: config.opticalSystem, source, field, spectrum,
       model: 'diffraction', sampling: 32, frequencies: [0, 10, 30] };
     let probes = 0, full = 0;
+    const complete = [];
     const optimized = evaluateTransferWithTracer(input, json => {
       const result = wasm.run_native_opd_map_wasm_json(json);
       if (JSON.parse(json).pupilTransfer.chiefOnly) {
@@ -25,6 +26,7 @@ test('ImageHeight aiming uses chief-only probes and preserves full-pupil MTF', a
         probes++;
       } else {
         assert.equal(result.axes.length, 2);
+        complete.push({json, result});
         full++;
       }
       return result;
@@ -37,5 +39,10 @@ test('ImageHeight aiming uses chief-only probes and preserves full-pupil MTF', a
       return wasm.run_native_opd_map_wasm_json(JSON.stringify(request));
     });
     assert.deepEqual(optimized, baseline);
+    // The intervening solves at the same stop and other wavelengths may
+    // populate nearby launch seeds. Revisit the full spectra in reverse.
+    for (const {json, result} of complete.reverse()) {
+      assert.deepEqual(wasm.run_native_opd_map_wasm_json(json), result);
+    }
   }
 });

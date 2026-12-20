@@ -44,6 +44,56 @@ test('resolved spot jobs refill the free worker, preserve order and cancel queue
     numbers:[1,22,9,-11,3],created:2,halted:2,cancelled:5,total:7});
 });
 
+test('DIST scalar endpoint, diagram, and older responses agree without filling a missing outer field', async ({page})=>{
+  await page.route('**/dist-scalar.html',r=>r.fulfill({contentType:'text/html',body:'<html></html>'}));
+  await page.goto('./dist-scalar.html');
+  const actual=await page.evaluate(async()=>{
+    const {distortionAtMaxField:read}=await import(new URL('evaluation/aberrations/distortion-display.ts',document.baseURI).href);
+    const fieldValues=[0,3,1,2], response={fieldValues, distortionPercent:[0,-2,3,5],meta:{}};
+    const merged={...response,distortionEndpoint:[3,-3]};
+    const series:{x:number;y:number}[]=[];
+    const gap=read({...response,distortionPercent:[0,null,3,5]},fieldValues);
+    return {scalar:read(merged,fieldValues),legacy:read(response,fieldValues),
+      diagram:read(merged,fieldValues,series),series,gap:gap.maxResolvedField};
+  });
+  expect(actual.scalar).toEqual({maxResolvedField:3, distortionPercent:-3});
+  expect(actual.legacy).toEqual(actual.scalar);
+  expect(actual.diagram).toEqual(actual.scalar);
+  expect(actual.series.map(s=>s.x)).toEqual([0,3,1,2]);
+  expect(actual.series[1].y).toBe(-3);
+  expect(actual.gap).toBe(2);
+});
+
+test('a failed glass drops only its queued fields and keeps the original diagnostic', async ({page})=>{
+  await page.route('**/pool-trial.html',r=>r.fulfill({contentType:'text/html',body:'<html></html>'}));
+  await page.goto('./pool-trial.html');
+  const result=await page.evaluate(async ()=>{
+    const {OptimizerSpotPool}=await import(new URL('optimization/optimizer-spot-pool.ts',document.baseURI).href);
+    const sent:number[]=[];
+    class Stub {
+      onmessage!: (event:any)=>void;
+      postMessage({id,job}:any){
+        const y=job.surfaceRequest.field.xyMm[1];
+        sent.push(y);
+        queueMicrotask(()=>this.onmessage({data:y===9
+          ? {id,error:'No ray',diagnostic:{code:'NO_HIT',rayId:4}}
+          : {id,metrics:Float64Array.of(y)}}));
+      }
+      terminate(){}
+    }
+    (window as any).Worker=Stub;
+    const pool=new OptimizerSpotPool(new Map(),undefined,1);
+    let skipped=0;
+    const trial={skipped:()=>skipped++};
+    const run=(y:number)=>pool.submit({surfaceRequest:{rayCount:256,field:{xyMm:[0,y]}},metric:'rms'},y===2?undefined:trial)
+      .then((v:Float64Array)=>v[0],(err:any)=>err.diagnostic?.rayId);
+    const values=await Promise.all([1,2,5,9].map(run));
+    pool.dispose();
+    return {sent,values,skipped};
+  });
+  expect(result).toEqual({sent:[9,2],values:[4,2,4,4],skipped:2});
+});
+
 test('SQP worker preserves all image-height spot hits and metrics for consecutive candidates', async ({ page }) => {
   await page.goto('./', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => (window as any).getWASMSystem?.()?.isWASMReady);

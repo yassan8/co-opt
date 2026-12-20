@@ -75,3 +75,60 @@ test('OPT uses the live optimizer window and supports status, stop and rerun',as
   await expect(iframe).toHaveCount(1);
   expect(await page.evaluate(()=>window.getActiveConfiguration().object.length)).toBe(8);
 });
+
+for (const design of [
+  {id:'achro',glass:['BSC7','N-F2'],rms:42.873141},
+  {id:'tele',glass:['N-BAK4','E-SF6','N-BK7','S-BSL7'],rms:103.078743}
+]) {
+  for (const rankGlass of [false,true]) test(`OPT ${design.id} · ${rankGlass?'learned top five':'all glasses'} with auto apertures`,async({page})=>{
+    const filename='glass-'+design.id+'.json';
+    const model=JSON.parse(readFileSync('tests/fixtures/'+filename,'utf8'));
+    page.on('dialog',d=>d.accept());
+    await page.goto('./?coopt_analytics=off',{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && window.__loadAllDataObjectIntoApp);
+    await page.evaluate(({model,filename})=>window.__loadAllDataObjectIntoApp(model,{filename}),{model,filename});
+    await page.waitForFunction(()=>!(window as any).__cooptFileLoadInProgress);
+    await page.locator('.app-shell__menuItem').filter({hasText:/^(Optimize|最適化)$/}).first().click();
+    const panel=page.frameLocator('iframe[data-coopt-window="optimize"]');
+    const shortcut=panel.locator('[data-coopt-optimize-rank-glass]');
+    await expect(shortcut).toHaveCount(1);
+    await expect(shortcut).not.toBeChecked();
+    await page.waitForFunction(()=>{
+      const child=(document.querySelector('iframe[data-coopt-window="optimize"]') as HTMLIFrameElement)?.contentWindow as any;
+      return child?.getWASMSystem?.()?.isWASMReady && !!child.__cooptOptimizerCommand;
+    });
+    // Change the option in the command which starts the run, before React commits a render.
+    const request=parseOptimization(['10','SQP','GRID','32','GLASS',rankGlass?'TOP5':'ALL']);
+    await page.evaluate(request=>{
+      const child=(document.querySelector('iframe[data-coopt-window="optimize"]') as HTMLIFrameElement).contentWindow as any;
+      child.__cooptOptimizerCommand(request);
+    },request);
+    await expect(panel.locator('[data-optimize-state]')).toHaveAttribute('data-optimize-state','done',{timeout:120_000});
+    await expect(shortcut).toBeChecked({checked:rankGlass});
+    const result=await page.evaluate(async req=>{
+      const w=window as any;
+      const child=(document.querySelector('iframe[data-coopt-window="optimize"]') as HTMLIFrameElement).contentWindow as any;
+      const counts=child.OptimizationMVP.getLastProfile().counts;
+      const fields=await w.__cooptEvaluateCommittedRequirements(req);
+      const rows=w.getActiveConfiguration().opticalSubsystems[0].rows;
+      return {
+        selected:counts.glassRankedSelected??0,openings:counts.glassApertureRecoveries??0,
+        matched:counts.glassMatchedExtras??0,boundary:counts.glassBoundaryExtras??0,reserve:counts.glassReserveTrials??0,stored:w.__cooptReadRunSettings().rankGlass,
+        glass:rows.filter((r:any)=>r.material!=='AIR').map((r:any)=>r.material),
+        hard:fields.filter((_:any,i:number)=>req[i].sqpRole==='constraint').map((r:any)=>r.status),
+        rms:fields.find((r:any)=>r.operand==='SPOT_SIZE_ANNULAR').current,
+      };
+    },model.systemRequirements);
+    expect(result.stored).toBe(rankGlass);
+    expect(result.hard).toEqual(['OK','OK','OK','OK']);
+    expect(result.glass).toEqual(design.glass);
+    expect(result.rms).toBeCloseTo(design.rms,4);
+    expect(result.selected).toBe(rankGlass?5*design.glass.length:0);
+    if(rankGlass) expect(result.boundary).toBeGreaterThan(0);
+    else expect(result.boundary).toBe(0);
+    if (design.id==='achro') {
+      expect(result.openings).toBeGreaterThan(0);
+      if (rankGlass) expect(result.reserve).toBeGreaterThan(0);
+    } else if (rankGlass) expect(result.matched).toBeGreaterThan(0);
+  });
+}

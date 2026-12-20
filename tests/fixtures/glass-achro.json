@@ -1,0 +1,534 @@
+{
+  "source": [
+    {
+      "id": 1,
+      "wavelength": 0.4861327,
+      "weight": 1,
+      "primary": "",
+      "angle": 0
+    },
+    {
+      "id": 2,
+      "wavelength": 0.5875618,
+      "weight": 1,
+      "primary": "Primary Wavelength",
+      "angle": 0
+    },
+    {
+      "id": 3,
+      "wavelength": 0.6562725,
+      "weight": 1,
+      "primary": "",
+      "angle": 0
+    }
+  ],
+  "object": [
+    {
+      "id": 1,
+      "enabled": true,
+      "position": "ImageHeight",
+      "xHeightAngle": 0,
+      "yHeightAngle": 0,
+      "angle": 0
+    },
+    {
+      "id": 2,
+      "enabled": true,
+      "position": "ImageHeight",
+      "xHeightAngle": 0,
+      "yHeightAngle": 1.7142857142857142,
+      "angle": 0
+    },
+    {
+      "id": 3,
+      "enabled": true,
+      "position": "ImageHeight",
+      "xHeightAngle": 0,
+      "yHeightAngle": 3.4285714285714284,
+      "angle": 0
+    },
+    {
+      "id": 4,
+      "enabled": true,
+      "position": "ImageHeight",
+      "xHeightAngle": 0,
+      "yHeightAngle": 5.142857142857143,
+      "angle": 0
+    },
+    {
+      "id": 5,
+      "enabled": true,
+      "position": "ImageHeight",
+      "xHeightAngle": 0,
+      "yHeightAngle": 6.857142857142857,
+      "angle": 0
+    },
+    {
+      "id": 6,
+      "enabled": true,
+      "position": "ImageHeight",
+      "xHeightAngle": 0,
+      "yHeightAngle": 8.571428571428571,
+      "angle": 0
+    },
+    {
+      "id": 7,
+      "enabled": true,
+      "position": "ImageHeight",
+      "xHeightAngle": 0,
+      "yHeightAngle": 10.285714285714286,
+      "angle": 0
+    },
+    {
+      "id": 8,
+      "enabled": true,
+      "position": "ImageHeight",
+      "xHeightAngle": 0,
+      "yHeightAngle": 12,
+      "angle": 0
+    }
+  ],
+  "meritFunction": [],
+  "systemRequirements": [
+    {
+      "id": 1,
+      "operand": "EFL",
+      "configId": "1",
+      "param1": "",
+      "wavelengthScope": "2",
+      "fieldScope": "DEFAULT",
+      "enabled": true,
+      "op": ">=",
+      "target": 99.95,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "d線の有効焦点距離の下限（mm）",
+      "sqpRole": "constraint",
+      "param5": "",
+      "rationaleHeight": 0
+    },
+    {
+      "id": 2,
+      "operand": "EFL",
+      "configId": "1",
+      "param1": "",
+      "wavelengthScope": "2",
+      "fieldScope": "DEFAULT",
+      "enabled": true,
+      "op": "<=",
+      "target": 100.05,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "d線の有効焦点距離の上限（mm）",
+      "sqpRole": "constraint",
+      "param5": "",
+      "rationaleHeight": 0
+    },
+    {
+      "id": 3,
+      "enabled": true,
+      "operand": "SPOT_SIZE_ANNULAR",
+      "configId": "1",
+      "fieldScope": "ALL",
+      "wavelengthScope": "ALL",
+      "param1": "",
+      "param2": "",
+      "param3": "rms",
+      "param4": "64",
+      "param5": "",
+      "op": "<=",
+      "target": 0,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "全視野と全波長の各組合せでRMSスポット半径（µm）を求め、全条件の二乗平均平方根を最小化する。",
+      "sqpRole": "objective",
+      "rationaleHeight": 0
+    },
+    {
+      "id": 4,
+      "operand": "FNO_IMG",
+      "configId": "1",
+      "param1": "",
+      "wavelengthScope": "2",
+      "fieldScope": "DEFAULT",
+      "enabled": true,
+      "op": "=",
+      "target": 5.6,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "d線の像側F値",
+      "sqpRole": "constraint",
+      "param5": "",
+      "rationaleHeight": 0
+    },
+    {
+      "id": 7,
+      "enabled": true,
+      "operand": "ALL_EDGE_ELEMENT",
+      "rationale": "",
+      "rationaleHeight": 0,
+      "configId": "1",
+      "param1": "MIN",
+      "param2": "",
+      "param3": "",
+      "param4": "",
+      "param5": "",
+      "fieldScope": "ALL",
+      "wavelengthScope": "ALL",
+      "op": ">=",
+      "tol": 0,
+      "target": ".5",
+      "weight": 1,
+      "sqpRole": "constraint"
+    }
+  ],
+  "systemData": {
+    "referenceFocalLength": "",
+    "paraxialWorkingFNumber": 5.6,
+    "entrancePupilDiameterMm": 17.857142857142858
+  },
+  "configurations": {
+    "activeConfigId": 1,
+    "configurations": [
+      {
+        "id": 1,
+        "name": "接合ダブレット 100 mm F5.6",
+        "schemaVersion": "0.1",
+        "object": [
+          {
+            "id": 1,
+            "enabled": true,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "angle": 0
+          },
+          {
+            "id": 2,
+            "enabled": true,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 1.7142857142857142,
+            "angle": 0
+          },
+          {
+            "id": 3,
+            "enabled": true,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 3.4285714285714284,
+            "angle": 0
+          },
+          {
+            "id": 4,
+            "enabled": true,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 5.142857142857143,
+            "angle": 0
+          },
+          {
+            "id": 5,
+            "enabled": true,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 6.857142857142857,
+            "angle": 0
+          },
+          {
+            "id": 6,
+            "enabled": true,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 8.571428571428571,
+            "angle": 0
+          },
+          {
+            "id": 7,
+            "enabled": true,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 10.285714285714286,
+            "angle": 0
+          },
+          {
+            "id": 8,
+            "enabled": true,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 12,
+            "angle": 0
+          }
+        ],
+        "systemData": {
+          "referenceFocalLength": "",
+          "paraxialWorkingFNumber": 5.6,
+          "entrancePupilDiameterMm": 17.857142857142858
+        },
+        "meritFunction": [],
+        "opticalSurfaces": [],
+        "opticalSubsystems": [
+          {
+            "id": "sequential",
+            "name": "接合ダブレット 100 mm F5.6",
+            "source": "rows",
+            "pathId": "main",
+            "visible": true,
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ],
+            "rows": [
+              {
+                "id": 0,
+                "object type": "Object",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": "INF",
+                "material": "AIR",
+                "semidia": 15,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "achro-s0",
+                "conic": 0,
+                "comment": "無限遠物体"
+              },
+              {
+                "id": 1,
+                "object type": "Stop",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 1.5,
+                "material": "AIR",
+                "semidia": 8.928571428571429,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "achro-s1",
+                "conic": 0,
+                "comment": "絞り",
+                "lensCellControls": {
+                  "semidia": {
+                    "mode": "V"
+                  }
+                }
+              },
+              {
+                "id": 2,
+                "object type": "",
+                "surfType": "Spherical",
+                "radius": 64.03819512266641,
+                "thickness": 6.40381951226664,
+                "material": "N-BK7",
+                "semidia": 10.928571428571429,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "achro-s2",
+                "conic": 0,
+                "comment": "",
+                "lensCellControls": {
+                  "radius": {
+                    "mode": "V"
+                  },
+                  "semidia": {
+                    "mode": "A"
+                  },
+                  "material": {
+                    "mode": "V"
+                  }
+                }
+              },
+              {
+                "id": 3,
+                "object type": "",
+                "surfType": "Spherical",
+                "radius": -42.692130081777606,
+                "thickness": 3.20190975613332,
+                "material": "N-F2",
+                "semidia": 10.928571428571429,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "achro-s3",
+                "conic": 0,
+                "comment": "",
+                "lensCellControls": {
+                  "radius": {
+                    "mode": "V"
+                  },
+                  "semidia": {
+                    "mode": "A"
+                  },
+                  "material": {
+                    "mode": "V"
+                  }
+                }
+              },
+              {
+                "id": 4,
+                "object type": "",
+                "surfType": "Spherical",
+                "radius": -138.7494227657772,
+                "thickness": 95.45953872368112,
+                "material": "AIR",
+                "semidia": 10.928571428571429,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "achro-s4",
+                "conic": 0,
+                "comment": "",
+                "lensCellControls": {
+                  "radius": {
+                    "mode": "V"
+                  },
+                  "semidia": {
+                    "mode": "A"
+                  },
+                  "thickness": {
+                    "mode": "S",
+                    "kind": "focus"
+                  }
+                }
+              },
+              {
+                "id": 5,
+                "object type": "Image",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 0,
+                "material": "AIR",
+                "semidia": 15,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "achro-s5",
+                "conic": 0,
+                "comment": "像面"
+              }
+            ]
+          }
+        ],
+        "designConnections": [],
+        "metadata": {
+          "locked": false,
+          "created": "2026-12-11T18:17:08.319Z",
+          "modified": "2026-12-12T20:20:16.402Z"
+        },
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {
+                "id": 1,
+                "wavelength": 0.4861327,
+                "weight": 1,
+                "primary": "",
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "wavelength": 0.5875618,
+                "weight": 1,
+                "primary": "Primary Wavelength",
+                "angle": 0
+              },
+              {
+                "id": 3,
+                "wavelength": 0.6562725,
+                "weight": 1,
+                "primary": "",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "enabled": true,
+                "position": "ImageHeight",
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "enabled": true,
+                "position": "ImageHeight",
+                "xHeightAngle": 0,
+                "yHeightAngle": 1.7142857142857142,
+                "angle": 0
+              },
+              {
+                "id": 3,
+                "enabled": true,
+                "position": "ImageHeight",
+                "xHeightAngle": 0,
+                "yHeightAngle": 3.4285714285714284,
+                "angle": 0
+              },
+              {
+                "id": 4,
+                "enabled": true,
+                "position": "ImageHeight",
+                "xHeightAngle": 0,
+                "yHeightAngle": 5.142857142857143,
+                "angle": 0
+              },
+              {
+                "id": 5,
+                "enabled": true,
+                "position": "ImageHeight",
+                "xHeightAngle": 0,
+                "yHeightAngle": 6.857142857142857,
+                "angle": 0
+              },
+              {
+                "id": 6,
+                "enabled": true,
+                "position": "ImageHeight",
+                "xHeightAngle": 0,
+                "yHeightAngle": 8.571428571428571,
+                "angle": 0
+              },
+              {
+                "id": 7,
+                "enabled": true,
+                "position": "ImageHeight",
+                "xHeightAngle": 0,
+                "yHeightAngle": 10.285714285714286,
+                "angle": 0
+              },
+              {
+                "id": 8,
+                "enabled": true,
+                "position": "ImageHeight",
+                "xHeightAngle": 0,
+                "yHeightAngle": 12,
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "lensSectionInputs": [],
+        "portRoutes": [],
+        "routeSets": []
+      }
+    ],
+    "optimizationRules": {
+      "runSettings": {
+        "method": "kkt-sqp",
+        "maxIterations": 10,
+        "maxEscapeLoops": 1,
+        "inequalityConstraints": true,
+        "width": 1,
+        "height": 0.1,
+        "autoRender": true,
+        "grid": 32
+      }
+    },
+    "toleranceStudies": []
+  }
+}

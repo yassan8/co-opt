@@ -99,6 +99,14 @@ JSONに `result.pupilBoundary` として通過面積率、各方位の通過区�
 
 同梱の `examples/kkt-sqp.json` は格子32、自動微分併用、最大10反復、最適化後の設計を出力する設定。上の例では手元の設計に保存した変数、連動、制約、評価項目を使う。`result.responses` の `optimize` に評価値、反復数、演算の実績を返す。`includeModel` を有効にした場合は `optimizedModel` に変更後の設計を含める。入力ファイルはそのまま残る。
 
+ガラスを V にした処方では、`optimize` と `coopt_optimize` の条件に `rankGlass` を指定できる。以下は最終の硝材・曲率探索で、各面の交換候補を学習順位の上位5件から試す例。
+
+```json
+{"method":"kkt-sqp","grid":32,"maxIterations":10,"autoDiff":true,"inequalityConstraints":true,"rankGlass":true,"includeModel":true}
+```
+
+`false` で全候補を使う。省略時は設計の設定を維持し、未設定なら全候補を使う。SQP・AL系の単一構成の球面で利用できる。固定形状の探索は変えない。接合相手と同じ屈折率になる候補も調べる。自動開口では、接合面の屈折率差の符号、急傾斜の球面、上位候補の屈折率が近い場合を考慮して検査対象を補う。開口更新で暫定の改善が全て失われたときは残りの候補まで調べる。同じ開始設計と保存条件で全候補の結果も照合する。[候補の順位と採択の詳細](architecture/glass-vector-study.md)
+
 `workflow` は1回の呼び出しの中で同じ設計を続けて操作する。操作例は[Webコマンド](web-commands.md)を参照。次のJSONを条件ファイルとして渡す。
 
 ```json

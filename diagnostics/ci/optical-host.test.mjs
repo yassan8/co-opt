@@ -91,7 +91,10 @@ test('Desktop spot batches preserve field order, derivatives, failed aims and ca
   globalThis.window={top:main,parent:main,frameElement:{hasAttribute:()=>true}};
   t.after(()=>{delete globalThis.location;delete globalThis.window;});
   let closed=false;
-  const submit=nativeSurfaceSpots(()=>closed,n=>observed.push(n),false);
+  const traffic={};
+  const submit=nativeSurfaceSpots(()=>closed,n=>observed.push(n),false,(name,n)=>{
+    traffic[name]=(traffic[name]??0)+n;
+  });
   const job=(i,extra={})=>({surfaceRequest:{i,gradient:{variables:['S1.base.c']},...extra},metric:'rms'});
   const data=await Promise.all(Array.from({length:19},(_,i)=>submit(job(i+1))));
   assert.deepEqual(calls,[8,8,3]);
@@ -102,6 +105,8 @@ test('Desktop spot batches preserve field order, derivatives, failed aims and ca
   await assert.rejects(Promise.all(Array.from({length:16},(_,i)=>submit(job(i,{cancel:true})))),/pool closed/);
   assert.deepEqual(calls,[8,8,3,1,1,8]);
   assert.deepEqual(observed,[3,3,3,1]);
+  assert.deepEqual(traffic,{nativeSpotRequests:6,nativeSpotSubmittedFields:29,
+    nativeSpotFailedBatches:1,nativeSpotFailedKernelMs:0});
   closed=false;
   assert.ok(preferences.every(p=>p===false));
   const events=[];
@@ -138,6 +143,72 @@ test('Desktop spot batches preserve field order, derivatives, failed aims and ca
     /Invalid native surface spot batch/);
   assert.equal((await batch(job(25,{workers:6,rayCount:1024})))[0],25);
   assert.equal(events.at(-1).n,6);
+
+  // The first block has both valid and invalid fields. Stop only the
+  // unsent work for this candidate. Another glass and a standalone editor
+  // measurement can be queued in the very same microtask.
+  let skipped=0;
+  const trial={skipped:()=>skipped++}, independent={skipped:()=>assert.fail('wrong trial')};
+  const offset=calls.length;
+  const result=await Promise.allSettled([
+    ...Array.from({length:24},(_,i)=>batch(job(i,{rayCount:16384,failed:i===2}),trial)),
+    batch(job(55,{rayCount:16384}),independent),
+    batch(job(56,{rayCount:16384})),
+  ]);
+  assert.deepEqual(calls.slice(offset),[8,2]);
+  assert.equal(skipped,16);
+  assert.equal(result[0].value[0],0);
+  assert.equal(result[2].reason.diagnostic.code,'AIM_FAILED');
+  assert.equal(result[2].reason.diagnostic.rayId,996);
+  for (const row of result.slice(8,24)) assert.equal(row.reason, result[2].reason);
+  assert.equal(result[24].value[0],55);
+  assert.equal(result[25].value[0],56);
+  assert.equal((await batch(job(57,{rayCount:16384}),independent))[0],57);
+  const separate=await Promise.allSettled(Array.from({length:10},(_,i)=>
+    batch(job(i,{rayCount:16384,failed:!i}))));
+  assert.equal(separate[0].reason.diagnostic.rayId,996);
+  assert.equal(separate[9].value[0],9);
+});
+
+test('Native operand reuse requires the same solve, operation and every input byte',async t=>{
+  const {nativeOperandPackets}=await tsImport('../../src/desktop/ipc/optimizer-packets.ts',import.meta.url);
+  const name='requirement_paraxial';
+  const scope={enabled:true,reuseNativeOperands:true};
+  t.after(()=>{delete globalThis.__cooptMeritFastMode;delete globalThis.__cooptOptimizerProfileContext;});
+  assert.equal(nativeOperandPackets(name),undefined);
+  globalThis.__cooptOptimizerProfileContext={counts:{}};
+  globalThis.__cooptMeritFastMode=scope;
+  const input=new Uint8Array(40),reply=Uint8Array.of(4,2,1);
+  const memo=nativeOperandPackets(name);
+  assert.equal(nativeOperandPackets('OptimizerLoop.next_iteration'),undefined);
+  assert.equal(nativeOperandPackets('requirement_restore'),undefined);
+  const put=()=>memo.remember(name,input,reply,Float64Array.of(1));
+  put();
+  input[39]=1;
+  assert.equal(memo.get(name,input),undefined);
+  input[39]=0;
+  assert.equal(memo.get('requirement_geometry',input),undefined);
+  assert.equal(memo.get(name,input.subarray(0,39)),undefined);
+  const first=memo.get(name,input);
+  assert.deepEqual(first,reply);
+  first.fill(0);reply.fill(0);
+  assert.deepEqual(memo.get(name,input),Uint8Array.of(4,2,1));
+  assert.equal(globalThis.__cooptOptimizerProfileContext.counts.nativeOperandReuses,2);
+  input[2]=4;
+  memo.remember(name,input,reply,Float64Array.of(NaN));
+  assert.equal(memo.get(name,input),undefined);
+  const large=new Uint8Array(32768);
+  memo.remember(name,large,reply,1);
+  assert.equal(memo.get(name,large),undefined);
+  const dist='run_native_distortion_wasm_json';
+  memo.remember(dist,input,reply,{distortionPercent:[1,null]});
+  assert.equal(memo.get(dist,input),undefined);
+  memo.remember(dist,input,reply,{distortionEndpoint:[4,-0.75]});
+  assert.deepEqual(memo.get(dist,input),reply);
+  globalThis.__cooptMeritFastMode={...scope,reuseNativeOperands:false};
+  assert.equal(nativeOperandPackets(name),undefined);
+  globalThis.__cooptMeritFastMode={...scope};
+  assert.equal(nativeOperandPackets(dist).get(dist,input),undefined);
 });
 
 test('small stateless fan queries use the optical buffer and long traces bypass it',async t=>{

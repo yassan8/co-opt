@@ -57,7 +57,7 @@ import { calculateLongitudinalAberration } from '../../evaluation/aberrations/lo
 import { calculateTransverseAberration } from '../../evaluation/aberrations/transverse-aberration.ts';
 import { centeredTransverseRms } from '../../evaluation/aberrations/transverse-rms.ts';
 import { calculateChiefRayNewton } from '../../evaluation/aberrations/transverse-aberration.ts';
-import { applyDistortionHorizontalOffset } from '../../evaluation/aberrations/distortion-display.ts';
+import { distortionAtMaxField } from '../../evaluation/aberrations/distortion-display.ts';
 import { generateCrossBeam } from '../../raytracing/generation/gen-ray-cross-finite.ts';
 import { generateInfiniteSystemCrossBeam } from '../../raytracing/generation/gen-ray-cross-infinite.ts';
 import { getTableOpticalSystem, getTableObject, getTableSource } from '../../core/app-config.ts';
@@ -321,7 +321,10 @@ function computeRequirementSurfaceSagAtHeight(surfaceRow: any, height: number, d
     const radiusRaw = surfaceRow.radius;
     const radiusInf = String(radiusRaw ?? '').trim().toUpperCase() === 'INF' || radiusRaw === Infinity || radiusRaw === 0;
     const radius = radiusInf ? Infinity : Number(radiusRaw);
-    if (!(Number.isFinite(radius) || radius === Infinity)) return 0;
+    if (!(Number.isFinite(radius) || radius === Infinity)) return Number.NaN;
+    // The JS sag helper reports NaN for an ordinary plane as well as for
+    // a non-real cap. Only the plane has a known zero sag.
+    if (radius === Infinity || radius === 0) return 0;
 
     const asphericParams = {
         radius,
@@ -444,8 +447,8 @@ function calculateRequirementElementEdgeThicknessAtRow(rows: any[], surfaceIndex
     if (!Number.isFinite(height) || height <= 0) return Number.NaN;
 
     const normalizedDirection = String(directionRaw ?? '').trim().toUpperCase();
-    let sag = computeRequirementSurfaceSagAtHeight(surface, height, normalizedDirection);
-    if (!Number.isFinite(sag)) sag = 0;
+    const sag = computeRequirementSurfaceSagAtHeight(surface, height, normalizedDirection);
+    if (!Number.isFinite(sag)) return Number.NaN;
 
     let sag2 = 0;
     const nextSurfaceIdx = surfaceIndex0 + 1;
@@ -453,7 +456,7 @@ function calculateRequirementElementEdgeThicknessAtRow(rows: any[], surfaceIndex
         const nextSurface = rows[nextSurfaceIdx];
         if (isRequirementRealSurfaceRow(nextSurface)) {
             sag2 = computeRequirementSurfaceSagAtHeight(nextSurface, height, normalizedDirection);
-            if (!Number.isFinite(sag2)) sag2 = 0;
+            if (!Number.isFinite(sag2)) return Number.NaN;
         }
     }
 
@@ -474,7 +477,8 @@ function collectRequirementElementEdgeThicknessValues(rows: any[], heightRaw: nu
         if (isStop || !isGlass) continue;
 
         const value = calculateRequirementElementEdgeThicknessAtRow(rows, i, heightRaw, directionRaw);
-        if (Number.isFinite(value)) values.push(value);
+        if (!Number.isFinite(value)) return [];
+        values.push(value);
     }
     return values;
 }
@@ -661,6 +665,9 @@ function geometryRequirement(operand: any, rows: any[], cache: Map<string, any> 
     const value = extra
         ? extra(packed.data,op,start,Number(maximum),height,axis === 'X' ? 1 : axis === 'Y' ? 2 : 0,packed.shapes)
         : run(packed.data, op, start, end, maximum, height);
+    // null requests the alternate implementation. A missing physical
+    // edge is instead the result of measuring this particular trial.
+    if ((op === 3 || op === 8) && !Number.isFinite(value)) return Number.NaN;
     if (!Number.isFinite(value) || (op === 0 && Math.abs(value) <= 1e-12)
         || (op === 7 && value >= 1e8)) return null;
     usedRequirementKernel(key);
@@ -2417,36 +2424,9 @@ class MeritFunctionEditor {
                 }
                 
                 
-                const computeEdgeThicknessForRows = (rows: any[]): number =>
-                    calculateRequirementElementEdgeThicknessAtRow(rows, surfaceIndex0, height, param3Raw);
-
-                let edgeThickness = computeEdgeThicknessForRows(opticalSystemData);
-                if ((!Number.isFinite(edgeThickness) || Math.abs(edgeThickness) >= 1e8) && (isCurrentOperand || isOperandActiveConfig)) {
-                    let prevPreferTable: any;
-                    try {
-                        if (typeof globalThis !== 'undefined') {
-                            prevPreferTable = (globalThis as any).__cooptPreferTableOpticalSystemRows;
-                            (globalThis as any).__cooptPreferTableOpticalSystemRows = true;
-                        }
-                        const liveRows = getOpticalSystemRows(null);
-                        const liveEdgeThickness = computeEdgeThicknessForRows(liveRows);
-                        if (Number.isFinite(liveEdgeThickness)) {
-                            edgeThickness = liveEdgeThickness;
-                        }
-                    } catch (_) {
-                    } finally {
-                        try {
-                            if (typeof globalThis !== 'undefined') {
-                                if (prevPreferTable === undefined) {
-                                    delete (globalThis as any).__cooptPreferTableOpticalSystemRows;
-                                } else {
-                                    (globalThis as any).__cooptPreferTableOpticalSystemRows = prevPreferTable;
-                                }
-                            }
-                        } catch (_) {}
-                    }
-                }
-
+                // A failed trial must not be replaced with the previous table value.
+                const edgeThickness = calculateRequirementElementEdgeThicknessAtRow(
+                    opticalSystemData, surfaceIndex0, height, param3Raw);
                 return Number.isFinite(edgeThickness) ? edgeThickness : 1e9;
             }
 
@@ -2457,38 +2437,9 @@ class MeritFunctionEditor {
                 const param3Raw = (operand.param3 !== undefined && operand.param3 !== null) ? String(operand.param3).trim().toUpperCase() : '';
                 const height = Number(param2Raw);
 
-                let edgeValues = collectRequirementElementEdgeThicknessValues(opticalSystemData, height, param3Raw);
-
-                if ((edgeValues.length === 0 || edgeValues.every((value) => !Number.isFinite(value))) && (isCurrentOperand || isOperandActiveConfig)) {
-                    let prevPreferTable: any;
-                    try {
-                        if (typeof globalThis !== 'undefined') {
-                            prevPreferTable = (globalThis as any).__cooptPreferTableOpticalSystemRows;
-                            (globalThis as any).__cooptPreferTableOpticalSystemRows = true;
-                        }
-                        const liveRows = getOpticalSystemRows(null);
-                        edgeValues = collectRequirementElementEdgeThicknessValues(liveRows, height, param3Raw);
-                    } catch (_) {
-                    } finally {
-                        try {
-                            if (typeof globalThis !== 'undefined') {
-                                if (prevPreferTable === undefined) {
-                                    delete (globalThis as any).__cooptPreferTableOpticalSystemRows;
-                                } else {
-                                    (globalThis as any).__cooptPreferTableOpticalSystemRows = prevPreferTable;
-                                }
-                            }
-                        } catch (_) {}
-                    }
-                }
-
-                if (!Array.isArray(edgeValues) || edgeValues.length === 0) {
-                    return 1e9;
-                }
-
-                const finiteValues = edgeValues.filter((value) => Number.isFinite(value));
-                if (finiteValues.length === 0) return 1e9;
-                return useMinimum ? Math.min(...finiteValues) : Math.max(...finiteValues);
+                const edgeValues = collectRequirementElementEdgeThicknessValues(opticalSystemData, height, param3Raw);
+                if (edgeValues.length === 0) return 1e9;
+                return useMinimum ? Math.min(...edgeValues) : Math.max(...edgeValues);
             }
 
             case 'EDGE_AIR': {
@@ -3284,45 +3235,12 @@ class MeritFunctionEditor {
                 heightMode,
                 distortionMetric: 'chief-ray',
                 wavelength
-            }, {projectionOnly});
+            }, {projectionOnly, includeDistortionEndpoint: !diagram && !!requirementWasm()?.requirement_endpoints});
             if (projectionOnly && Number(response.meta?.finitePairCount) < Number(response.meta?.minimumFinitePairs)) {
                 return Number.NaN;
             }
             if (!candidate) this.executionOwner?.response('Distortion', response);
-            const responseFields = Array.isArray(response?.fieldValues) ? response.fieldValues : fieldSamples;
-            const correctedData = applyDistortionHorizontalOffset([{
-                fieldValues: responseFields,
-                distortionPercent: Array.isArray(response?.distortionPercent) ? response.distortionPercent : [],
-                meta: response?.meta || {}
-            }])[0];
-            const responseValues = Array.isArray(correctedData?.distortionPercent)
-                ? correctedData.distortionPercent
-                : [];
-            const run = requirementWasm()?.requirement_endpoints;
-            const samples = run ? new Float64Array(2 * Math.min(responseFields.length, responseValues.length)) : null;
-            let maxFieldIndex = -1;
-            let maxResolvedField = Number.NEGATIVE_INFINITY;
-            for (let index = 0; index < Math.min(responseFields.length, responseValues.length); index++) {
-                const responseField = Number(responseFields[index]);
-                const responseValue = responseValues[index] == null ? NaN : Number(responseValues[index]);
-                diagram?.push({x:responseField,y:responseValue});
-                if (samples) {
-                    samples[2*index] = responseField;
-                    samples[2*index+1] = responseValue;
-                    continue;
-                }
-                if (!Number.isFinite(responseField) || !Number.isFinite(responseValue)) continue;
-                if (responseField >= maxResolvedField) {
-                    maxResolvedField = responseField;
-                    maxFieldIndex = index;
-                }
-            }
-            const edge = run && samples ? run(samples,1) : null;
-            if (edge?.length === 2) {
-                usedRequirementKernel('DIST');
-                maxResolvedField = edge[0];
-            }
-            const distortionPercent = edge ? edge[1] : maxFieldIndex >= 0 ? Number(responseValues[maxFieldIndex]) : Number.NaN;
+            const {maxResolvedField, distortionPercent} = distortionAtMaxField(response, fieldSamples, diagram);
             // DIST is specified at the outer field. A value from an inner
             // field must not make a vignetted candidate satisfy the limit.
             if (!Number.isFinite(distortionPercent) || !Number.isFinite(maxResolvedField) ||
@@ -4345,7 +4263,7 @@ class MeritFunctionEditor {
                 values.push(...await Promise.all(operands.slice(at,at+48).map(async (op,index)=>{
                     try {
                         const last = at+index===operands.length-1;
-                        return (await this.poolSurfaceSpot(op,data,pool,undefined,last)).value;
+                        return (await this.poolSurfaceSpot(op,data,pool,{includeCounts:last})).value;
                     } catch(error) {
                         if ((error as any)?.diagnostic) {
                         onFailure?.(at+index,error);
@@ -4367,7 +4285,12 @@ class MeritFunctionEditor {
     }
 
     private async poolSurfaceSpot(operand: any, data: any[],
-        pool: import('../../optimization/optimizer-spot-pool.ts').OptimizerSpotPool, variables?: string[], includeCounts=false, referenceOnly=false) {
+        pool: import('../../optimization/optimizer-spot-pool.ts').OptimizerSpotPool, {variables,includeCounts=false,referenceOnly=false,trial}: {
+            variables?: string[];
+            includeCounts?: boolean;
+            referenceOnly?: boolean;
+            trial?: import('../../optimization/optimizer-spot-pool.ts').SpotTrial;
+        } = {}) {
         const conditions = this.spotConditions(operand, data, {
             useUiDefaults:false, pattern:operand.operand==='SPOT_SIZE_RECT'?'grid':'annular',
         });
@@ -4376,7 +4299,7 @@ class MeritFunctionEditor {
         // Both spot patterns start at the same physical chief ray. A one-ray
         // check can reject a blocked reference but never supplies a score.
         if (referenceOnly) Object.assign(surfaceRequest,{pattern:'annular',ringCount:1,rayCount:1});
-        const result=await pool.submit({surfaceRequest,metric:conditions.metric,includeCounts});
+        const result=await pool.submit({surfaceRequest,metric:conditions.metric,includeCounts},trial);
         const n=variables?.length??0,packed=n*(n+1)/2;
         const withNormal=n>0 && n<=16 && !includeCounts && result.length===1+n+packed;
         if ((!withNormal && result.length!==(includeCounts?4:1+n)) || !result.every(Number.isFinite))
@@ -4400,7 +4323,7 @@ class MeritFunctionEditor {
         if (!this.usesSurfaceSpot(data,operands[0])) return;
         // The previous obstruction guides the order only. Re-trace that
         // chief on this exact candidate. If it passes, verify all others.
-        const probe=(op:any)=>this.poolSurfaceSpot(op,data,pool,undefined,false,true);
+        const probe=(op:any)=>this.poolSurfaceSpot(op,data,pool,{referenceOnly:true});
         if (operands[first]) {
             try { await probe(operands[first]); }
             catch (error) { remember?.(first); throw error; }
@@ -4414,7 +4337,7 @@ class MeritFunctionEditor {
 
     surfaceSpotGradient(operand: any, data: any[], variables: string[],
         pool?: import('../../optimization/optimizer-spot-pool.ts').OptimizerSpotPool) {
-        if (pool && !pool.closed) return this.poolSurfaceSpot(operand,data,pool,variables);
+        if (pool && !pool.closed) return this.poolSurfaceSpot(operand,data,pool,{variables});
         const {gradient, value, normal} = this.surfaceSpot(operand, data, {
             useUiDefaults:false, pattern:operand.operand==='SPOT_SIZE_RECT'?'grid':'annular',
             surfaceVariables:variables,
@@ -4678,6 +4601,7 @@ class MeritFunctionEditor {
         gradientKeys?: number[];
         onGradient?: (index: number, block: Float64Array) => void;
         candidateRows?: any[];
+        trial?: import('../../optimization/optimizer-spot-pool.ts').SpotTrial;
     } = {}): Promise<Array<number | null>> {
         const rows = Array.isArray(operands) ? operands : [];
         if (rows.length === 0) return [];
@@ -4690,7 +4614,7 @@ class MeritFunctionEditor {
             if (this.usesSurfaceSpot(opticalSystemData,first)) {
                 const pool=options.spotPool;
                 if (pool && !pool.closed) {
-                    const values=await Promise.all(rows.map(operand=>this.poolSurfaceSpot(operand,opticalSystemData,pool)));
+                    const values=await Promise.all(rows.map(operand=>this.poolSurfaceSpot(operand,opticalSystemData,pool,{trial:options.trial})));
                     return values.map(spot=>spot.value);
                 }
                 await preloadRustRayTracingWasm();

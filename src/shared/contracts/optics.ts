@@ -1039,6 +1039,8 @@ export interface NativeDistortionRequest {
 }
 
 export interface NativeDistortionResponse extends KernelWorkers {
+  /** Corrected field coordinate and signed DIST (%), complete direct traces only. */
+  distortionEndpoint?: [number, number];
   backend: string;
   fieldValues: number[];
   idealHeights: number[];

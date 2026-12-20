@@ -4,7 +4,23 @@ import {prepareTrialLimits} from '../optimization/trial-limits.ts';
 import {applyDistortionHorizontalOffset} from '../evaluation/aberrations/distortion-display.ts';
 import {edgeProjection,followsAperture,restoreTracedEdges} from '../optimization/auto-edge-limits.ts';
 import {spotJacobian,differenceRows} from '../optimization/spot-jacobian.ts';
-import {constraintInputs} from '../optimization/sqp-feasibility.ts';
+import {constraintInputs, stabilizeProjectedDirection} from '../optimization/sqp-feasibility.ts';
+
+test('scaled projection directions agree across reduction noise at an active box face', () => {
+  const scales=[100,10,10,1e-12];
+  const a=[-25.0267404,11.123456,-4.4139556918021486e-14,1.2e-13];
+  const b=[a[0]+3e-10,a[1]-2e-12,-2.9426371278682063e-14,a[3]];
+  const original=a.slice();
+  stabilizeProjectedDirection(a,scales);
+  stabilizeProjectedDirection(b,scales);
+  assert.deepEqual(a,b);
+  assert.equal(a[2],0);
+  assert.notEqual(a[3],0);
+  for(let i=0;i<a.length;i++) assert.ok(Math.abs(a[i]-original[i])<=scales[i]*2**-31);
+  const again=a.slice();
+  stabilizeProjectedDirection(again,scales);
+  assert.deepEqual(a,again);
+});
 
 test('constraint probes follow nested row references without evaluating unrelated objectives',()=>{
   const row=(id,operand,props={},scenarioId='a')=>({req:{id,operand,...props},scenarioId});

@@ -106,6 +106,7 @@ impl View {
                 | "requirement_curve"
                 | "requirement_sweep"
                 | "requirement_table_sweep"
+                | "OptimizerLoop.glass_scores"
                 | "OptimizerLoop.trial"
                 | "OptimizerLoop.bounded_step"
                 | "OptimizerLoop.difference_columns"

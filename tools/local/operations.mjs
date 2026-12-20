@@ -24,7 +24,7 @@ const optimizer = {
   maxIterations:z.int().min(1).max(100000).optional(), rounds:z.int().min(1).max(100000).optional(),
   searchSeed:z.int().min(0).max(4294967295).optional(), searchSpan:z.number().positive().max(100).optional(),
   grid:grid([4,8,16,32,64,128,256,512,1024]).optional(), autoDiff:z.boolean().optional(),
-  inequalityConstraints:z.boolean().optional(), options,
+  inequalityConstraints:z.boolean().optional(), rankGlass:z.boolean().describe('Final SQP or AL glass and curvature search. True prioritizes the learned top five with aperture rechecks. False uses all eligible glasses.').optional(), options,
 };
 
 // This is a closed list of the Web workflow operations. File inputs are in memory.
@@ -121,7 +121,9 @@ export function workspaceJob(op, input) {
     steps.push({ op,name:input.name,options:input.options,pick:input.pick });
   } else if (op === 'optimize') {
     if((input.searchSeed!==undefined || input.searchSpan!==undefined) && input.method!=='global-search') throw Error('searchSeed and searchSpan require global-search');
-    const flags = { method:'method',maxIterations:'iterations',grid:'grid',rounds:'rounds',searchSeed:'seed',searchSpan:'span',autoDiff:'ad',inequalityConstraints:'constraints' };
+    if(input.rankGlass!==undefined && ['lm','global-lm','cd'].includes(input.method))
+      throw Error('rankGlass requires an SQP or AL method');
+    const flags = { method:'method',maxIterations:'iterations',grid:'grid',rounds:'rounds',searchSeed:'seed',searchSpan:'span',autoDiff:'ad',inequalityConstraints:'constraints',rankGlass:'rank-glass' };
     const controls = Object.entries(flags).filter(([key]) => input[key] !== undefined).map(([key,attribute]) =>
       ({ target:'[data-coopt-' + (key === 'autoDiff' ? '' : 'optimize-') + attribute + ']', value:input[key] }));
     steps.push({ op,options:[...controls,...(input.options ?? [])],pick:input.pick });

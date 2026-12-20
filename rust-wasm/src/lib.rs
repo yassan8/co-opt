@@ -41,6 +41,8 @@ pub fn surface_v1_wasm_json(request_json: String) -> Result<KernelValue,KernelEr
     }
     wire::object(&surface_v1::execute(&input))
 }
+mod glass_priority;
+mod glass_weights;
 mod global_search;
 mod optimizer_constraints;
 mod optimizer_loop;
@@ -168,6 +170,26 @@ thread_local! {
     static CHIEF_RAY_ORIGIN_SEED_CACHE_NATIVE: RefCell<Vec<ChiefRayOriginSeedFamilyNative>> = RefCell::new(Vec::new());
     static TRACE_SYSTEM_METADATA_CACHE: RefCell<Vec<TraceSystemMetadataCacheEntry>> = RefCell::new(Vec::new());
     static TRACE_SYSTEM_METADATA_NEXT_HANDLE: RefCell<u32> = RefCell::new(1);
+}
+
+// A transfer request can be a single chief-ray probe or an entire pupil.
+// A previous field's approximate launch must not steer either calculation.
+// Keep continuation *within* the request, including the refined direction,
+// then give the calling trace its seeds back even on an early return.
+struct TransferChiefSeeds(Vec<ChiefRayOriginSeedFamilyNative>);
+
+impl TransferChiefSeeds {
+    fn enter() -> Self {
+        Self(CHIEF_RAY_ORIGIN_SEED_CACHE_NATIVE.with(RefCell::take))
+    }
+}
+
+impl Drop for TransferChiefSeeds {
+    fn drop(&mut self) {
+        CHIEF_RAY_ORIGIN_SEED_CACHE_NATIVE.with(|cache| {
+            cache.replace(std::mem::take(&mut self.0));
+        });
+    }
 }
 
 fn build_chief_ray_origin_seed_family_key_native(
@@ -2635,8 +2657,13 @@ fn aspheric_sag(r: f64, radius: f64, conic: f64, coefs: &[f64; 10], mode_odd: bo
     let r2 = r * r;
     let c = if radius.is_finite() && radius != 0.0 { 1.0/radius } else { 0.0 };
     let root = 1.0 - (1.0 + conic) * (r*c).powi(2);
-    if !root.is_finite() || root < 0.0 { return 0.0; }
-    let base = c * r2 / (1.0 + root.sqrt());
+    // An oblique ray can miss the real domain at the vertex plane
+    // and still intersect the cap. A zero sag would accept that plane
+    // as a root and give a discontinuous chief ray in DIST probes.
+    if !root.is_finite() || root < -8. * f64::EPSILON {
+        return f64::NAN;
+    }
+    let base = c * r2 / (1.0 + root.max(0.).sqrt());
 
     let mut asphere = 0.0;
     if mode_odd {
@@ -3040,6 +3067,9 @@ fn intersect_aspheric_internal(
             let pz = oz + dz * t;
             let r = (px * px + py * py).sqrt();
             let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd) + asphere_polynomial::polynomial(r, extra, false);
+            if !sag.is_finite() {
+                break; // Try the next intersection seed.
+            }
             let f = pz - sag;
 
             if r <= semidia && f.abs() < last_valid_f.abs() {
@@ -3470,6 +3500,9 @@ fn intersect_qcon_internal(
             let pz = oz + dz * t;
             let r = (px * px + py * py).sqrt();
             let sag = qcon_total_sag(r, semidia, radius, conic, qcon_nrad, qcon_offset, &coefs);
+            if !sag.is_finite() {
+                break; // Try the next intersection seed.
+            }
             let f = pz - sag;
 
             if r <= semidia && f.abs() < last_valid_f.abs() {
@@ -10047,6 +10080,10 @@ fn run_native_opd_map_value_with_rows(
         .as_object()
         .ok_or_else(|| str::to_owned("request must be an object"))?;
 
+    let _transfer_seeds = req_obj
+        .contains_key("pupilTransfer")
+        .then(TransferChiefSeeds::enter);
+
     let rows_owned;
     let rows: &[Value] = if let Some(rows) = normalized_optical_rows {
         if rows.is_empty() {
@@ -14271,21 +14308,16 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<KernelValue, 
         )).map(|y| (y * mirror_sign).abs());
         real_heights.push(y_real);
 
-        let w_paraxial_rad = if height_mode {
-            if !finite || imageheight_mode {
-                (field / focal_length).atan()
-            } else {
-                let object_distance_abs = object_distance.abs();
-                if object_distance_abs > 1e-12 {
-                    (field / object_distance_abs).atan()
-                } else {
-                    0.0
-                }
-            }
+        // Preserve the requested image height exactly. A round trip
+        // through atan/tan injects libm noise into the merit Jacobian.
+        let h_ideal = if height_mode && (!finite || imageheight_mode) {
+            *field
+        } else if height_mode {
+            let distance = object_distance.abs();
+            if distance > 1e-12 { focal_length * (field / distance) } else { 0. }
         } else {
-            field.to_radians()
+            focal_length * field.to_radians().tan()
         };
-        let h_ideal = focal_length * w_paraxial_rad.tan();
         ideal_heights.push(h_ideal);
 
         let d = if h_ideal.abs() < 1e-12 {
@@ -14299,7 +14331,7 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<KernelValue, 
         distortion_percent.push(d.map(|v| v * 100.0));
     }
 
-    let response = serde_json::json!({
+    let mut response = serde_json::json!({
         "backend": "web-rust-wasm-native-distortion-api",
         "fieldValues": field_samples,
         "idealHeights": ideal_heights,
@@ -14325,6 +14357,11 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<KernelValue, 
         },
         "message": "Computed via Rust-WASM native distortion API"
     });
+    if req_obj.get("includeDistortionEndpoint").and_then(Value::as_bool) == Some(true) {
+        if let Some(edge) = requirements::distortion_endpoint(&field_samples, &distortion_percent) {
+            response["distortionEndpoint"] = serde_json::json!(edge);
+        }
+    }
 
     wire::object(&response)
 }
@@ -18782,6 +18819,25 @@ pub fn run_native_opd_psf_mtf_batch_wasm_json(req_json: String) -> Result<Kernel
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn vertex_plane_outside_the_real_cap_is_not_an_intersection() {
+        // At the vertex plane this ray would be 12 mm off-axis on a
+        // 10 mm sphere. It actually reaches the clear cap at |y| < 9.
+        for sign in [1., -1.] {
+            let lens = [9., 10. * sign, 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.];
+            for dy in [0.7999_f64, 0.8, 0.8001] {
+                let ray = [0., -20., -10. * sign, 0., dy, sign];
+                let t = super::intersect_aspheric_rt10(&ray, &lens, 0, 20, 1e-7);
+                // Solve (-20 + dy t)^2 + (t - 20)^2 = 100 independently.
+                let b = 20. * (dy + 1.);
+                let t0 = 700. / (b + (b * b - 700. * (1. + dy * dy)).sqrt());
+                assert!((t - t0).abs() < 1e-10 && (-20. + t * dy).abs() < 9.);
+            }
+            let miss = [0., 11., -10. * sign, 0., 0., sign];
+            assert!(super::intersect_aspheric_rt10(&miss, &lens, 0, 20, 1e-7).is_nan());
+        }
+    }
+
     #[test]
     fn annular_samples_on_a_circular_rim_are_inside() {
         use super::axis_aperture::outside_circle;

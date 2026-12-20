@@ -4,6 +4,9 @@ import {syncGlassWorker} from '../data/glass.ts';
 import type { NativeTransverseRmsRequest } from '../src/shared/contracts/optics';
 
 export type SurfaceJob = { includeCounts?: boolean; surfaceRequest: { rayCount:number; field?: { xyMm?: readonly number[] }; gradient?: { variables:string[] } }; metric:'rms'|'diameter' };
+// One scope per candidate whose merit requires every field. Independent
+// analyses and derivative retries do not share this cancellation signal.
+export type SpotTrial = { error?: Error; skipped: () => void };
 export type OpticalJob = SpotJob | SurfaceJob | { transverse: NativeTransverseRmsRequest[]; wavelength: number };
 
 export type SpotJob = {
@@ -38,6 +41,7 @@ export class OptimizerSpotPool {
     reject: (e: Error) => void;
     derivative: boolean;
     queued: boolean;
+    trial?: SpotTrial;
     timer: ReturnType<typeof setTimeout>;
     stage: string;
     owner: ReturnType<typeof currentExecution>;
@@ -47,7 +51,7 @@ export class OptimizerSpotPool {
   closed = false;
 
   constructor(private seeds: Map<string, FieldAngle>,
-    readonly native?: (job: SpotJob | SurfaceJob) => Promise<Float64Array>,
+    readonly native?: (job: SpotJob | SurfaceJob, trial?: SpotTrial) => Promise<Float64Array>,
     maxWorkers = 6) {
     this.limit = Math.max(1, Math.min(native ? 6 : opticalWasmWorkerLimit(6), maxWorkers, (navigator.hardwareConcurrency || 4) - 1));
   }
@@ -79,7 +83,18 @@ export class OptimizerSpotPool {
       for (let slot = 0; this.surfaces.length && slot < this.limit; slot++) {
         const worker = this.worker(slot);
         if (this.tracing.has(worker)) continue;
-        const {id, job} = this.surfaces.pop()!;
+        let next = this.surfaces.pop();
+        while (next) {
+          const waiting = this.pending.get(next.id);
+          if (!waiting?.trial?.error) break;
+          clearTimeout(waiting.timer);
+          this.pending.delete(next.id);
+          waiting.trial.skipped();
+          waiting.reject(waiting.trial.error);
+          next = this.surfaces.pop();
+        }
+        if (!next) return;
+        const {id, job} = next;
         this.tracing.add(worker);
         worker.postMessage({id, job});
       }
@@ -110,12 +125,15 @@ export class OptimizerSpotPool {
         }
         clearTimeout(request.timer);
         this.pending.delete(data.id);
-        if (request.queued) {
-          this.tracing.delete(worker);
-          this.dispatchSurfaces();
+        if (request.queued) this.tracing.delete(worker);
+        if (!data.metrics) {
+          const failure = Object.assign(new Error(data.error || 'No spot result'), {diagnostic: data.diagnostic});
+          if (request.trial) request.trial.error ??= failure;
+          request.reject(failure);
+          if (request.queued) this.dispatchSurfaces();
+          return;
         }
-        if (!data.metrics) return request.reject(Object.assign(
-          new Error(data.error || 'No spot result'), {diagnostic: data.diagnostic}));
+        if (request.queued) this.dispatchSurfaces();
         const completed = this.participants.get(request.stage) ?? new Set<Worker>();
         completed.add(worker);
         this.participants.set(request.stage, completed);
@@ -148,8 +166,8 @@ export class OptimizerSpotPool {
     return values;
   }
 
-  submit(job: OpticalJob): Promise<Float64Array> {
-    if (!this.closed && this.native && !('transverse' in job)) return this.native(job);
+  submit(job: OpticalJob, trial?: SpotTrial): Promise<Float64Array> {
+    if (!this.closed && this.native && !('transverse' in job)) return this.native(job, trial);
     return new Promise((resolve, reject) => {
       if (this.closed) return reject(new Error('Spot pool closed'));
       const id = ++this.next;
@@ -164,7 +182,7 @@ export class OptimizerSpotPool {
       const stage = 'transverse' in job ? 'Transverse aberration' : derivative ? 'Spot derivatives' : 'Spot tracing';
       // Keep a single-ray chief precheck on the direct, low-latency path.
       const queued = 'surfaceRequest' in job && rays > 1;
-      this.pending.set(id, { resolve, reject, timer, stage, owner: currentExecution(), derivative, queued });
+      this.pending.set(id, { resolve, reject, timer, stage, owner: currentExecution(), derivative, queued, trial });
       try {
         if (queued) return this.queueSurface(id, job);
         const worker = this.lane('surfaceRequest' in job ? -(id % this.limit + 1) : job.wavelength);

@@ -18,7 +18,8 @@ export function EdgeDetails({row,full=false}:{row:Record<string,any>;full?:boole
   const data:Edge[]=editor?.elementEdges?.(row,preview?primaryTraceRows(preview):undefined) ?? [];
   const maximum=String(row.param1).toUpperCase()==='MAX';
   const mode=maximum?'MAX':'MIN';
-  const peak=data.filter(e=>Number.isFinite(e.current)).sort((a,b)=>maximum?b.current-a.current:a.current-b.current)[0];
+  const complete=data.every(e=>Number.isFinite(e.current));
+  const peak=complete ? data.slice().sort((a,b)=>maximum?b.current-a.current:a.current-b.current)[0] : undefined;
   const target=Number(row.target??0), tolerance=Math.max(0,Number(row.tol??0));
   const all=maximum?row.op==='<=':row.op==='>=';
   const test=Number.isFinite(target) && Number.isFinite(tolerance) && ['<=','>=','='].includes(row.op);
@@ -26,7 +27,7 @@ export function EdgeDetails({row,full=false}:{row:Record<string,any>;full?:boole
   return <div className="requirement-matrix edge-details">
     <div className="requirement-matrix-summary">
       {full && <strong>{t('All lens edges')}</strong>}
-      <strong>{mode} {peak ? pair(peak)+' '+mm(peak.current) : '—'} mm</strong>
+      <strong>{mode} {peak ? pair(peak)+' '+mm(peak.current)+' mm' : complete ? '—' : 'FAIL'}</strong>
       {test && <span>{operator} {target} mm{tolerance>0?' ± '+tolerance:''}</span>}
     </div>
     <div className="requirement-matrix-scroll">

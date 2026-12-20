@@ -4,6 +4,8 @@
 use super::wasm_bindgen;
 
 mod observables;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use observables::distortion_endpoint;
 #[cfg(not(target_arch = "wasm32"))]
 pub use observables::*;
 
@@ -376,6 +378,12 @@ fn geometry(
             9 if has(r, GAP) => edge(rows, i, height, true, shapes),
             _ => continue,
         };
+        // An "all lenses" limit cannot be satisfied by dropping a lens.
+        // In particular, the front clear radius may have grown beyond the
+        // real sag domain of the rear surface after re-tracing the pupil.
+        if op == 8 && !value.is_finite() {
+            return f64::NAN;
+        }
         if value.is_finite() {
             result = if maximum {
                 result.max(value)
@@ -556,6 +564,32 @@ mod edge_tests {
             5.386883312043705,
         );
     }
+    #[test]
+    fn missing_rear_sag_invalidates_both_all_element_extremes_and_probes() {
+        let mut rows = [
+            pack(REAL | ELEMENT, 40., 5.),
+            pack(REAL, -60., 3.),
+            pack(REAL | ELEMENT, 32., 9.),
+            pack(REAL, 24., 1.),
+        ]
+        .concat();
+        rows[2 * WIDTH + 4] = 26.;
+        let single = |i, h| requirement_geometry(&rows, 3, i, 0, false, h);
+        assert!(single(0, 0.) > 0.5);
+        assert!(single(2, 0.).is_nan());
+        for upper in [false, true] {
+            assert!(requirement_geometry(&rows, 8, 0, 0, upper, 0.).is_nan());
+            let at = requirement_geometry(&rows, 8, 0, 0, upper, 8.);
+            let a = single(0, 8.);
+            let b = single(2, 8.);
+            assert_eq!(at, if upper { a.max(b) } else { a.min(b) });
+        }
+        let edge = [8., 0., 2., 0.5, 0., 1., 1., 0., 0., 0.];
+        assert!(requirement_probes(&rows, &edge).is_empty());
+        rows[2 * WIDTH + 4] = 23.;
+        assert_eq!(requirement_probes(&rows, &edge).len(), 2);
+    }
+
     #[test]
     fn special_surface_uses_trace_conventions() {
         let data = [pack(REAL | ELEMENT, 0., 2.), pack(REAL, 0., 0.)].concat();

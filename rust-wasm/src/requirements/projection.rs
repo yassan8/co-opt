@@ -100,7 +100,9 @@ impl Projection<'_> {
                     )?
                 }
             };
-            let ideal = efl * (field / efl).atan().tan();
+            // This path accepts image heights only. Preserve the exact
+            // coordinate for the finite-difference probes.
+            let ideal = field;
             pairs[2 * i] = field;
             pairs[2 * i + 1] = if ideal.abs() < 1e-12 {
                 0.
@@ -325,6 +327,21 @@ mod tests {
         )
     }
     #[test]
+    fn json_preserves_the_binary_probe_coordinates_and_glass_index() {
+        // Web sends the full chief-ray request as JSON, while a trial column
+        // uses packed f64s. One ulp here is amplified by differencing and
+        // the subsequent projection onto active distortion constraints.
+        let row = serde_json::json!({
+            "radius": 23.978032352777902,
+            "thickness": 4.599509041533391,
+            "semidia": 10.745756489986906,
+            "__cooptResolvedRindex": 1.7846957315764462
+        });
+        let decoded: serde_json::Value = serde_json::from_str(&row.to_string()).unwrap();
+        assert_eq!(decoded, row);
+    }
+
+    #[test]
     fn trial_columns_keep_focus_and_stop_and_match_the_full_chief_ray_fan() {
         let (rows, media, fields) = fixture();
         let items = [
@@ -360,6 +377,11 @@ mod tests {
                 "fieldSamples":fields,"heightMode":true,"wavelength":0.5875618
             });
             let full = crate::run_native_distortion_wasm_json(lens.to_string()).unwrap();
+            assert!(full.get("distortionEndpoint").is_none());
+            let mut requested = lens;
+            requested["includeDistortionEndpoint"] = serde_json::json!(true);
+            let joined = crate::run_native_distortion_wasm_json(requested.to_string()).unwrap();
+            assert_eq!(full["distortionPercent"], joined["distortionPercent"]);
             let mut samples = Vec::new();
             for (&u, d) in fields
                 .iter()
@@ -368,6 +390,8 @@ mod tests {
                 samples.extend_from_slice(&[u, d.as_f64().unwrap()]);
             }
             let check = requirement_distortion_shift(&samples);
+            assert_eq!(joined["distortionEndpoint"][0].as_f64(), fields.last().copied());
+            assert_eq!(joined["distortionEndpoint"][1].as_f64(), check.last().copied());
             assert!((out[6] - check.last().unwrap()).abs() < 1e-10);
         }
     }

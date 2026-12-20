@@ -8,6 +8,7 @@ const signature = new TextEncoder();
 // Never retry operations that own or advance a solver session. This subset
 // computes only from its packet and is also allowlisted on the Rust side.
 const numericalCalls = new Set([
+  'OptimizerLoop.glass_scores',
   'OptimizerLoop.trial',
   'OptimizerLoop.bounded_step',
   'OptimizerLoop.difference_columns',

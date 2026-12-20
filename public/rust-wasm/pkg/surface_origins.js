@@ -484,6 +484,23 @@ export class OptimizerLoop {
         return v4;
     }
     /**
+     * @param {Float64Array} packed
+     * @param {Float64Array} candidates
+     * @param {number} i
+     * @param {number} stop
+     * @returns {Float64Array}
+     */
+    static glass_scores(packed, candidates, i, stop) {
+        const ptr0 = passArrayF64ToWasm0(packed, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(candidates, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_glass_scores(ptr0, len0, ptr1, len1, i, stop);
+        var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v3;
+    }
+    /**
      * Rank *projected*, optically traced starts. Ignore solutions already
      * visited. Within 2% of the best measured score, prefer a start farther
      * from previous solutions. This preference never changes winner scoring.

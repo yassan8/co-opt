@@ -77,6 +77,21 @@ function Timings({r,t}:{r:RunReport;t:Label}) {
       {c.glassCandidateTrials>0 && <>
         <dt>{t('ガラス候補 試行／採択','Glass trials/changes')}</dt>
         <dd>{c.glassCandidateTrials} / {c.glassAcceptedChanges}</dd>
+        {c.glassRankedSurfaces>0 && <>
+          <dt>{t('学習で選択／候補','Learned shortlist / candidates')}</dt>
+          <dd>{c.glassRankedSelected} / {c.glassRankedCandidates}</dd>
+        </>}
+        {(c.glassMatchedExtras>0 || c.glassBoundaryExtras>0 || c.glassReserveTrials>0) && <>
+          <dt>{t('追加検査（同屈折率／形状・屈折率差／棄却後）','Extra checks (matched index / geometry or sign / reserve)')}</dt>
+          <dd>{c.glassMatchedExtras} / {c.glassBoundaryExtras} / {c.glassReserveTrials}</dd>
+        </>}
+        {c.glassRankingFallbacks>0 && <>
+          <dt>{t('全候補に戻った面','Unranked surfaces')}</dt><dd>{c.glassRankingFallbacks}</dd>
+        </>}
+        {c.glassApertureRetries>0 && <>
+          <dt>{t('自動開口後の次点再検査／採択','Aperture retries / accepted')}</dt>
+          <dd>{c.glassApertureRetries} / {c.glassApertureRecoveries}</dd>
+        </>}
         {c.kktGlassEvaluations>0 && <>
           <dt>{t('制約で除外（うち近軸）','Limit skips (paraxial)')}</dt>
           <dd>{c.kktGlassLimitRejections} ({c.glassPowerRejections})</dd>

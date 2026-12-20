@@ -1,6 +1,23 @@
 import type { ColumnBatch, Restoration } from './trial-series';
 import { equalityTolerance } from '../data/requirement-comparison.ts';
 
+// A numerical derivative of distortion feeds several successive aperture
+// and edge projections. Different ray reductions can leave a nominally
+// fixed component of a large SQP direction a few ulps off zero. Each new
+// finite difference amplifies that drift. Align only the search direction
+// in trust-region units before trying any step. Half of one interval is
+// < 5% of the 1e-8 small-step threshold. Never round the stored geometry,
+// the projected point, the residuals or the decision on a hard limit.
+export function stabilizeProjectedDirection(dx: number[], scales: readonly number[]) {
+  const interval = 2 ** -30;
+  for (let i = 0; i < dx.length; i++) {
+    const unit = scales[i] * interval;
+    if (!(unit > 0) || !Number.isFinite(unit)) continue;
+    const steps = dx[i] / unit;
+    if (Math.abs(steps) < 2 ** 52) dx[i] = Math.round(steps) * unit || 0;
+  }
+}
+
 // A feasibility probe only needs hard rows and earlier values that
 // those rows read. Keep every expansion of a referenced row in the
 // same scenario. A forward or missing reference must still fail.

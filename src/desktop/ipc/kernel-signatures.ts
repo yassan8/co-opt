@@ -114,6 +114,7 @@ export const nativeSignatures: Record<string,string> = {
   "OptimizerLoop.next_iteration": "hnnn",
   "OptimizerLoop.start_search": "hnn",
   "OptimizerLoop.next_alpha": "hnn",
+  "OptimizerLoop.glass_scores": "ddnn",
   "OptimizerLoop.trial": "ddn",
   "OptimizerLoop.bounded_step": "nnnn",
   "OptimizerLoop.difference_columns": "ddnu",

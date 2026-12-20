@@ -3,6 +3,57 @@ import { requirementWasm, usedRequirementKernel } from '../../rust-wasm/ts/requi
 // A clipped field is absent, even though Number(null) would be zero.
 const sampleNumber = (value: unknown) => value == null ? NaN : Number(value);
 
+/** Use Rust's scalar reduction only when the complete, unmodified fan was
+ * available. A diagram and a recovered trace need their actual samples. */
+export function distortionAtMaxField(
+  response: Pick<import('../../src/shared/contracts/optics').NativeDistortionResponse,
+    'fieldValues' | 'distortionPercent' | 'distortionEndpoint' | 'meta'>,
+  fieldSamples: number[],
+  diagram?: Array<{x:number;y:number}>,
+) {
+  const endpoint = response?.distortionEndpoint;
+  if (!diagram && endpoint?.length === 2 && endpoint.every(Number.isFinite)) {
+    usedRequirementKernel('distortion_shift');
+    usedRequirementKernel('DIST');
+    return {maxResolvedField: endpoint[0], distortionPercent: endpoint[1]};
+  }
+  const responseFields = Array.isArray(response?.fieldValues) ? response.fieldValues : fieldSamples;
+  const correctedData = applyDistortionHorizontalOffset([{
+    fieldValues: responseFields,
+    distortionPercent: Array.isArray(response?.distortionPercent) ? response.distortionPercent : [],
+    meta: response?.meta || {}
+  }])[0];
+  const responseValues = Array.isArray(correctedData?.distortionPercent)
+    ? correctedData.distortionPercent
+    : [];
+  const run = requirementWasm()?.requirement_endpoints;
+  const samples = run ? new Float64Array(2 * Math.min(responseFields.length, responseValues.length)) : null;
+  let maxFieldIndex = -1;
+  let maxResolvedField = Number.NEGATIVE_INFINITY;
+  for (let index = 0; index < Math.min(responseFields.length, responseValues.length); index++) {
+    const responseField = Number(responseFields[index]);
+    const responseValue = responseValues[index] == null ? NaN : Number(responseValues[index]);
+    diagram?.push({x:responseField,y:responseValue});
+    if (samples) {
+      samples[2*index] = responseField;
+      samples[2*index+1] = responseValue;
+      continue;
+    }
+    if (!Number.isFinite(responseField) || !Number.isFinite(responseValue)) continue;
+    if (responseField >= maxResolvedField) {
+      maxResolvedField = responseField;
+      maxFieldIndex = index;
+    }
+  }
+  const edge = run && samples ? run(samples,1) : null;
+  if (edge?.length === 2) {
+    usedRequirementKernel('DIST');
+    maxResolvedField = edge[0];
+  }
+  const distortionPercent = edge ? edge[1] : maxFieldIndex >= 0 ? Number(responseValues[maxFieldIndex]) : Number.NaN;
+  return {maxResolvedField, distortionPercent};
+}
+
 export function applyDistortionHorizontalOffset(dataList: any[]): any[] {
   return (Array.isArray(dataList) ? dataList : []).map((data) => {
     const distortionValues = Array.isArray(data?.distortionPercent) ? data.distortionPercent : [];

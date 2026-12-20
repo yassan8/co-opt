@@ -38,7 +38,7 @@ EVAL SDIST param1=2 param2=3</code></pre>
 </tbody>
 </table>
 </div>
-<p>MINは有限なコバ厚の最小値、MAXは最大値を返します。全レンズに下限を設けるにはMINと「&gt;= target」、上限にはMAXと「&lt;= target」を使います。トーリック面はXまたはY方向を指定し、球面と非球面はDirectionを空欄にします。単位はmmです。</p>
+<p>MINは全要素のコバ厚の最小値、MAXは最大値を返します。高さを省略すると各レンズの前面の開口半径を使います。評価する高さで前面または後面の形状が成立しないときは、そのレンズも検査対象に含めたまま、現在値をFAIL、判定をNGとします。全レンズに下限を設けるにはMINと「&gt;= target」、上限にはMAXと「&lt;= target」を使います。トーリック面はXまたはY方向を指定し、球面と非球面はDirectionを空欄にします。単位はmmです。</p>
 <h3>EDGE_AIR EDGE_AIR</h3>
 <p>レンズのコバでの空気間隔を求めます。</p>
 <div class="table-wrap"><table>

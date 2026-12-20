@@ -1074,6 +1074,33 @@ model {
     coverage -> quality
   }
 
+  component glassExperiment '02・08　硝材の順位付けと開口の再検査' {
+    source fit '固定した学習モデル' {
+      description 'クックと広角系の11処方、53面で学習した重みを共通Rustに同梱。実行時の学習・外部通信は不要。'
+    }
+    source reference '指定範囲から候補を取得' {
+      description '現材を保持し、交換可能な最大11種を抽出。既定は全候補。Web・Desktop・CLI・MCPで同じ設定を使用。'
+    }
+    task ranking 'Rustで最終探索の順位を計算' {
+      description '単一構成の球面系で選択可。F・d・C線の屈折率、可動半径、近軸2光線の逆伝播による感度など38項目。'
+    }
+    task choose '上位5件と追加検査' {
+      description '接合部で等屈折率になる候補も確認。自動開口では屈折率差の符号反転、急な球面、上位候補の屈折率の偏りを考慮して補う。対象外の面形状・不明な分散の場合は全候補を使う。'
+    }
+    task evaluate '実材の光線追跡と開口更新' {
+      description '更新で改善を失うか制約に違反したら硝材・半径・開口を復元し、次点を検査。全て外れたら未検査の候補も確認。'
+    }
+    review compare '経路別に計測・照合' {
+      description '4光学系×3経路×2方式×3回を比較。全72回で必須条件に適合。4光学系とも同一経路で両方式の採択と最終結果が一致。保存・再読込と実際のRayon・CUDA利用も照合。'
+    }
+    fit -> ranking
+    reference -> ranking '学習を選択'
+    ranking -> choose
+    choose -> evaluate
+    reference -> evaluate '全候補'
+    evaluate -> compare '採択した処方と履歴'
+  }
+
   component glassAudit '02・08　ガラス変数の評価' {
     source selection '面ごとの候補' {
       description '現材を保持。ガラスマップの範囲・メーカーを反映し、分散式の重複を除く。現材を含め最大12種。面ごとに調べるため全組合せの最良は保証しない。'
@@ -1084,23 +1111,27 @@ model {
     task constraint '屈折率と制約を更新' {
       description '新しい硝材の波長別屈折率で再構築し、通常計算と照合。対応する近軸量・歪曲・コバ厚をRustで一括補正。適合済みの解に対し必須条件を外れる候補を除外。'
     }
+    task traffic '重複する要求をまとめる' {
+      description '同じ歪曲の上下限を一度の測定で採点。Rustが補正と外端を一括計算。Desktopは同一実行・同一入力の純粋な関数の応答のみ再利用。'
+    }
     task fan '横収差の寄与を計算' {
       description '対応する像高の主光線と通過瞳をRustで求め、二乗和と本数からRMSを計算。非負の評価項目だけを合計し、その時点で最良値を上回った場合だけ残りを省略。'
     }
     task measure '全項目と自動開口を再評価' {
-      description '残ったガラスを実際の波長・視野で評価。自動開口を再追跡し、変化したら再計算。通常評価が必要な場合もここで確認。'
+      description '実波長と全視野で再評価。必須の視野が失敗した候補を除く。反復中・最終探索とも、自動開口の更新で首位が失格なら次点以降も再検査。'
     }
     verified decision '採択または復元' {
       description '採択したガラス・数値・開口・評価を同時に反映。棄却した変更は戻す。探索終了時には保存条件で照合する。'
     }
     review counters '時間と候補数' {
-      description '候補数、近軸で除外した数、横収差で省いた回数、全評価、採択を区別。制約補正の時間はガラス評価時間に含まれる。'
+      description '候補数・本評価・採択・省いた視野数を区別。短い同期要求と非同期の一括送信は別に数える。制約補正はガラス評価の時間に含む。'
     }
     selection -> radius '最良解からの再探索'
     selection -> constraint '反復中は半径を維持'
     radius -> constraint
-    constraint -> fan '対象の評価がある場合'
-    constraint -> measure '通常評価'
+    constraint -> traffic
+    traffic -> fan '対象の評価がある場合'
+    traffic -> measure '通常評価'
     fan -> measure '改善の可能性あり'
     measure -> decision
     decision -> counters
@@ -1301,16 +1332,32 @@ views {
     description 'KKT-SQPのガラス変数を例に、評価を省略できる条件と採択前の再計算を示します。'
     autoLayout TopBottom 58 48
     rank same { selection, radius }
-    rank same { constraint, fan }
+    rank same { constraint, traffic, fan }
     rank same { measure, decision, counters }
     include *
-    style selection, radius, constraint, fan, measure, decision, counters {
+    style selection, radius, constraint, traffic, fan, measure, decision, counters {
       textSize lg
       padding sm
     }
     include selection with { navigateTo optimizerWorkflow }
     include measure with { navigateTo autoEdgeChecks }
+    include radius with { navigateTo glassVectorExperiment }
     include counters with { navigateTo checks }
+  }
+  view glassVectorExperiment of glassExperiment {
+    title '02・08｜硝材の順位付けと自動開口'
+    description '最終探索は選択式。両方式で自動開口の更新と次点の再検査を行う。'
+    autoLayout TopBottom 48 50
+    rank same { fit, reference }
+    rank same { ranking, choose }
+    rank same { evaluate, compare }
+    include *
+    style fit, reference, ranking, choose, evaluate, compare {
+      textSize lg
+      padding sm
+    }
+    include reference with { navigateTo glassSearch }
+    include compare with { navigateTo checks }
   }
   view autoEdgeChecks of edgeAudit {
     title '02・08｜自動開口と全レンズのコバ厚'

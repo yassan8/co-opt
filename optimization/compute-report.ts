@@ -36,6 +36,11 @@ export function optimizerCompute(route: 'native' | 'shared', counts: Record<stri
     engines, nativeBatches, nativeSolves, wasmSolves, workerBatches,
     nativeSpotBatches, wasmSpotBatches, workerSpotColumns,
     adJacobianCalls, adFallbacks, fdJacobianCalls, rayonWorkers, nativeRayonBatches,
+    glassRankedCandidates: hits('glassRankedCandidates'), glassRankedSelected: hits('glassRankedSelected'),
+    glassRankingFallbacks: hits('glassRankingFallbacks'),
+    glassMatchedExtras: hits('glassMatchedExtras'), glassBoundaryExtras: hits('glassBoundaryExtras'),
+    glassReserveTrials: hits('glassReserveTrials'),
+    glassApertureRetries: hits('glassApertureRetries'), glassApertureRecoveries: hits('glassApertureRecoveries'),
     mixedJacobians: hits('kktMixedJacobianCalls'),
     adSpotRows: hits('kktAdSpotRows'), fdSpotRows: hits('kktFdSpotRows'),
   };

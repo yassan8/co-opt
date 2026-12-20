@@ -54,39 +54,14 @@ pub fn requirement_stop_seed(
     let measure =
         |x: &[f64]| requirement_trials(rows, media, fields, items, mapping, x, wavelength_um);
     let count = items.len() / 10;
-    let initial = measure(trial);
-    if initial.len() != 2 * count + 1 || !initial.iter().all(|v| v.is_finite()) {
-        return Vec::new();
-    }
-
-    // FNO_IMG = FL / ENPD. For a fixed train ENPD is proportional to
-    // stop radius. Restore the independent rows first. No other pupil
-    // measurement or equality is silently dropped from this system.
-    let mut reduced = Vec::with_capacity(items.len() - 10);
-    let mut f_number = None;
+    // A newly traced clear radius may exceed |R|. At that point even
+    // the first edge evaluation is undefined. Move only variable radii
+    // into the real sag domain, within the specified bounds, before
+    // evaluating residuals or deciding which edges need a search margin.
     let mut point = trial.to_vec();
     let mut span = bounds.to_vec();
-    let mut residual = count;
     for q in items.chunks_exact(10) {
-        if q[6] != 1. {
-            return Vec::new();
-        }
-        if q[0] == -2. && q[1] == 14. && q[2] == 0. && q[3] > 0. && q[4] == 0. {
-            if f_number.is_some() {
-                return Vec::new();
-            }
-            f_number = Some((residual, q[3], q[5].sqrt()));
-            residual += 2;
-            continue;
-        }
-        if q[2] == 0. || (q[0] == -2. && matches!(q[1], 9. | 14.)) {
-            return Vec::new();
-        }
-        let mut row = q.to_vec();
         if q[0] == 3. && q[2] == 2. && q[9] <= 0. {
-            // A new footprint can extend past the equator of the back
-            // sphere. Re-enter the sag domain before differentiating
-            // thickness. Restrict this attempt only, never the saved box.
             let i = q[7] as usize;
             if i >= media.len() - 1 {
                 return Vec::new();
@@ -115,9 +90,37 @@ pub fn requirement_stop_seed(
                     }
                 }
             }
-            if initial[residual] > 0. {
-                row[3] += guard_mm;
+        }
+    }
+    let initial = measure(&point);
+    if initial.len() != 2 * count + 1 || !initial.iter().all(|v| v.is_finite()) {
+        return Vec::new();
+    }
+
+    // FNO_IMG = FL / ENPD. For a fixed train ENPD is proportional to
+    // stop radius. Restore the independent rows first. No other pupil
+    // measurement or equality is silently dropped from this system.
+    let mut reduced = Vec::with_capacity(items.len() - 10);
+    let mut f_number = None;
+    let mut residual = count;
+    for q in items.chunks_exact(10) {
+        if q[6] != 1. {
+            return Vec::new();
+        }
+        if q[0] == -2. && q[1] == 14. && q[2] == 0. && q[3] > 0. && q[4] == 0. {
+            if f_number.is_some() {
+                return Vec::new();
             }
+            f_number = Some((residual, q[3], q[5].sqrt()));
+            residual += 2;
+            continue;
+        }
+        if q[2] == 0. || (q[0] == -2. && matches!(q[1], 9. | 14.)) {
+            return Vec::new();
+        }
+        let mut row = q.to_vec();
+        if q[0] == 3. && q[2] == 2. && q[9] <= 0. && initial[residual] > 0. {
+            row[3] += guard_mm;
         }
         reduced.extend(row);
         residual += 1;
@@ -170,6 +173,69 @@ pub fn requirement_stop_seed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recover_only_real_edges_inside_the_saved_radius_bounds() {
+        let mut rows = [0.; 5 * WIDTH];
+        for (i, (r, t)) in [
+            (f64::INFINITY, 0.),
+            (50., 8.),
+            (-3., 2.),
+            (f64::INFINITY, 30.),
+            (f64::INFINITY, 0.),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            rows[i * WIDTH..i * WIDTH + 5].copy_from_slice(&[11., r, t, t, 4.]);
+        }
+        let media = [1., 1.5, 1., 1., 1.];
+        let items = [
+            -2., 14., 0., 2., 0., 9., 1., 0., 0., 0., // F/2
+            3., 0., 2., 0.5, 0., 1., 1., 1., 0., 0., // first lens edge
+        ];
+        let map = [3, 1, 11, 6];
+        let start = [4., -3.];
+        let evaluate =
+            |x: &[f64]| requirement_trials(&rows, &media, &[], &items, &map, x, 0.5875618);
+        assert!(evaluate(&start).iter().any(|v| v.is_nan()));
+        let solve = |radius_min| {
+            requirement_stop_seed(
+                &rows,
+                &media,
+                &[],
+                &items,
+                &map,
+                &start,
+                0.5875618,
+                &[0.001, 20., radius_min, -2.],
+                &[1., 1.],
+                0.35,
+            )
+        };
+        let solution = solve(-20.);
+        assert_eq!(solution.len(), 2);
+        assert!(solution[1] < -4. && solution[1] >= -20.);
+        let values = evaluate(&solution);
+        assert_eq!(values.len(), 5);
+        assert!(values[2..].iter().all(|v| v.is_finite() && *v <= 0.));
+        assert!(solve(-4.).is_empty());
+        // The invalid rear curvature is fixed, only the front gap can move.
+        assert!(requirement_stop_seed(
+            &rows,
+            &media,
+            &[],
+            &items,
+            &[3, 1, 11, 4],
+            &[4., 8.],
+            0.5875618,
+            &[0.001, 20., 5., 15.],
+            &[1., 1.],
+            0.35,
+        )
+        .is_empty());
+        assert_eq!(rows[2 * WIDTH + 1], -3.);
+    }
 
     #[test]
     fn solve_radius_from_power_respects_box_and_rechecks_the_whole_train() {

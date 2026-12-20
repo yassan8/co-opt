@@ -12,7 +12,7 @@
 | `npm run verify:optics` | 円形開口の理論MTF、保存設計の波面4条件とMTF 96値。 |
 | `npm run verify:optics -- --full` | 同じ波面4条件とMTF 3,616値。 |
 | `npm run build:pages` の後に `npm run verify:browser` | 生成したdistを専用ポート5288で起動し、実ブラウザーでMTF、Worker、最適化の別窓、計算経路を試験。解析一覧と光学諸量、最適化、光路図、ガラスマップの操作欄も幅320〜1024pxの5段階で確認。WindowsはEdge、他はPlaywright Chromium。 |
-| `npm run verify:surface` | [自由曲面・瞳・設計感度](../../documentation/architecture/surface-pupil-ad.md)の旧設計の維持、WASM、保存・再読込、勾配、最適化とエラー。Rust単体、実ブラウザー、Desktop、外部光線の比較は別途実行。 |
+| `npm run verify:surface` | [自由曲面・瞳・設計感度](../../documentation/architecture/surface-pupil-ad.md)の旧設計の維持、WASM、保存・再読込、勾配、最適化とエラー。硝材の学習順位、開口更新後の再検査と取り消し、CLI・MCPの設定も照合する。Rust単体、実ブラウザー、Desktop、外部光線の比較は別途実行。 |
 | `npm run verify:local-api` | CLIのJSON・CSV、MCPの9操作、保存設計の数値一致、上書き拒否と読み取り範囲を検証。先に `npm run build:desktop-ui` を実行。 |
 | `npm run verify:workspace-api` | 保存設計の19計算器とオフライン画面の全解析、KKT-SQPと連動半径、入力エラーを確認。起動済みサーバーは不要。 |
 | `npm run build:desktop-ui` の後に `npm run verify:offline` | PlaywrightのChromiumとWebKit（`npx playwright install chromium webkit`）でポート5289のDesktop画面の外部HTTP要求、読み込みエラー、MTF、波面RMS、自由曲面の編集と保存・勾配を検査。 |

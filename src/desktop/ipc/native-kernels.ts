@@ -1,4 +1,5 @@
 import { shortPacket } from './optical-slot';
+import { nativeOperandPackets } from './optimizer-packets';
 import { noteHostCall } from './kernel-runtime';
 import { currentExecution } from '../../shared/execution';
 import { kernelStage } from '../../shared/kernel-observation';
@@ -90,6 +91,9 @@ function unpack(bytes:Uint8Array) {
 function invokeKernel(name:string,args:any[]) {
   const schema=nativeSignatures[name];
   const input=pack(schema,args);
+  const cache = nativeOperandPackets(name);
+  const previous=cache?.get(name,input);
+  if (previous) return finishKernel(name, schema, args, previous, currentExecution(), true);
   let reply=shortPacket(name,input,args);
   if(!reply){
     const request=new XMLHttpRequest();
@@ -98,7 +102,9 @@ function invokeKernel(name:string,args:any[]) {
     if(request.status!==200)throw Error(name+': '+request.status+' '+request.responseText.slice(0,250));
     reply=decodeBase64(request.responseText);
   }
-  return finishKernel(name, schema, args, reply);
+  const result = finishKernel(name, schema, args, reply);
+  cache?.remember(name, input, reply, result);
+  return result;
 }
 
 // Long interactive jobs are submitted from the trusted WebView. WKWebView
@@ -124,9 +130,9 @@ export async function invokeHostJob(name: string, ...args: any[]) {
   return finishKernel(name, schema, args, reply, owner);
 }
 
-function finishKernel(name: string, schema: string, args: any[], reply: Uint8Array, owner=currentExecution()) {
+function finishKernel(name: string, schema: string, args: any[], reply: Uint8Array, owner=currentExecution(), reused=false) {
   const {values:results,workers,accelerator}=unpack(reply);
-  noteHostCall();
+  if (!reused) noteHostCall();
   let output=results[0], pos=1;
   for(let i=0;i<schema.length;i++)if(schema[i]==='D'||schema[i]==='B')args[i].set(results[pos++]);
   if(name.startsWith('fft_2d_'))output={real:output,imag:results[1],meta:{backend:'native-rust-fft'}};
@@ -136,7 +142,7 @@ function finishKernel(name: string, schema: string, args: any[], reply: Uint8Arr
     output.message = output.message.replace(/\b(?:Web Rust\/WASM|Rust-WASM(?: native)?|web-wasm)\b/g, 'Native Rust');
   }
   const stage=kernelStage(name);
-  if(stage && (workers>0||output!=null) && output!==false && !output?.error && output?.ok!==false){
+  if(!reused && stage && (workers>0||output!=null) && output!==false && !output?.error && output?.ok!==false){
     owner?.add({stage,engine:'native-rust',accelerator,rayonWorkersObserved:Math.max(workers,Number(output?.rayonWorkersObserved)||0)});
   }
   return output;

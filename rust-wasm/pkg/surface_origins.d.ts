@@ -66,6 +66,7 @@ export class OptimizerLoop {
     static cd_shrink(step: number, decay: number, minimum: number): number;
     static damping(current: number, scale: number, accepted: boolean, rho: number): number;
     static difference_columns(base: Float64Array, probe: Float64Array, step: number, support: Uint32Array): Float64Array;
+    static glass_scores(packed: Float64Array, candidates: Float64Array, i: number, stop: number): Float64Array;
     /**
      * Rank *projected*, optically traced starts. Ignore solutions already
      * visited. Within 2% of the best measured score, prefer a start farther
@@ -770,6 +771,7 @@ export interface InitOutput {
     readonly optimizerloop_cd_shrink: (a: number, b: number, c: number) => number;
     readonly optimizerloop_damping: (a: number, b: number, c: number, d: number) => number;
     readonly optimizerloop_difference_columns: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+    readonly optimizerloop_glass_scores: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly optimizerloop_global_start_choice: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly optimizerloop_global_start_pool: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
     readonly optimizerloop_jacobian_mode: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;

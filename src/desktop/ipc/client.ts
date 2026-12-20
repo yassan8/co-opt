@@ -7142,7 +7142,7 @@ export async function runNativeFieldMtfMap(
 
 export async function runNativeDistortion(
   payload: NativeDistortionRequest,
-  { projectionOnly = false } = {},
+  { projectionOnly = false, includeDistortionEndpoint = false } = {},
 ): Promise<NativeDistortionResponse> {
   await prepareVersionedTrace(payload);
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
@@ -7260,6 +7260,7 @@ export async function runNativeDistortion(
             heightMode,
             wavelength,
             distortionMetric,
+            ...(includeDistortionEndpoint ? {includeDistortionEndpoint: true} : {}),
           };
           const wasmRaw = wasmApi.run_native_distortion_wasm_json(JSON.stringify(wasmReq));
           const wasmResp = (typeof wasmRaw === "string") ? JSON.parse(wasmRaw) : wasmRaw;
@@ -7314,6 +7315,7 @@ export async function runNativeDistortion(
             // Sparse coverage creates misleading plots, so we deliberately
             // continue to the spot-based fallback path.
             if (!hasSparseCoverage && finitePairCount > 0) {
+              const endpoint = (wasmResp as any).distortionEndpoint;
               return {
                 backend: lastKernelEngine() === "native-rust" ? kernelBackend() : String((wasmResp as any).backend || kernelBackend()),
                 fieldValues,
@@ -7321,6 +7323,9 @@ export async function runNativeDistortion(
                 realHeights,
                 distortion,
                 distortionPercent,
+                ...(includeDistortionEndpoint && finitePairCount === expectedPoints &&
+                    Array.isArray(endpoint) && endpoint.length === 2 && endpoint.every(Number.isFinite)
+                    ? {distortionEndpoint: [endpoint[0], endpoint[1]] as [number, number]} : {}),
                 meta: ((wasmResp as any).meta && typeof (wasmResp as any).meta === "object")
                   ? (wasmResp as any).meta
                   : {},

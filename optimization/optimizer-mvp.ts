@@ -2,6 +2,7 @@
 import { lensLimitsError, intersectLensLimits } from '../data/lens-constraints';
 import {isZoneMetric,zoneKeys} from '../data/zone-operands';
 import {isConnectedOperand} from '../data/connected-operand-definitions';
+import { GLASS_SHORTLIST, guardGlassShortlist, recheckGlass, shortlistGlass } from './glass-selection';
 import { GlobalStarts } from './global-starts';
 import { withMeritContext } from './merit-context';
 import { storageGetItem } from '../utils/local-storage-gateway.ts';
@@ -88,7 +89,7 @@ import {
 import { equalityTolerance } from '../data/requirement-comparison.ts';
 import { boundedAlStep } from './al-gauss-newton.ts';
 import { displayRms, interiorStart, requirementRole, spotRmsWeight } from './sqp-spot-objective.ts';
-import { constraintInputs, boundedDifferenceStep, probeDifference, needsSqpRelinearization, requirementConstraintResiduals, restoreSqpFeasibility as restoreFeasibility, solveBoxSqpStep } from './sqp-feasibility.ts';
+import { constraintInputs, stabilizeProjectedDirection, boundedDifferenceStep, probeDifference, needsSqpRelinearization, requirementConstraintResiduals, restoreSqpFeasibility as restoreFeasibility, solveBoxSqpStep } from './sqp-feasibility.ts';
 import {
   initializeAdaptiveSqpDamping,
   withColumnDamping,
@@ -834,6 +835,7 @@ async function prefetchOptimizerAsyncRequirementGroups(editor, items, operandVal
   ]);
   const groups = new Map<string, Array<any>>();
   const taGroups = new Map<string, Array<any>>();
+  const scheduledDistortion = new Set<string>();
   for (const item of Array.isArray(items) ? items : []) {
     const requirement = item?.req;
     const operand = String(requirement?.operand ?? '').trim().toUpperCase();
@@ -841,6 +843,15 @@ async function prefetchOptimizerAsyncRequirementGroups(editor, items, operandVal
     if (!requirement?.enabled || !asyncPrefetchOperands.has(operand) || !(weight > 0)) continue;
     const cacheKey = optimizerOperandCacheKey(item);
     if (operandValueCache.has(cacheKey)) continue;
+    // A lower and upper DIST bound measure the same ray fan. Reserve
+    // the measurement before workers start, then score both signed rows.
+    if (operand === 'DIST') {
+      if (scheduledDistortion.has(cacheKey)) {
+        bumpOptimizerProfileCount('sharedDistortionRows');
+        continue;
+      }
+      scheduledDistortion.add(cacheKey);
+    }
     const configId = String(item?.configId ?? requirement?.configId ?? '');
     const scenarioId = item?.scenarioId ? String(item.scenarioId) : '';
     const groupKey = `${configId}|${scenarioId}`;
@@ -4297,6 +4308,8 @@ async function runCategoricalMaterialSweep({
   commitTrial = null,
   stageApertures,
   requireFeasibleEdges,
+  rankGlass,
+  canRankGlass,
   glassGeometry,
   acceptedSnapshot,
   progressMeasurements,
@@ -4355,28 +4368,49 @@ async function runCategoricalMaterialSweep({
     let bestLocalValue = forceReplaceNonGlassBase ? '' : baseValue;
     let bestLocalEval = forceReplaceNonGlassBase ? null : best;
 
-    for (const cand of replacementCandidates) {
-      if (shouldStop && shouldStop()) break;
+    // Rank once per variable, before mutating the design. Fixed-shape
+    // iterations and repairs of invalid starting materials are exhaustive.
+    const coupled = glassGeometry && commitTrial && !forceReplaceNonGlassBase;
+    let selected = replacementCandidates;
+    if (rankGlass && coupled && replacementCandidates.length > GLASS_SHORTLIST) {
+      const param = findPrescriptionParameter(cfgViewForCandidates,baseId);
+      const shortlist = canRankGlass && shortlistGlass(getOptimizerLoop(),param?.group?.rows,param?.row,baseValue,replacementCandidates);
+      if (shortlist) {
+        const guarded = guardGlassShortlist(param.group.rows,param.row,replacementCandidates,shortlist);
+        selected = guarded.selected;
+        bumpOptimizerProfileCount('glassMatchedExtras',guarded.matched);
+        bumpOptimizerProfileCount('glassBoundaryExtras',guarded.boundary);
+        bumpOptimizerProfileCount('glassRankedSurfaces');
+        bumpOptimizerProfileCount('glassRankedCandidates',replacementCandidates.length);
+        bumpOptimizerProfileCount('glassRankedSelected',shortlist.length);
+      } else bumpOptimizerProfileCount('glassRankingFallbacks');
+    }
+    const setMaterial = name => jointState
+      ? setJointDesignVariableValue(jointState, v.id, name)
+      : setDesignVariableValue(activeCfg, v.id, name);
+    // Automatic radii can change feasibility even with fixed curvatures.
+    // Keep all improvements for rechecking, independent of the ranking switch.
+    const improving = stageApertures && !forceReplaceNonGlassBase ? [] : null;
+    const evaluateCandidate = async cand => {
+      if (shouldStop?.()) return;
 
-      const okSet = jointState
-        ? setJointDesignVariableValue(jointState, v.id, cand)
-        : setDesignVariableValue(activeCfg, v.id, cand);
-      if (!okSet) continue;
+      if (!setMaterial(cand)) return;
 
       const glassStarted = nowMs();
       bumpOptimizerProfileCount('glassCandidateTrials');
       let e;
       try {
-        const trial = await evalState?.(v.id, baseValue, cand, forceReplaceNonGlassBase ? null : bestLocalEval);
+        // With automatic apertures a runner-up must beat the incumbent,
+        // not a speculative winner that may still fail the aperture check.
+        const trial = await evalState?.(v.id, baseValue, cand, forceReplaceNonGlassBase ? null : improving ? best : bestLocalEval);
         // SQP trial geometry is temporary. Only snapshot the winning pair after applying both parts.
         e = commitTrial ? trial : withCurrentSweepSnapshot(trial);
       } catch (error) {
-        if (jointState) setJointDesignVariableValue(jointState, v.id, baseValue);
-        else setDesignVariableValue(activeCfg, v.id, baseValue);
+        setMaterial(baseValue);
         // Restore the incumbent before skipping an unaimable *trial* glass.
         // Missing input glass, cancellation, invalid data and worker errors
         // still abort the sweep. Only evaluated candidates may be committed.
-        if (!forceReplaceNonGlassBase && rejectGlassTrial(error, v.id, baseValue, cand)) continue;
+        if (!forceReplaceNonGlassBase && rejectGlassTrial(error, v.id, baseValue, cand)) return;
         throw error;
       } finally {
         bumpOptimizerProfileCount('glassEvaluationMs', nowMs() - glassStarted);
@@ -4412,46 +4446,77 @@ async function runCategoricalMaterialSweep({
         await nextFrame();
       }
 
-      if (e && (bestLocalEval === null || compareEval(e, bestLocalEval))) {
+      if (improving) {
+        if (e && compareEval(e,best)) improving.push({name:cand,evaluation:e});
+      } else if (e && (bestLocalEval === null || compareEval(e, bestLocalEval))) {
         bestLocalEval = e;
         bestLocalValue = cand;
       }
+    };
+    for (const cand of selected) {
+      if (shouldStop?.()) break;
+      await evaluateCandidate(cand);
     }
-
-    if (shouldStop && shouldStop()) {
-      if (jointState) setJointDesignVariableValue(jointState, v.id, baseValue);
-      else setDesignVariableValue(activeCfg, v.id, baseValue);
+    if (shouldStop?.()) {
+      setMaterial(baseValue);
+      glassGeometry?.restore();
       break;
     }
 
-    let acceptGlass = bestLocalEval && (forceReplaceNonGlassBase || compareEval(bestLocalEval, best));
-    if (acceptGlass) {
-      if (jointState) setJointDesignVariableValue(jointState, v.id, bestLocalValue);
-      else setDesignVariableValue(activeCfg, v.id, bestLocalValue);
-      if (stageApertures) {
-        const trial = bestLocalEval;
-        glassGeometry?.apply(trial);
-        const stage = stageApertures();
-        acceptGlass = !!stage;
-        if (stage?.changed) {
+    let acceptGlass = improving ? improving.length>0 : bestLocalEval && (forceReplaceNonGlassBase || compareEval(bestLocalEval, best));
+    if (acceptGlass && stageApertures) {
+      let retried = false;
+      const winner = await recheckGlass(improving ?? [{name:bestLocalValue,evaluation:bestLocalEval}], {
+        better: compareEval,
+        // Only widen if an improving trial was lost to aperture rechecking.
+        // A barren prediction alone must not turn every shortlist into a full sweep.
+        reserve: coupled && selected.length < replacementCandidates.length ? async () => {
+          const start=improving.length;
           try {
-            const actual = glassGeometry ? await glassGeometry.measure(trial) : await evalState();
-            acceptGlass = actual && (forceReplaceNonGlassBase || compareEval(actual, best));
-            if (acceptGlass) bestLocalEval = withCurrentSweepSnapshot(actual);
-          } catch (error) {
-            if (!rejectGlassTrial(error, v.id, baseValue, bestLocalValue)) throw error;
-            acceptGlass = false;
+            for (const name of replacementCandidates) {
+              if (shouldStop?.()) break;
+              if (selected.includes(name)) continue;
+              bumpOptimizerProfileCount('glassReserveTrials');
+              await evaluateCandidate(name);
+            }
+            return improving.slice(start);
+          } finally {
+            setMaterial(baseValue);
+            glassGeometry.restore();
           }
-        }
-        // An infeasible starting glass may otherwise let a smaller violation
-        // count as a winning exchange after the clear radii have changed.
-        if (acceptGlass && requireFeasibleEdges && !bestLocalEval.feasible) acceptGlass = false;
-        if (!acceptGlass) {
-          stage?.rollback();
+        } : undefined,
+        stopped: () => !!shouldStop?.(),
+        apply: ({name,evaluation}) => {
+          if (!setMaterial(name)) throw Error('Cannot apply trial glass: '+name);
+          glassGeometry?.apply(evaluation);
+        },
+        stage: stageApertures,
+        measure: async trial => {
+          const actual = glassGeometry ? await glassGeometry.measure(trial) : await evalState();
+          return actual && (commitTrial ? actual : withCurrentSweepSnapshot(actual));
+        },
+        acceptable: actual => (forceReplaceNonGlassBase || compareEval(actual,best))
+          && (!requireFeasibleEdges || actual.feasible),
+        restore: () => {
+          setMaterial(baseValue);
           glassGeometry?.restore();
-          if (forceReplaceNonGlassBase) throw Error('Unable to trace the replacement glass with automatic apertures.');
-        }
+        },
+        reject: (error,name) => rejectGlassTrial(error,v.id,baseValue,name),
+        onRetry: () => {
+          retried = true;
+          bumpOptimizerProfileCount('glassApertureRetries');
+        },
+      });
+      if (shouldStop?.() && !winner) { setMaterial(baseValue); break; }
+      if (!winner && forceReplaceNonGlassBase) throw Error('Unable to trace the replacement glass with automatic apertures.');
+      acceptGlass = !!winner;
+      if (winner) {
+        bestLocalValue = winner.name;
+        bestLocalEval = winner.evaluation;
+        if (retried) bumpOptimizerProfileCount('glassApertureRecoveries');
       }
+    } else if (acceptGlass) {
+      setMaterial(bestLocalValue);
     }
     if (acceptGlass) {
       bumpOptimizerProfileCount('glassAcceptedChanges');
@@ -6992,6 +7057,7 @@ export async function runOptimizationMVP(options = {}) {
 
       globalThis.__cooptMeritFastMode = {
         enabled: true,
+        reuseNativeOperands: opts?.kktRuntimeCache !== false,
         imageHeightAngleSeeds: new Map(),
         transverseCache: new Map(),
         spotRayCount: activeSpotRayCount,
@@ -7285,6 +7351,7 @@ export async function runOptimizationMVP(options = {}) {
   const catVars = Array.isArray(jointVars.categoricalMaterial) ? jointVars.categoricalMaterial : [];
   const sweepMaterials = ({evalState, iter, bestEval, commitTrial = null, glassGeometry = null}) => runCategoricalMaterialSweep({
     stageApertures: autoRadii ? stageApertures : null, glassGeometry,
+    rankGlass: opts.rankGlass === true, canRankGlass: targetConfigs.length === 1,
     requireFeasibleEdges: autoRadii && enforceRequiredLimits && activeRequirementRows.some(row =>
       row?.enabled !== false && toFiniteNumber(row.weight, 1) > 0 &&
       requirementRole(row) === 'constraint' && followsAperture(row)),
@@ -7823,10 +7890,10 @@ export async function runOptimizationMVP(options = {}) {
       if (__profile?.counts) __profile.counts.maxSpotRayonWorkers = Math.max(
         workers, Number(__profile.counts.maxSpotRayonWorkers) || 0);
     };
-    const surfaces = nativeSpotHost ? nativeSurfaceSpots(() => !!sqpSpotPool?.closed, observed, opts?.gpuAiming) : undefined;
+    const surfaces = nativeSpotHost ? nativeSurfaceSpots(() => !!sqpSpotPool?.closed, observed, opts?.gpuAiming, bumpOptimizerProfileCount) : undefined;
     sqpSpotPool = new OptimizerSpotPool(seeds, nativeSpotHost
-      ? async job => {
-        if ('surfaceRequest' in job) return surfaces!(job);
+      ? async (job, trial) => {
+        if ('surfaceRequest' in job) return surfaces!(job, trial);
         const result = await runOptimizerSpotKernel(job, opts?.gpuAiming);
         observed(result.workers,result);
         return result.metrics;
@@ -9980,6 +10047,7 @@ export async function runOptimizationMVP(options = {}) {
         return withTemporaryMeritSampling(
           {
             enabled: true,
+            reuseNativeOperands: false,
             spotRayCount: kktStrictSpotRayCount,
             spotAnnularRingCount: activeSpotAnnularRingCount(),
             mtfSamplingSize: kktStrictMtfSamplingSize,
@@ -10076,12 +10144,13 @@ export async function runOptimizationMVP(options = {}) {
           }
           const columns = await Promise.all(candidates.map(async candidate => {
             const cache = new Map<string, number>();
+            const trial = { skipped: () => countKkt('skippedSpotFields') };
             await Promise.all(spotGroups.map(async group => {
               const configId = String(group[0].item.configId);
               const candidateRows = candidate?.[configId];
               if (candidate && !candidateRows) throw new Error('Missing candidate');
               const values = await editor.calculateSpotSizeBatchViaNativeAsync(
-                group.map(entry => ({ ...entry.item.req, configId })), { spotPool: pool, candidateRows });
+                group.map(entry => ({ ...entry.item.req, configId })), { spotPool: pool, candidateRows, trial });
               if (values.length !== group.length || !values.every(Number.isFinite)) throw new Error('Missing spot value');
               group.forEach((entry, index) => cache.set(entry.cacheKey, values[index]));
             }));
@@ -14174,6 +14243,11 @@ export async function runOptimizationMVP(options = {}) {
         if (Number.isFinite(maxAbs) && maxAbs > delta && maxAbs > 0) {
           const f = delta / maxAbs;
           for (let i = 0; i < n; i++) dx[i] *= f;
+        }
+
+        if (dynamicEdges && preFeasible && currentConstraints.length && !hasFreeform
+            && Math.min(maxAbs, delta) > 1e-8 && directLimits.some(({req}) => req.operand === 'DIST')) {
+          stabilizeProjectedDirection(dx, trustScales);
         }
 
         // Line search requests one optical evaluation at a time.

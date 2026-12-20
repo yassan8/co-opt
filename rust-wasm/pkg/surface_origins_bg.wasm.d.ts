@@ -74,6 +74,7 @@ export const optimizerloop_cd_done: (a: number, b: number, c: number, d: number,
 export const optimizerloop_cd_shrink: (a: number, b: number, c: number) => number;
 export const optimizerloop_damping: (a: number, b: number, c: number, d: number) => number;
 export const optimizerloop_difference_columns: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+export const optimizerloop_glass_scores: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const optimizerloop_global_start_choice: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
 export const optimizerloop_global_start_pool: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
 export const optimizerloop_jacobian_mode: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;

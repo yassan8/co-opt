@@ -1,4 +1,4 @@
-import type { SurfaceJob } from '../../../optimization/optimizer-spot-pool';
+import type { SpotTrial, SurfaceJob } from '../../../optimization/optimizer-spot-pool';
 import { currentExecution } from '../../shared/execution';
 import { readSurfaceAnswer, serialize } from '../../analysis/surface-kernel.mjs';
 import { readSurfaceSpot, packSurfaceSpot } from '../../analysis/surface-spot.mjs';
@@ -9,6 +9,7 @@ type Response = {backend:string; answers:unknown[]; rayonWorkersObserved:number;
 type Timing = {prepareMs:number; kernelMs:number; waitMs:number; gpuAimedRays:number; gpuTracedRays:number; gpuDifferentiatedRays:number};
 type Pending = {
   job: SurfaceJob;
+  trial?: SpotTrial;
   resolve: (result:Float64Array) => void;
   reject: (error:unknown) => void;
 };
@@ -16,7 +17,10 @@ type Pending = {
 // The editor submits the individual fields in Promise.all. Keep a batch local
 // to one optimizer. Up to 24 ordinary fields can share one dispatch and
 // the same GPU train per wavelength. Large ray fans retain the limit of 8.
-export function nativeSurfaceSpots(closed:()=>boolean, observed:(workers:number,timing:Timing)=>void, gpuAiming?:boolean) {
+export function nativeSurfaceSpots(
+  closed:()=>boolean, observed:(workers:number,timing:Timing)=>void, gpuAiming?:boolean,
+  count?:(name:'nativeSpotRequests'|'nativeSpotSubmittedFields'|'nativeSpotFailedBatches'|'nativeSpotFailedKernelMs', value:number)=>void,
+) {
   let queue: Pending[] = [];
 
   async function flush(owner:ReturnType<typeof currentExecution>) {
@@ -26,9 +30,22 @@ export function nativeSurfaceSpots(closed:()=>boolean, observed:(workers:number,
       const limit=group.every(({job})=>Number(job.surfaceRequest.rayCount)<=4096)?24:8;
       for (let i=0; i<group.length; i+=limit) {
         if (closed()) throw new Error('Spot pool closed');
-        const items = group.slice(i,i+limit);
+        // One evaluation may have rejected its Promise.all while the
+        // remaining wavelength blocks are still queued. Never submit those
+        // blocks to Rayon/CUDA or suppress a different trial in the same queue.
+        const items = group.slice(i,i+limit).filter(({trial,reject}) => {
+          if (!trial?.error) return true;
+          trial.skipped();
+          reject(trial.error);
+          return false;
+        });
+        if (!items.length) continue;
         const start=performance.now();
         const requests=items.map(({job})=>serialize(job.surfaceRequest));
+        // Count dispatches even if all fields in the reply fail. Keep those
+        // separate from successful backend and accelerator receipts.
+        count?.('nativeSpotRequests',1);
+        count?.('nativeSpotSubmittedFields',items.length);
         const prepared=performance.now();
         const result = await invokeOptics<Response>('run_optimizer_surface_spots', {requests,gpuAiming});
         const received=performance.now();
@@ -56,13 +73,21 @@ export function nativeSurfaceSpots(closed:()=>boolean, observed:(workers:number,
         if (!Number.isFinite(kernelMs) || kernelMs<0) throw Error('Invalid trace duration');
         // A failed chief at one field must not mark its neighbours as FAIL.
         // Promise.all still rejects a failed trial in the optimizer.
-        const values = items.map(({job,reject},j)=>{
+        const values = items.map(({job,reject,trial},j)=>{
           try {
             const response = readSurfaceAnswer(answers[j],backend);
             return packSurfaceSpot(job,readSurfaceSpot(job.surfaceRequest,job.metric,response));
-          } catch (error) { reject(error); return null; }
+          } catch (error) {
+            if (trial && error instanceof Error) trial.error ??= error;
+            reject(error);
+            return null;
+          }
         });
-        if (!values.some(Boolean)) continue;
+        if (!values.some(Boolean)) {
+          count?.('nativeSpotFailedBatches',1);
+          count?.('nativeSpotFailedKernelMs',kernelMs);
+          continue;
+        }
         observed(workers,{gpuAimedRays,gpuTracedRays,gpuDifferentiatedRays,prepareMs:prepared-start,kernelMs,waitMs:Math.max(0,received-prepared-kernelMs)});
         if (gpuAimedRays) owner?.response(gpuDifferentiatedRays ? 'Spot derivatives' : gpuTracedRays ? 'Spot tracing' : 'Pupil aiming',
           {backend,accelerator:result.accelerator});
@@ -76,11 +101,11 @@ export function nativeSurfaceSpots(closed:()=>boolean, observed:(workers:number,
     }
   }
 
-  return (job:SurfaceJob) => new Promise<Float64Array>((resolve,reject) => {
+  return (job:SurfaceJob, trial?:SpotTrial) => new Promise<Float64Array>((resolve,reject) => {
     if (!queue.length) {
       const owner = currentExecution();
       queueMicrotask(()=>flush(owner));
     }
-    queue.push({job,resolve,reject});
+    queue.push({job,trial,resolve,reject});
   });
 }

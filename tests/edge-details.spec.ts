@@ -4,6 +4,34 @@ import {expandedTriplet} from './expanded-triplet';
 
 test.use({locale:'ja-JP'});
 
+test('automatic edge checks never skip an undefined rear sag or substitute a plane',async({page})=>{
+  const model=expandedTriplet();
+  const rows=model.configurations.configurations[0].opticalSubsystems[0].rows;
+  Object.assign(rows[3],{radius:25,thickness:6,semidia:8});
+  Object.assign(rows[4],{radius:7,semidia:6});
+  const req={...model.systemRequirements[0],operand:'ALL_EDGE_ELEMENT',param1:'MIN',
+    param2:'',param3:'',target:0.5,op:'>=',sqpRole:'constraint',wavelengthScope:'ALL',fieldScope:'ALL'};
+  model.systemRequirements=[req,{...req,id:2,param1:'MAX',op:'<=',target:20},
+    {...req,id:3,param2:'4',target:-100}];
+  page.on('dialog',d=>d.accept());
+  await page.goto('./',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && !!window.__loadAllDataObjectIntoApp);
+  const result=await page.evaluate(async d=>{
+    const w=window as any;
+    await w.__loadAllDataObjectIntoApp(d,{filename:'edge-domain.json'});
+    const m=w.meritFunctionEditor,operands=d.systemRequirements;
+    const fields=await w.__cooptEvaluateCommittedRequirements(operands);
+    const edges=m.elementEdges(operands[0]);
+    const explicit=m.elementEdges(operands[2]);
+    return {status:fields.map(q=>q.status),current:fields.map(q=>q.current),where:edges.filter(e=>!Number.isFinite(e.current)).map(e=>e.from),
+      actual:fields[2].current,minimum:Math.min(...explicit.map(e=>e.current))};
+  },model);
+  expect(result.where).toEqual([3]);
+  expect(result.status).toEqual(['NG','NG','OK']);
+  expect(result.current.slice(0,2)).toEqual(['FAIL','FAIL']);
+  expect(result.actual).toBeCloseTo(result.minimum,9);
+});
+
 test('only the breakdown lists individual lens edges and uses the same height, lens pairs and accepted prescription as the aggregate', async({page})=>{
   const model=expandedTriplet();
   const config=model.configurations.configurations[0];
@@ -117,13 +145,24 @@ test('KKT-SQP reprojects two thin elements when a larger fan clears their rims',
   for (const v of result.values.slice(1)) expect(v).toBeCloseTo(3,3);
 });
 
-for (const varyFirst of [false, true]) {
-  test('Double Gauss automatic rims survive save and reopen ' +
-    (varyFirst ? 'after a feasible correction' : 'when every step is rejected'), async ({page}) => {
+for (const {varyFirst,field,scenario} of [
+  {varyFirst:false,field:21.633,scenario:'with a bounded thickness'},
+  {varyFirst:true,field:21.633,scenario:'at the rear sphere limit'},
+  {varyFirst:true,field:18,scenario:'after a feasible correction'},
+]) {
+  test('Double Gauss automatic rims survive save and reopen '+scenario, async ({page}) => {
     // Deliberately start with intersecting S3–S4 profiles. As the fan opens
-    // up, S1–S2 can become limiting. Only the second run can move both.
+    // up, S1–S2 can become limiting. At 21.633 mm the previous solver
+    // silently omitted S4–S5 when its front radius reached 15.347 mm
+    // on a 14.312625 mm rear sphere. Keep the full field regression
+    // alongside a feasible 18 mm case with the same thickness limits.
     const model = JSON.parse(readFileSync('tests/fixtures/double-gauss-f28.json', 'utf8'));
     const rows = model.configurations.configurations[0].opticalSubsystems[0].rows;
+    if (field!==21.633) {
+      const c=model.configurations.configurations[0];
+      for (const data of [model.object,c.object,c.fieldSets[0].rows])
+        data.forEach((f:any,i:number)=>{ f.yHeightAngle=i*field/(data.length-1); });
+    }
     const variables = varyFirst ? [1,3] : [3];
     for (const i of [1,2,3,4,5,7,8,9,10,11]) {
       rows[i].lensCellControls = {semidia:{mode:'A'}};
@@ -171,8 +210,10 @@ for (const varyFirst of [false, true]) {
       return {accepted,feasible:r.feasible,reason:r.termination,unmet:r.unmetOperands};
     },model.systemRequirements);
     const final=await read();
-    expect(trial.feasible).toBe(varyFirst);
-    if (varyFirst) {
+    if (!varyFirst) expect(trial.feasible).toBe(false);
+    if (field===18) expect(trial.feasible).toBe(true);
+    if (trial.feasible) {
+      expect(final.surfaces[4][1]).toBeLessThanOrEqual(Math.abs(rows[5].radius));
       expect(trial.accepted.length).toBeGreaterThan(0);
       expect(trial.accepted.every(v=>v>=0.5)).toBe(true);
       expect(final.surfaces.filter(r=>r[2]==='A')).toHaveLength(10);

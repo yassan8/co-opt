@@ -157,6 +157,8 @@ WindowsのDesktop版でのみ、WebView2の共有バッファを使う短い計�
 
 #### ガラスの交換と採否の表示
 
+[硝材探索と実測](glass-vector-study.md)とLikeC4の `glassVectorExperiment` に、全候補と学習上位5件の切り替え、開口更新後の次点再検査を記載。既存設計では全候補を使う。最適化ウインドウとコンソール `OPT 10 SQP GLASS TOP5`、CLI・MCPの `rankGlass` で同じ設定を指定できる。[共通Rust](../../rust-wasm/src/glass_priority.rs) が順位を計算し、[共通の比較処理](../../optimization/glass-selection.ts) で実際の光線追跡に基づいて採択する。
+
 LDEの数値媒質は [lens-medium.ts](../../data/lens-medium.ts) で屈折率と任意のアッベ数を一組として扱う。構成の共通値、上書き、復元、保存に同じ組を渡す。カタログ硝材を指定したら数値媒質の分散情報を外す。[ガラスエディタ](../../src/app/GlassEditor.tsx) の「近い順」は [共通の近傍探索](../../data/glass.ts) を使う。手動選択は「適用」まで設計を変更せず、最適化の交換範囲や候補数を変更しない。
 
 [候補の比較](../../optimization/optimizer-mvp.ts)はガラス変数ごとに行う。同じ変数で調べた材料数にかかわらず、交換すれば1回採択、元のままなら1回棄却と数える。KKT-SQPの数値反復とは別に記録する。反復中の比較に加えて、実光線などを使う一部の要件では、停止要求がないときに最良解からガラスと半径を合わせて最終評価する。レンズ表のプレビューと直近の交換名には、採択された候補だけを反映する。
@@ -166,7 +168,9 @@ LDEの数値媒質は [lens-medium.ts](../../data/lens-medium.ts) で屈折率�
 - KKT-SQPの逐次系では、最良点からの交換時に前後の可変半径を屈折率差の比で補正する。固定半径は維持。補正のため軸外主光線が通らないときは変更幅を縮小し、元の半径でも調べる。硝材が変わるたびに [制約の計算条件](../../optimization/trial-series.ts) を作り直し、評価波長の屈折率と新しい制約勾配を使う。
 - 必須条件を満たした解があれば、同じ条件での必須違反や、横収差の寄与だけで最良値を超える候補を早期に除外できる。対象外の構成や演算式、比較に不確かさがある場合には通常評価を使う。採択時には実ガラス、変数、開口をまとめて再検査する。
 - [横収差の二乗和](../../rust-wasm/src/transverse.rs) と [自動開口の境界探索](../../rust-wasm/src/aperture_scan.rs) は、対応する同軸系でRustの中に光線を保持する。全視野と波長を評価し、メリジオナルとサジタルの寄与を合算するときは二乗和を合計本数で割ってから平方根を取る。計算できない条件をゼロに置き換えない。
-- [実測の読み方](native-validation.md#ガラス変数と横収差)とLikeC4の `glassSearch` に評価の順番を示す。
+- 歪曲率の上限と下限は同じ測定値を別々に採点する。全点がそろえば [Rust](../../rust-wasm/src/requirements/observables.rs) がオフセット補正と最大視野の抽出をまとめる。Desktop は [同じ最適化中の直近結果](../../src/desktop/ipc/optimizer-packets.ts) を入力が全バイト一致した場合に限って再利用する。採択後の厳密な検算には持ち込まない。
+- 全視野が必要な [スポットの評価](../../optimization/optimizer-spot-pool.ts) は、追跡に失敗した候補の未送信分だけを省く。同時に評価中の別の候補、微分の再試行、解析画面には影響させない。
+- [実測の読み方](native-validation.md#ガラス変数と横収差)、[通信回数の数え方](optimization-benchmarks.md#operand-requests)とLikeC4の `glassSearch` に評価の順番を示す。
 
 #### KKT-SQPの自動微分
 

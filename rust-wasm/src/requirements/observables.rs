@@ -55,9 +55,44 @@ pub fn requirement_distortion_shift(samples: &[f64]) -> Vec<f64> {
     result
 }
 
+/// The scalar DIST operand uses the same offset and signed endpoint as
+/// the graph. Only complete traces can bypass the caller's recovery path.
+pub(crate) fn distortion_endpoint(fields: &[f64], percent: &[Option<f64>]) -> Option<[f64; 2]> {
+    if fields.len() != percent.len() {
+        return None;
+    }
+    let mut pairs = Vec::with_capacity(2 * fields.len());
+    for (&x, &y) in fields.iter().zip(percent) {
+        let y = y?;
+        if !(x.is_finite() && y.is_finite()) {
+            return None;
+        }
+        pairs.extend_from_slice(&[x, y]);
+    }
+    let shifted = requirement_distortion_shift(&pairs);
+    for (xy, &value) in pairs.chunks_exact_mut(2).zip(shifted.get(6..)?) {
+        xy[1] = value;
+    }
+    let edge: [f64; 2] = requirement_endpoints(&pairs, 1).try_into().ok()?;
+    edge.iter().all(|v| v.is_finite()).then_some(edge)
+}
+
 #[cfg(test)]
 mod offset_tests {
     use super::*;
+    #[test]
+    fn complete_distortion_only_keeps_signed_outer_value() {
+        assert_eq!(
+            distortion_endpoint(&[0., 3., 1., 2.], &[Some(0.), Some(-2.), Some(3.), Some(5.)]),
+            Some([3., -3.])
+        );
+        assert_eq!(distortion_endpoint(&[1., 2.], &[Some(0.), None]), None);
+        assert_eq!(distortion_endpoint(&[1., 2.], &[None, Some(1.)]), None);
+        assert_eq!(distortion_endpoint(&[1.], &[Some(f64::NAN)]), None);
+        assert_eq!(distortion_endpoint(&[0.], &[Some(1.)]), None);
+        assert_eq!(distortion_endpoint(&[1., 2.], &[Some(0.)]), None);
+    }
+
     #[test]
     fn uneven_unordered_fields_preserve_missing_points() {
         let s = requirement_distortion_shift(&[0., f64::NAN, 3., 7., 1., 3., 2., f64::NAN, 4., 0.]);

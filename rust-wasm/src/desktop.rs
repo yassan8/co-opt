@@ -977,6 +977,12 @@ impl Session {
             "OptimizerLoop.next_alpha" => {
                 out.put(job!(Optimizer).next_alpha(r.number()? != 0., r.number()? != 0.))?
             }
+            "OptimizerLoop.glass_scores" => out.put(OptimizerLoop::glass_scores(
+                &r.floats()?,
+                &r.floats()?,
+                r.size()?,
+                r.size()?,
+            ))?,
             "OptimizerLoop.trial" => out.put(OptimizerLoop::trial(
                 &r.floats()?,
                 &r.floats()?,
