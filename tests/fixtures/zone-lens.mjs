@@ -43,8 +43,8 @@ export function zoneLens({outer=22,goals=false}={}) {
   model.systemRequirements=goals?[power]:[
     power,metric(2,'ZONE_ADD',1.5,3,2,'外周と近軸の面屈折力差は2 D'),
     metric(3,'ZONE_SPREAD',1.5,3,0,'外周の面屈折力の標準偏差'),
-    metric(4,'ZONE_POWER',0,3,21.5,'面積比1対3、面全体の平均屈折力'),
-    metric(5,'ZONE_POWER',1.5,3,22,'軸上平行光の後頂点屈折力（外周の平均）','system','>='),
+    metric(4,'ZONE_POWER',0,3,21.5,'平均21.5 Dに対し内側20 Dと外側22 Dは不適合'),
+    metric(5,'ZONE_POWER',1.5,3,22,'軸上平行光の後頂点屈折力（外周の下限）','system','>='),
   ];
   return saveSurfaceProject(model);
 }

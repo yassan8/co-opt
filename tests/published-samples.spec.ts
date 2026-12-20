@@ -200,6 +200,6 @@ test('published multi-zone sample opens from File with its four targets and four
     return {join:g.rows[1].shape.base.zones[1].innerMm,thickness:g.rows[2].lensCellControls?.thickness?.mode,
       variables:g.surfaceV1.optimization.variables.map(v=>v.id),targets:w.systemRequirementsEditor.getData().map(r=>r.operand)};
   });
-  expect(state).toEqual({join:1.2,thickness:'V',variables:['demo-s1.base.zone.z1.c','demo-s1.base.zone.z2.c','demo-s1.base.zone.z2.innerMm'],
-    targets:['ZONE_POWER','ZONE_POWER','LENS_DPTR','DEFOCUS_DPTR']});
+  expect(state).toEqual({join:1.2,thickness:'V',variables:['demo-s1.base.zone.z1.c','demo-s1.base.zone.z2.c','demo-s1.base.zone.z2.k','demo-s1.base.zone.z2.innerMm'],
+    targets:['ZONE_POWER','ZONE_ADD','LENS_DPTR','DEFOCUS_DPTR']});
 });

@@ -1901,6 +1901,10 @@ class MeritFunctionEditor {
             ? wavefrontSystemData(operand.configId)?.imageSpace : undefined;
         const request=resolveZone({config:{source,systemData:{imageSpace}},rows:opticalSystemData},{
             op:'zonePower',version:1,wavelengthNm:wavelength*1000,...selection,
+            ...(operandType==='ZONE_POWER'?{pointTarget:{
+                targetDptr:Number(operand.__reqTarget??operand.target??0),
+                relation:operand.__reqOp??operand.op??'=',includeSamples:names.length>0,
+            }}:{}),
         },getRefractiveIndex);
         // Other elements have zero partials for an isolated lens. The
         // incident index belongs to a fixed catalog glass for this trial.
@@ -1912,14 +1916,18 @@ class MeritFunctionEditor {
         const {result,backend}=invokeZone(request,requirementWasm());
         const row=result.rows.find((r:any)=>r.id===metric.measure);
         if(!Number.isFinite(row?.value)) throw Error('Invalid zone power');
-        const gradient=names.map(key=>{
-            const col=variables.indexOf(key);
-            return col<0?0:row.derivatives?.[col];
-        });
-        if(!gradient.every(Number.isFinite)) throw Error('Missing power derivative');
+        const cols=names.map(key=>variables.indexOf(key));
+        const unpack=(data:any)=>{
+            const gradient=cols.map(col=>col<0?0:data.derivatives?.[col]);
+            if(!Number.isFinite(data.value)||!gradient.every(Number.isFinite)) throw Error('Invalid power or derivative');
+            return {value:Number(data.value),gradient};
+        };
+        const points=operandType==='ZONE_POWER' && names.length
+            ? result.rows.slice(1).map(unpack) : undefined;
+        if(points && (!points.length || points.length!==result.samples)) throw Error('Incomplete zone profile');
         usedRequirementKernel(operandType);
         this.executionOwner?.response?.('Zone power',{backend});
-        return {value:row.value,gradient};
+        return {...unpack(row),points};
     }
 
     calculateOperandValue(operand: any): number {

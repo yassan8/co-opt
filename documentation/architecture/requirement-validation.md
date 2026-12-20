@@ -59,7 +59,7 @@
 | 3 | MTFT、MTFS、MTFA | 6°、主波長、10 lp/mm、瞳32。Optiland実光線とSciPyの瞳相関で照合 |
 | 4 | TA_RMS_UM、FIELD_M_AT、FIELD_S_AT、AST_AT | Optilandの実光線の投影と比較。焦点位置の差の符号も検査 |
 | 2 | OPD_RMS_WAVES、ZERN_COEFF | 瞳16を指定。Optilandの波面とZernikeFit、N4の波長と長さの換算を照合 |
-| 3 | ZONE_POWER、ZONE_ADD、ZONE_SPREAD | [屈折力の定義と検算](zone-power.md)。面積比とSnellの法則、勾配を照合 |
+| 3 | ZONE_POWER、ZONE_ADD、ZONE_SPREAD | [屈折力の定義と検算](zone-power.md)。半径別の最悪点、面積比、Snellの法則、境界の勾配を照合 |
 | 3 | LENS_DPTR、IMAGE_DPTR、DEFOCUS_DPTR | 厚レンズの屈折力、像面距離と軸上平行光の近軸後側焦点距離から独立に換算 |
 | 3 | PHASE_DIFF、PHASE_PV、PHASE_RMS | [2経路の計算](../../rust-shared/surface_v1/phase.rs)。1 mmのN-BK7平行平板と空気の差を500、550、600 nmで照合 |
 | 11 | ROUTE系 | Michelsonの実モデル、カメラと各経路で照合。強度、光路差、可視度などを検査 |

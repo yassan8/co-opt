@@ -8,7 +8,7 @@ import type { OptimizerSpotPool } from './optimizer-spot-pool.ts';
 type Variable = { id: string; key: string };
 type Item = { req: any; scenarioWeight?: number; scenarioId?: string };
 type Group = { item: Item }[];
-type Operand = { value:number; gradient:number[]; normal?:number[]|null };
+type Operand = { value:number; gradient:number[]; normal?:number[]|null; points?:Operand[] };
 type Design = Record<string, any[]>;
 const cells = ['radius', 'thickness', 'semidia'];
 const surfaceCells = [...cells,'radiusX','radiusY'];
@@ -381,7 +381,8 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
       await checkpoint?.();
       try {
         const p=editor.powerOperand({...item.req,configId:config},rows,powerPlan.names);
-        values.set(item,projectSpot(p,powerPlan));
+        values.set(item,{...projectSpot(p,powerPlan),
+          points:p.points?.map((sample:Operand)=>projectSpot(sample,powerPlan))});
       } catch (error) {
         if ((error as any)?.__cooptStop) throw error;
         // The ordinary value evaluator still has to reproduce every row.
@@ -496,6 +497,38 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
   const normal=common ? spotNormalMatrix(used,values,J,limit) : null;
   return {jacobian,values,center,adSpotRows:values.size-offTarget.size-powers.length,adPowerRows:powers.length,
     fdSpotRows:offTarget.size,fdDistortionRows,normal};
+}
+
+// Keep one scalar in the UI, progress snapshots, and hard limit checks.
+// For the local GN model use a signed residual per height. Otherwise a
+// change of curvature can hide the slope error that determines the conic.
+export function zoneProfileModel(items:Item[], values:Map<Item,Operand> | undefined,
+  jacobian:number[][], residuals:number[], count:number, opticalCount:number) {
+  if (!values) return;
+  const used=items.filter(active);
+  if (used.length!==opticalCount || !used.some(it=>values.get(it)?.points?.length)) return;
+  const out={residuals:[] as number[],jacobian:[] as number[][]};
+  for(let i=0;i<count;i++){
+    const it=used[i], points=it && values.get(it)?.points;
+    if (!points?.length) {
+      // Includes any escape-function rows following the optical block.
+      out.residuals.push(residuals[i]);
+      out.jacobian.push(jacobian[i]);
+      continue;
+    }
+    const r=it.req, target=Number(r.target??0), tol=Math.max(0,Number(r.tol??0));
+    const scale=Math.sqrt(Number(r.weight??1)*Number(it.scenarioWeight??1)/points.length)/Math.max(1,tol);
+    for(const point of points) {
+      const error=point.value-target;
+      // Aim at the specified line for equality. A bound only penalizes
+      // points on its violated side. Acceptance always retraces the zone.
+      const delta=r.op==='<=' ? Math.max(0,error-tol) : r.op==='>=' ? Math.min(0,error+tol) : error;
+      const slope=delta!==0 || r.op==='=' ? scale : 0;
+      out.residuals.push(delta*scale);
+      out.jacobian.push(point.gradient.map(v=>v*slope));
+    }
+  }
+  return out;
 }
 
 // For a pure RMS objective, differentiating one positive length loses changes

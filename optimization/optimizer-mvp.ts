@@ -65,7 +65,7 @@ import { OptimizerSpotPool, rejectedSpotTrial } from './optimizer-spot-pool.ts';
 import {type ApertureLimit,followsAperture,restoreTracedEdges} from './auto-edge-limits';
 import { prepareTrialLimits, stopRadiusHint } from './trial-limits';
 import { prepareSpotLimits, type TrialLimits } from './trial-spot-limits';
-import { isRmsSpot, spotJacobian } from './spot-jacobian.ts';
+import { isRmsSpot, spotJacobian, zoneProfileModel } from './spot-jacobian.ts';
 import { curvatureStart } from './sqp-curvature-start.ts';
 import { runOptimizerSpotKernel } from '../src/desktop/ipc/client.ts';
 import { nativeSurfaceSpots } from '../src/desktop/ipc/surface-spots.ts';
@@ -716,7 +716,9 @@ function optimizerOperandCacheKey(item) {
     String(requirement?.param4 ?? ''),
     String(requirement?.param5 ?? ''),
     String(requirement?.routeFieldIndex ?? ''),
-    String(requirement?.routeSpectrumIndex ?? '')
+    String(requirement?.routeSpectrumIndex ?? ''),
+    // The limiting height depends on the target and on which side is bounded.
+    ...(requirement.operand==='ZONE_POWER' ? [requirement.op,requirement.target] : []),
   ].join('|');
 }
 
@@ -869,6 +871,7 @@ async function prefetchOptimizerAsyncRequirementGroups(editor, items, operandVal
         routeFieldIndex: requirement.routeFieldIndex,
         routeSpectrumIndex: requirement.routeSpectrumIndex,
         target: requirement.target,
+        __reqOp: requirement.op,
         weight: requirement.weight,
       },
     });
@@ -3953,6 +3956,7 @@ function evaluateRequirementsAllScenarios({
         param5: r.param5,
         routeFieldIndex: r.routeFieldIndex,
         routeSpectrumIndex: r.routeSpectrumIndex,
+        __reqOp: r.op,
         target: r.target,
         weight: r.weight
       };
@@ -4109,6 +4113,7 @@ function evaluateRequirementsAllConfigsAllScenarios({
         param5: r.param5,
         routeFieldIndex: r.routeFieldIndex,
         routeSpectrumIndex: r.routeSpectrumIndex,
+        __reqOp: r.op,
         target: r.target,
         weight: r.weight
       };
@@ -4122,7 +4127,8 @@ function evaluateRequirementsAllConfigsAllScenarios({
         String(r.param2 ?? ''),
         String(r.param3 ?? ''),
         String(r.param4 ?? ''),
-        String(r.param5 ?? '')
+        String(r.param5 ?? ''),
+        ...(r.operand==='ZONE_POWER' ? [r.op,r.target] : []),
       ].join('|');
 
       let rawValue;
@@ -8037,6 +8043,7 @@ export async function runOptimizationMVP(options = {}) {
           param5: r?.param5,
           routeFieldIndex: r?.routeFieldIndex,
           routeSpectrumIndex: r?.routeSpectrumIndex,
+          __reqOp: r?.op,
           target: r?.target,
           weight: r?.weight
         };
@@ -10416,6 +10423,7 @@ export async function runOptimizationMVP(options = {}) {
               param5: r.param5,
               routeFieldIndex: r.routeFieldIndex,
               routeSpectrumIndex: r.routeSpectrumIndex,
+              __reqOp: r.op,
               target: r.target,
               weight: r.weight
             };
@@ -13570,6 +13578,7 @@ export async function runOptimizationMVP(options = {}) {
         let rayNormal: number[][] | null = null;
         let powerAd = false;
         let center: {residuals:number[]; jacobian:number[][]}|undefined;
+        let zoneModel: ReturnType<typeof zoneProfileModel>;
         const refineFans = dynamicEdges && kktRejectStreak>0 && residualItems.some(it=>it.req.operand==='TA_RMS_UM');
         const retry = refineFans && kktRejectStreak===1 ? null : retryModel;
         if (retry && kktRejectStreak > 0 && !samplingTransitionEval &&
@@ -13680,7 +13689,20 @@ export async function runOptimizationMVP(options = {}) {
                   // A mixed scalar model still needs the ordinary damping
                   // and lookahead. Reserve the power step for optical-only AD.
                   powerAd = !!result.adPowerRows && !result.fdScalarRows;
-                  if (!kktRejectStreak) center = result.center;
+                  if (!kktRejectStreak) {
+                    center = result.center;
+                    if (result.adPowerRows) {
+                      // Preserve the existing centre-of-band model for the
+                      // other power equalities, including paraxial defocus.
+                      const root=center?.residuals.length===baseCount ? center : undefined;
+                      zoneModel=zoneProfileModel(residualItems,result.values,
+                        root?.jacobian??J,root?.residuals??r0,baseCount,opticalRowCount);
+                      if (zoneModel) {
+                        rayNormal=null;
+                        bumpOptimizerProfileCount('zoneProfileSteps');
+                      }
+                    }
+                  }
                   if (result.adPowerRows) bumpOptimizerProfileCount('kktAdPowerRows',result.adPowerRows);
                   jacobianColumnSupports = buildSupportsFromJacobian(J, m, n, kktFdSupportThreshold);
                   bumpOptimizerProfileCount('kktAdJacobianCalls');
@@ -13741,11 +13763,11 @@ export async function runOptimizationMVP(options = {}) {
 
         if (useKktSqp) {
           const objectiveRowCount = Math.max(0, Math.min(m, Number(aug0.baseResidualCount) || 0));
-          const interior = center?.residuals.length===objectiveRowCount ? center : undefined;
+          const interior = zoneModel ?? (center?.residuals.length===objectiveRowCount ? center : undefined);
           const objectiveJacobian = interior?.jacobian ?? J.slice(0, objectiveRowCount);
           const objectiveResiduals = interior?.residuals ?? r0.slice(0, objectiveRowCount);
           const { A: scalarHessian, g: gradient } = buildNormalEquationsWithOptionalWasm(
-            objectiveJacobian, objectiveResiduals, objectiveRowCount, n);
+            objectiveJacobian, objectiveResiduals, objectiveResiduals.length, n);
           const hessian=rayNormal ?? scalarHessian;
           if (rayNormal) bumpOptimizerProfileCount('kktAdRayNormalCalls');
 
@@ -13966,18 +13988,20 @@ export async function runOptimizationMVP(options = {}) {
             J.reduce((sum, row) => sum + row[i] ** 2, 0)));
           lmDamp = initializeAdaptiveSqpDamping(lmDamp, lmDampHessianScale, lmTau).damping;
         }
-        if (projectedAl && hardConstraintRows.length) {
+        if ((projectedAl && hardConstraintRows.length) || (!useKktSqp && zoneModel && !currentConstraints.length)) {
           const count = aug0.base.residuals.length;
-          const { A, g } = buildNormalEquationsWithOptionalWasm(J.slice(0, count), r0.slice(0, count), count, n);
+          const modelJ=zoneModel?.jacobian ?? J.slice(0, count);
+          const modelR=zoneModel?.residuals ?? r0.slice(0, count);
+          const { A, g } = buildNormalEquationsWithOptionalWasm(modelJ, modelR, modelR.length, n);
           // Scale damping in the units of each variable. In a ray-coordinate
           // model the RMS gradient is the same but the curvature is better
           // resolved near the minimum. Keep user-specified damping literal.
           const hessian = rayNormal ?? A;
           const scale = opts?.kktSqpInitialDamping == null;
           const system = scale ? withColumnDamping(hessian, lmDamp, lmDampHessianScale) : hessian;
-          if (rayNormal) {
-            bumpOptimizerProfileCount('kktAdRayNormalCalls');
-            sqpModelHessian = rayNormal;
+          if (rayNormal || zoneModel) {
+            if (rayNormal) bumpOptimizerProfileCount('kktAdRayNormalCalls');
+            sqpModelHessian = hessian;
             sqpModelGradient = g;
           }
           dx = boundedAlStep(currentX, varBounds, system, g, scale ? 1e-12 : lmDamp, hardConstraintRows,

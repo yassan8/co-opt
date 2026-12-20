@@ -40,6 +40,8 @@ const surfaceRequest=z.strictObject({
   powerReference:z.enum(['absolute','paraxial']).optional(),
   innerMm:z.number().nonnegative().optional(),outerMm:positive.optional(),
   rings:z.int().min(1).max(64).optional(),profileSamples:z.int().min(3).max(2049).optional(),
+  pointTarget:z.strictObject({targetDptr:z.number(),relation:z.enum(['=','<=','>=']),includeSamples:z.boolean().optional()})
+    .describe('Check each ray height in the selected zone. The current value is the power at the worst height.').optional(),
   launchZMm:z.number().optional(),fit:z.strictObject({targetDptr:z.number()}).optional(),
   order:z.int().min(0).max(2).optional(),ray:dict.optional(),range:vec2.optional(),
   frontId:z.string().optional(),backId:z.string().optional(),axisPose:dict.optional(),

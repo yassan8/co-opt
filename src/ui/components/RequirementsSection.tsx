@@ -708,6 +708,11 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
       </optgroup>)}
     </select>
   </label>;
+  const profileNote=row.operand==='ZONE_POWER' && <span className="zone-power-limit">{
+    getUiLanguage()==='ja'
+      ? '各区間の65点を判定。現在値は'+(row.op==='<='?'最大値':row.op==='>='?'最小値':'目標から最も離れた屈折力')+'です。'
+      : '65 heights per interval. Current shows the '+(row.op==='<='?'maximum':row.op==='>='?'minimum':'power farthest from the target')+'.'
+  }</span>;
   const estimate=usesVertexPower(row.operand) && <ParaxialEstimate rows={getOpticalRows(row.configId)} />;
   const rationale=<label className="requirement-rationale">{uiText('Rationale')}<textarea value={String(row.rationale??'')}
       onChange={event=>patch({rationale:event.target.value},false)}/></label>;
@@ -715,6 +720,7 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     {fields.map(({label,cell,key})=><PhoneField key={key} cell={cell} label={label} change={value=>patch({[key]:value})}/>)}
     {estimate}
     {zonePick}
+    {profileNote}
     {row.operand==='ALL_EDGE_ELEMENT' && <EdgeDetails row={row}/>}
     {isPhaseOperand(row.operand)&&<PhaseDetails row={{...row,operand:row.operand}}/>}
     {rationale}
@@ -725,8 +731,8 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
       selectedRow={Math.min(selectedParam,fields.length-1)} onSelectRow={setSelectedParam}
       apply={edits=>patch(Object.fromEntries(edits.map(edit=>[fields[edit.r].key,edit.value])))}/>
     {estimate}
-    {zonePick}
-    {isPhaseOperand(row.operand)?<div className="phase-detail-side">
+    {isAnnulus(row.operand)?<div className="zone-requirement-side">{zonePick}{profileNote}{rationale}</div>
+      :isPhaseOperand(row.operand)?<div className="phase-detail-side">
       <PhaseDetails row={{...row,operand:row.operand}}/><details><summary>{uiText('Rationale')}</summary>{rationale}</details></div>:rationale}
   </div>;
 }

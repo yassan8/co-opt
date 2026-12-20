@@ -259,7 +259,7 @@ export async function resolveSurfaceRequest(source,conditions) {
   const {config,raw,saved,rows}=source;
   if (conditions.op==='zonePower') {
     const controls=['op','version','surfaceId','surfaceIndex','powerMode','powerReference','zoneId','innerMm','outerMm',
-      'rings','profileSamples','launchZMm','fit','wavelengthNm','gradient','configurationId'];
+      'rings','profileSamples','pointTarget','launchZMm','fit','wavelengthNm','gradient','configurationId'];
     if(Object.keys(conditions).some(k=>!controls.includes(k)))throw Error('zonePower requires an axial, monochromatic input.');
     const {configurationId,...request}=conditions;
     if(request.surfaceId!=null && request.surfaceIndex!=null)throw Error('Specify a single power surface.');

@@ -106,7 +106,7 @@ export function SurfaceZones({ctx}:{ctx:Controls}) {
       <label>{t('波長 (nm)','Wavelength (nm)')}<select value={wavelengthNm??''} onChange={e=>choose(e.target.value)}>
         {choices.map(n=><option key={n} value={String(n)}>{+n.toFixed(5)}</option>)}
       </select></label>
-      <label>{t('目標 (Dptr)','Target (Dptr)')}<input type="number" step="any" value={target} onChange={e=>setTarget(e.target.value)}/></label>
+      <label>{t('平均の目標 (Dptr)','Mean target (Dptr)')}<input type="number" step="any" value={target} onChange={e=>setTarget(e.target.value)}/></label>
       <button type="button" disabled={!valid||!target.trim()||!Number.isFinite(Number(target))||!wavelengthNm}
         onClick={()=>ctx.setPower?.({powerMode:mode,powerReference:reference,wavelengthNm,innerMm:zone.innerMm,outerMm:upper(i),fit:{targetDptr:Number(target)}})}>
         {t('曲率 c を求める','Solve for c')}</button>
@@ -116,7 +116,7 @@ export function SurfaceZones({ctx}:{ctx:Controls}) {
         mode==='lens'?t('選択面を前面、次の面を後面とする単レンズの後頂点屈折力です。','Back vertex power of the selected surface paired with the next surface.'):
         t('光学系全体は軸上平行光を追跡し、最終屈折面の後頂点を基準にします。全区間の透過が必要です。',
           'Axial parallel rays, referred to the final refracting vertex. The zone must transmit.')}
-      {' '}{t('選択ゾーンの c だけが変わります。「適用」で確定します。','Only c in the selected zone changes. Confirm with Apply.')}
+      {' '}{t('ここでは平均に合わせて c だけを調整します。高さごとに合わせるには「評価・制約」の「ゾーン屈折力」を使います。','This adjusts c to match the mean. Use Zone power in Evaluation and constraints to match each height.')}
     </div>
     {preview?.variableId===prefix(zone)+'c' && preview.powerMode===mode && preview.powerReference===reference &&
       preview.wavelengthNm===wavelengthNm && target.trim()!=='' && preview.targetDptr===Number(target) && <output className="sv-power-result">

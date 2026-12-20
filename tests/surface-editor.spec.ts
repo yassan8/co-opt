@@ -1503,7 +1503,7 @@ test('multi-zone conversion, split, merge, two power bases and draft-only edits'
   const preview=edit.box.locator('.sv-power-result');
   const solve=async(mode:string,target:number)=>{
     await panel.locator('select').first().selectOption(mode);
-    await edit.label('目標 (Dptr)').fill(String(target));
+    await edit.label('平均の目標 (Dptr)').fill(String(target));
     await edit.button('曲率 c を求める').click();
     await expect(preview.or(edit.box.locator('.sv-error'))).toBeVisible();
     await expect(edit.box.locator('.sv-error')).toHaveCount(0);
@@ -1529,7 +1529,12 @@ test('multi-zone saved design, physical radius selector, three merit functions a
   const values=await zoneValues(page);
   expect(values).toHaveLength(5);
   console.log('Two-zone power, d line (D):',JSON.stringify(values));
-  for(const [i,expected] of [22,2,0,21.5,system].entries()){
+  // Equal area mean is insufficient. The inner plateau misses by 1.5 D.
+  const profile=(await run(page,zoneOp('system',{profileSamples:65}))).result.points;
+  const minimum=Math.min(...profile.map((p:any)=>p.powerDptr));
+  expect(values[3].status).not.toBe('OK');
+  expect(minimum).toBeLessThan(system);
+  for(const [i,expected] of [22,2,0,20,minimum].entries()){
     expect(values[i].status).not.toBe('FAIL');
     expect(values[i].value).toBeCloseTo(expected,7);
   }
@@ -1563,6 +1568,7 @@ test('multi-zone saved design, physical radius selector, three merit functions a
   expect(await zoneMean(page,'surface')).toBeCloseTo(22,8);
   await page.getByRole('gridcell',{name:'1 制約',exact:true}).click();
   await page.locator('button.requirements-react-detailsButton').click();
+  await expect(page.locator('.zone-power-limit').first()).toContainText('目標から最も離れた屈折力');
   const selector=page.getByLabel('ゾーンから半径を入力');
   await selector.selectOption('0');
   await page.evaluate(()=>(window as any).resumeFileEvaluation());
@@ -1685,7 +1691,8 @@ test('multi-zone optimization example finds the 1:3 area ratio and paraxial imag
   const record=(data:object)=>writeFileSync(info.outputPath('power-optimization.json'),JSON.stringify({before,...data},null,2));
   record({state:'initial'});
   expect(before[0].inner).toBe('zone:z2');
-  expect(before[0].value).toBeCloseTo(20.91017996,6);
+  const c=21/(1000*(nd-1));
+  expect(before[0].value).toBeCloseTo(21/Math.hypot(1,3*c),8);
   expect(before[2].value).toBeCloseTo(19.5,7);
   expect(before[3].value).toBeCloseTo(1.7245141252,7);
   await page.getByRole('menubar').getByRole('button',{name:'最適化',exact:true}).click();
@@ -1707,12 +1714,20 @@ test('multi-zone optimization example finds the 1:3 area ratio and paraxial imag
   record({after,display,boundary,distance,ms});
   console.log('multi-zone sample',ms,boundary,distance,after.map(row=>row.value));
   expect(await status.getAttribute('data-optimize-state'),display).toBe('done');
-  for(const [i,target] of [22,21.5,20,0].entries()) expect(after[i].value).toBeCloseTo(target,5);
+  for(const [i,target] of [22,1.5,20,0].entries()) expect(after[i].value).toBeCloseTo(target,5);
+  // Independently verify the actual chart at a much denser set of heights.
+  const dense=async()=> {
+    const {result}=await run(page,zoneOp('surface',{innerMm:0,profileSamples:1025}));
+    expect(result.validSamples).toBe(result.points.length);
+    return Math.max(...result.points.map(({powerDptr:p,radiusMm:h}:any)=>Math.abs(p-(h<boundary?20:22))));
+  };
+  expect(await dense()).toBeLessThan(1e-7);
   expect(after.map(row=>row.status)).toEqual(['OK','OK','OK','OK']);
   expect(boundary).toBeCloseTo(1.5,5);
   expect(distance).toBeCloseTo(50-2/nd,5);
   await load(page,model);
   const restored=await zoneValues(page);
+  expect(await dense()).toBeLessThan(1e-7);
   for(const [i,row] of after.entries())expect(restored[i].value).toBeCloseTo(row.value,8);
 });
 

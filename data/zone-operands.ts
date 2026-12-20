@@ -1,7 +1,7 @@
 // Zone radii belong to the selected physical surface. Scalar powers do
 // not sample a pupil and do not accept numerical annulus limits.
 export const zoneMetrics={
-  ZONE_POWER:{name:'Zone mean power',ja:'ゾーン平均屈折力',measure:'meanDptr',reference:'absolute'},
+  ZONE_POWER:{name:'Zone power',ja:'ゾーン屈折力',measure:'zoneDptr',reference:'absolute'},
   ZONE_ADD:{name:'Zone add relative to the axis',ja:'ゾーン加入度（近軸差）',measure:'meanDptr',reference:'paraxial'},
   ZONE_SPREAD:{name:'Zone power standard deviation',ja:'ゾーン内屈折力の標準偏差',measure:'spreadDptr',reference:'absolute'},
   LENS_DPTR:{name:'Lens equivalent power',ja:'単レンズの等価屈折力',measure:'equivalentDptr',mode:'equivalent',
@@ -29,13 +29,18 @@ export const zoneDefinitions=Object.fromEntries(zoneKeys.map(key=>{
     notes:metric.note,
   }];
   return [key,{
-    name, description:metric.name+' weighted by physical annular area in mm². Values in diopters.',
+    name, description:key==='ZONE_POWER'
+      ? 'Constrain power at every sampled radius. Current shows the most limiting value in diopters.'
+      : metric.name+' weighted by physical annular area in mm². Values in diopters.',
     parameters:[wavelength,
       {key:'param2',label:'Power basis',description:'Single interface, isolated lens or complete system'},
       {key:'param3',label:'Height at',description:'1-based optical surface for the radial interval'},
       {key:'param4',label:'Inner radius (mm)',description:'Inner radius, inclusive, or zone:<id> to follow both radii'},
       {key:'param5',label:'Outer radius (mm)',description:'Outer radius, blank for full clear radius'},
     ],
-    notes:'面単体は屈折率差×周方向曲率。レンズ単体と光学系全体は軸上平行光の後頂点屈折力。レンズは前面と次の後面を使用します。半径を固定するか、指定ゾーンの両端に追従して面積平均します。'
+    notes:(key==='ZONE_POWER'
+      ? '各区間の65点すべてで目標を判定します。現在値は、＝では目標から最も離れた値、≦では最大値、≧では最小値です。球面収差の「屈折力」で確認できます。'
+      : '指定半径の範囲を面積で重み付けします。')+
+      '面単体は屈折率差×周方向曲率。レンズ単体と光学系全体は軸上平行光の後頂点屈折力。レンズは前面と次の後面を使用します。'
   }];
 }));

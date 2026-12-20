@@ -1182,13 +1182,45 @@ test('zonePower uses the selected surface and wavelength, splits area at joins a
   await assert.rejects(run(model,{...q,profileSamples:30,fit:{targetDptr:22}}),/separately/);
 });
 
+test('zone point targets match the spherical plot without cancelling opposite power errors',async()=>{
+  const model=zoneLens();
+  for (const powerMode of ['surface','lens','system']) {
+    const query={op:'zonePower',powerMode,surfaceIndex:1,wavelengthNm:587.5618};
+    const goal=(relation,targetDptr=21.5)=>({pointTarget:{relation,targetDptr,includeSamples:true}});
+    const sample=async params=>(await run(model,{...query,...params})).result;
+    const whole=await sample(goal('='));
+    const values=whole.rows.slice(1).map(r=>r.value);
+    assert.equal(whole.samples,130);
+    assert.equal(whole.radiiMm.length,values.length);
+    assert.equal(whole.measure,'pointwise');
+    const lower=Math.min(...values),upper=Math.max(...values);
+    close(row(await sample(goal('>=')),'zoneDptr').value,lower);
+    close(row(await sample(goal('<=')),'zoneDptr').value,upper);
+    close(row(whole,'zoneDptr').value,21.5-lower>upper-21.5?lower:upper);
+    if(powerMode==='surface'){
+      close(row(await sample({}),'meanDptr').value,21.5);
+      close(row(whole,'zoneDptr').value,20);
+      close(row(await sample(goal('=',20.5)),'zoneDptr').value,22);
+    }
+    for (const zoneId of ['z1','z2']){
+      const check=await sample({...goal('='),zoneId});
+      const plot=await sample({zoneId,profileSamples:65});
+      for(const [i,{powerDptr,radiusMm}] of plot.points.entries()){
+        close(check.radiiMm[i],radiusMm,1e-12);
+        close(check.rows[i+1].value,powerDptr,1e-10);
+      }
+    }
+  }
+});
+
 test('multi-zone aperture and moving joins have unique variables, bounds and area derivatives',async()=>{
   const {listDesignVariables,setDesignVariableValue,designVariableOptions}=await import('../optimization/design-variables.ts');
   const model=read('Examples/Multi-zone Asphere Optimization Start.json');
   const config=model.project.configurations.configurations[0],rows=config.opticalSubsystems[0].rows;
   rows[1].lensCellControls={semidia:{mode:'V'}};
   const params=listDesignVariables(config);
-  assert.equal(params.length,5);
+  assert.equal(params.length,6);
+  assert.ok(params.some(p=>decodeURIComponent(p.id).endsWith('zone.z2.k')));
   const join=params.find(p=>p.id.endsWith('innerMm')).id;
   const rim=params.find(p=>p.id.endsWith('semidia')).id;
   const bounds=designVariableOptions(config,join).optimize;

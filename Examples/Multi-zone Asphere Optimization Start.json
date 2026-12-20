@@ -57,13 +57,13 @@
         "target": 22,
         "tol": 1e-7,
         "weight": 1,
-        "rationale": "外周の内外半径を追跡し、面積平均を22 Dにする。",
+        "rationale": "外周の各高さで面屈折力を22 Dにそろえる。初期の放物面から曲率と円錐定数を調整する。",
         "current": null,
         "status": "Pending"
       },
       {
         "id": 2,
-        "operand": "ZONE_POWER",
+        "operand": "ZONE_ADD",
         "configId": "1",
         "enabled": true,
         "fieldScope": "DEFAULT",
@@ -75,10 +75,10 @@
         "param5": "",
         "sqpRole": "objective",
         "op": "=",
-        "target": 21.5,
+        "target": 1.5,
         "tol": 1e-7,
         "weight": 1,
-        "rationale": "半径3 mmの面全体を平均する。中心20 D、外周22 Dで中心の面積比を1/4にする。",
+        "rationale": "全面の平均と近軸の差を1.5 Dにする。中心20 D、外周22 Dで中心の面積比を1/4にする。",
         "current": null,
         "status": "Pending"
       },
@@ -194,7 +194,7 @@
                   "semidia": 3,
                   "apertureShape": "Circular",
                   "configurationSurfaceId": "demo-s1",
-                  "comment": "球面中心・放物面外周",
+                  "comment": "中心球面・外周の屈折力を一定にする",
                   "surfaceOriginal": {
                     "surfType": "Spherical",
                     "conic": 0
@@ -310,6 +310,10 @@
                       "scale": 0.002
                     },
                     {
+                      "id": "demo-s1.base.zone.z2.k",
+                      "scale": 1
+                    },
+                    {
                       "id": "demo-s1.base.zone.z2.innerMm",
                       "lower": 0.6,
                       "upper": 2.4,
@@ -334,6 +338,7 @@
                   "variables": [
                     "demo-s1.base.zone.z1.c",
                     "demo-s1.base.zone.z2.c",
+                    "demo-s1.base.zone.z2.k",
                     "demo-s1.base.zone.z2.innerMm"
                   ]
                 }

@@ -51,6 +51,122 @@ impl Mode {
     }
 }
 
+// Evaluate every smooth radial interval independently. Keep a single actual
+// power for the limit table, and optionally the full signed model for SQP.
+// This is intentionally independent of pupil quadrature and of plot density.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PointTarget {
+    target_dptr: f64,
+    relation: String,
+    #[serde(default)]
+    include_samples: bool,
+}
+
+impl PointTarget {
+    fn read(v: &Value) -> Result<Self> {
+        let request: Self = serde_json::from_value(v["pointTarget"].clone())
+            .map_err(|_| invalid("Specify pointTarget with finite targetDptr and relation"))?;
+        if !request.target_dptr.is_finite()
+            || !matches!(request.relation.as_str(), "=" | "<=" | ">=")
+            || ["profileSamples", "fit", "rings"]
+                .iter()
+                .any(|key| v.get(key).is_some())
+        {
+            return Err(invalid(
+                "Use =, <= or >= for a point target separately from a plot, fit or quadrature",
+            ));
+        }
+        Ok(request)
+    }
+
+    fn evaluate<const N: usize>(
+        &self,
+        out: &mut Output<N>,
+        limits: &[D<N>],
+        joins: &[f64],
+        mut sample: impl FnMut(D<N>) -> Result<D<N>>,
+    ) -> Result<()> {
+        const STEPS: usize = 64;
+        let mut worst = D::default();
+        let mut worst_radius = 0.;
+        let mut largest = f64::NEG_INFINITY;
+        let mut min = f64::INFINITY;
+        let mut max = f64::NEG_INFINITY;
+        let mut heights = Vec::new();
+        let mut points = Vec::new();
+        for interval in limits.windows(2) {
+            let (left, right) = (interval[0], interval[1]);
+            let span = right - left;
+            if span.x <= 0. {
+                return Err(invalid("Zone width is below numeric resolution"));
+            }
+            for i in 0..=STEPS {
+                // Take one-sided values on both sides of a physical join. A
+                // moving endpoint retains its derivative. The rim and axis
+                // themselves belong to the lens and are checked exactly.
+                let inset = |r: D<N>| {
+                    let eps = if r.x > 1. {
+                        r * 1e-8
+                    } else {
+                        D::constant(1e-8)
+                    };
+                    if eps.x < span.x * 1e-5 {
+                        eps
+                    } else {
+                        span * 1e-5
+                    }
+                };
+                let r = match i {
+                    0 if joins.contains(&left.x) => left + inset(left),
+                    STEPS if joins.contains(&right.x) => right - inset(right),
+                    0 => left,
+                    STEPS => right,
+                    _ => left + span * (i as f64 / STEPS as f64),
+                };
+                if (joins.contains(&r.x) && (i == 0 || i == STEPS))
+                    || (i > 0 && i < STEPS && (r.x <= left.x || r.x >= right.x))
+                {
+                    return Err(invalid("Cannot resolve a one-sided zone sample"));
+                }
+                let power = sample(r).map_err(|e| e.at("radiusMm", r.x))?;
+                let delta = power.x - self.target_dptr;
+                let violation = match self.relation.as_str() {
+                    "<=" => delta,
+                    ">=" => -delta,
+                    _ => delta.abs(),
+                };
+                if violation > largest {
+                    largest = violation;
+                    worst_radius = r.x;
+                    worst = power;
+                }
+                min = min.min(power.x);
+                max = max.max(power.x);
+                if self.include_samples {
+                    heights.push(r.x);
+                    points.push(power);
+                }
+            }
+        }
+        out.meta["measure"] = json!("pointwise");
+        out.meta["targetDptr"] = json!(self.target_dptr);
+        out.meta["relation"] = json!(self.relation);
+        out.meta["samples"] = json!((limits.len() - 1) * (STEPS + 1));
+        out.meta["worstRadiusMm"] = json!(worst_radius);
+        out.meta["minDptr"] = json!(min);
+        out.meta["maxDptr"] = json!(max);
+        out.add("zoneDptr", worst, "D");
+        if self.include_samples {
+            out.meta["radiiMm"] = json!(heights);
+            for (i, power) in points.into_iter().enumerate() {
+                out.add(format!("powerDptr.{i}"), power, "D");
+            }
+        }
+        Ok(())
+    }
+}
+
 struct ZonePower {
     mode: Mode,
     original_index: usize,
@@ -65,6 +181,7 @@ struct ZonePower {
     high_key: Option<Key>,
     nodes: Vec<(f64, f64)>,
     profile: usize,
+    point_target: Option<PointTarget>,
 }
 impl ZonePower {
     fn read(v: &Value, b: &mut Book) -> Result<Self> {
@@ -81,6 +198,7 @@ impl ZonePower {
                 "outerMm",
                 "powerReference",
                 "profileSamples",
+                "pointTarget",
                 "rings",
                 "fit",
                 "launchZMm",
@@ -295,6 +413,10 @@ impl ZonePower {
             high_key,
             nodes: pupil::nodes(n)?.to_vec(),
             profile,
+            point_target: v
+                .get("pointTarget")
+                .map(|_| PointTarget::read(v))
+                .transpose()?,
         })
     }
     fn incident(&self) -> Key {
@@ -474,9 +596,11 @@ impl Problem for ZonePower {
             .high_key
             .map_or_else(|| D::constant(self.high), |k| x[k]);
         let mut joins = Vec::new();
+        let mut boundaries = Vec::new();
         if let Base::MultiZone(p) = &target.shape.base {
             for k in p.0.iter().filter_map(|z| z.boundary) {
                 let r = x[k];
+                boundaries.push(r.x);
                 if r.x > low.x && r.x < high.x {
                     joins.push(r);
                 } else if ((r.x == low.x && self.low_key != Some(k))
@@ -522,7 +646,13 @@ impl Problem for ZonePower {
             }
             Ok(if self.delta { p - axis } else { p })
         };
-        if self.profile > 0 {
+        if let Some(goal) = &self.point_target {
+            let mut limits = Vec::with_capacity(joins.len() + 2);
+            limits.push(low);
+            limits.extend_from_slice(&joins);
+            limits.push(high);
+            goal.evaluate(&mut out, &limits, &boundaries, sample)?;
+        } else if self.profile > 0 {
             // A chart may show gaps. Never draw a line through an obscuration
             // or interpolate a slope jump at a zone edge.
             let width = self.high - self.low;
@@ -534,6 +664,18 @@ impl Problem for ZonePower {
                 radii.retain(|r| (r - j).abs() > epsilon);
                 radii.push((j - epsilon).max(self.low));
                 radii.push((j + epsilon).min(self.high));
+            }
+            // Restrict a plot of just one zone to its own two one-sided
+            // limits, like a point target. Avoid mixing in the next zone.
+            for r in &mut radii {
+                if boundaries.contains(r) {
+                    let step = (r.max(1.) * 1e-8).min(width * 1e-5);
+                    if *r == self.low {
+                        *r += step;
+                    } else if *r == self.high {
+                        *r -= step;
+                    }
+                }
             }
             radii.sort_by(f64::total_cmp);
             radii.dedup();
@@ -719,6 +861,97 @@ mod tests {
             (v.as_f64().unwrap() - reference).abs() < tolerance,
             "{v} vs {reference}"
         );
+    }
+    #[test]
+    fn point_targets_reject_cancelling_errors_and_honour_each_inequality() {
+        let mut q = lens();
+        q["gradient"] =
+            json!({"mode":"adRequired","variables":["A.base.zone.i.c","A.base.zone.o.c"]});
+        for (relation, expected) in [("=", 20.), (">=", 20.), ("<=", 22.)] {
+            q["pointTarget"] =
+                json!({"targetDptr":21.5, "relation":relation, "includeSamples":true});
+            let answer = api(&q).unwrap();
+            assert_eq!(answer["samples"], 130);
+            assert_eq!(answer["rows"][0]["id"], "zoneDptr");
+            close(&answer["rows"][0]["value"], expected, 1e-10);
+            close(&answer["minDptr"], 20., 1e-10);
+            close(&answer["maxDptr"], 22., 1e-10);
+            for i in 0..130 {
+                let row = &answer["rows"][i + 1];
+                let outer = answer["radiiMm"][i].as_f64().unwrap() > 1.;
+                assert_eq!(outer, i >= 65);
+                close(&row["value"], if outer { 22. } else { 20. }, 1e-10);
+                close(&row["derivatives"][usize::from(outer)], 500., 1e-10);
+                close(&row["derivatives"][usize::from(!outer)], 0., 1e-10);
+            }
+        }
+        q["outerMm"] = json!(1.);
+        q["pointTarget"] = json!({"targetDptr":20.,"relation":"="});
+        let answer = api(&q).unwrap();
+        close(&answer["rows"][0]["value"], 20., 1e-10);
+        assert_eq!(answer["samples"], 65);
+        assert_eq!(answer["rows"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn zone_target_traces_match_the_profile_and_follow_moving_boundaries() {
+        let mut q = lens();
+        q.as_object_mut().unwrap().remove("innerMm");
+        q.as_object_mut().unwrap().remove("outerMm");
+        q["zoneId"] = json!("o");
+        q["surfaces"][0]["shape"]["base"]["zones"][1]["k"] = json!(-1.);
+        for mode in ["surface", "lens", "system"] {
+            q["powerMode"] = json!(mode);
+            let mut plot = q.clone();
+            plot["profileSamples"] = json!(65);
+            let curve = api(&plot).unwrap();
+            let mut test = q.clone();
+            test["pointTarget"] = json!({"targetDptr":22.,"relation":"=","includeSamples":true});
+            test["gradient"] = json!({"mode":"adRequired","variables":["A.base.zone.o.innerMm","A.base.zone.o.k"]});
+            let a = api(&test).unwrap();
+            for j in 0..65 {
+                close(
+                    &a["rows"][j + 1]["value"],
+                    curve["points"][j]["powerDptr"].as_f64().unwrap(),
+                    1e-10,
+                );
+            }
+            let mut fd = test.clone();
+            fd.as_object_mut().unwrap().remove("gradient");
+            let perturb = |step: f64| {
+                fd["surfaces"][0]["shape"]["base"]["zones"][1]["innerMm"] = json!(1. + step);
+                api(&fd).unwrap()["rows"][33]["value"].as_f64().unwrap()
+            };
+            let mut f = perturb;
+            close(
+                &a["rows"][33]["derivatives"][0],
+                (f(1e-5) - f(-1e-5)) / 2e-5,
+                2e-7,
+            );
+        }
+        q["surfaces"][1]["aperture"]["outerRadiusMm"] = json!(2.);
+        q["pointTarget"] = json!({"targetDptr":22.,"relation":"="});
+        assert_eq!(api(&q).unwrap_err().code, "BLOCKED_RAY");
+    }
+
+    #[test]
+    fn point_target_is_a_separate_measure() {
+        let mut q = lens();
+        for invalid in [
+            json!({}),
+            json!({"relation":"!=","targetDptr":22.}),
+            json!({"relation":"=","targetDptr":null}),
+            json!({"relation":"=","targetDptr":22.,"ignored":true}),
+        ] {
+            q["pointTarget"] = invalid;
+            assert!(api(&q).is_err());
+        }
+        q["pointTarget"] = json!({"targetDptr":22.,"relation":"="});
+        for k in ["rings", "profileSamples", "fit"] {
+            let mut bad = q.clone();
+            bad[k] = json!(12);
+            assert!(api(&bad).is_err());
+        }
     }
     #[test]
     fn two_annuli_power_weighted_by_area_and_exact_surface_gradients() {

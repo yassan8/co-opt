@@ -6641,6 +6641,11 @@ body.dark-mode .block-inspector-icon-btn:hover {
     min-height: 0;
 }
 .win-mdi-window--requirements .requirement-detail-sheet .lens-sheet { max-height: none; }
+.zone-requirement-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow: auto; }
+.zone-requirement-side select { max-width: 100%; }
+.zone-requirement-side .requirement-rationale:last-child { flex: 1 0 58px; }
+.zone-power-limit { font-size: 12px; line-height: 1.45; }
+.phone-target-form .zone-power-limit { grid-column: 1 / -1; }
 .phone-target-form > .edge-details { grid-column: 1 / -1; max-width: 100%; }
 .requirement-matrix.edge-details :is(th,td) {
     height: var(--editor-row-height, 24px);
