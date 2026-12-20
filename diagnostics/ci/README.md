@@ -51,9 +51,11 @@ Actionsの実行概要で、既存・新規の型診断数、照合済みの波�
 
 ## Desktopの配布物を検査する
 
+WebのタブとDesktopのアイコンは `public/manual/co-opt-tab.svg` を共用する。SVGを更新したら `npm run icons:desktop` でWindowsのICO、MacのICNS、各サイズのPNGを作り、`npm run icons:desktop -- --check` で再生成結果と照合する。OSのアイコンはSVGの標準色（青）に固定する。
+
 `npm run build:desktop -- --ci --bundles nsis -- --locked`（Macは `nsis` を `app` に置き換える）で本体を作る。`npm run verify:desktop` は同じUIとコマンド登録をテスト用の別プロセスで起動する。間隔10 µmの水平方向の2点像に対して、縦は1、横は |cos(π × 0.010 × f)|。0、25、50 lp/mmで各方向の絶対差を1e-9以下とする。
 
-`node scripts/stage-desktop.mjs` はWindowsでNSISと本体のCPU種別、MacでZIPから展開したアプリのバージョン・arm64・アドホック署名を検査する。Windowsの本体名とアプリ設定の識別子は既存環境との互換性のため維持する。性能測定用の2本はアプリに同梱しない。`src-tauri` で `cargo run --release --example optimizer_profile -- <project.json>` または `cargo run --release --example spot_batch_profile -- <project.json>` から起動する。
+`node scripts/stage-desktop.mjs` はWindowsでNSISと本体のCPU種別、両方のアイコンの各サイズを検査する。MacではZIPから展開したアプリのバージョン・arm64・アドホック署名と、Info.plistが指定するICNSの内容を確認する。Windowsの本体名とアプリ設定の識別子は既存環境との互換性のため維持する。性能測定用の2本はアプリに同梱しない。`src-tauri` で `cargo run --release --example optimizer_profile -- <project.json>` または `cargo run --release --example spot_batch_profile -- <project.json>` から起動する。
 
 ## 型検査
 

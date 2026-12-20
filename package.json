@@ -28,6 +28,7 @@
     "test:optimizer-web": "playwright test tests/optimizer-local-web.spec.ts --reporter=line",
     "test:optimizer-web:headed": "playwright test tests/optimizer-local-web.spec.ts --headed --reporter=line",
     "tauri": "tauri",
+    "icons:desktop": "node scripts/desktop-icons.mjs",
     "dev:desktop": "tauri dev",
     "build": "vite build",
     "build:pages": "vite build",

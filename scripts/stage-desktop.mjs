@@ -20,6 +20,19 @@ if (platform === 'windows-x64') {
   assert.ok(data.includes(Buffer.from('NullsoftInst')), 'invalid NSIS header');
   const exe = readFileSync(join(release, 'co-opt-pro.exe'));
   assert.equal(exe.readUInt16LE(exe.readUInt32LE(0x3c) + 4), 0x8664, 'expected AMD64');
+  // Check the actual icon payloads, including the small taskbar sizes.
+  const ico = readFileSync('src-tauri/icons/icon.ico');
+  const count = ico.readUInt16LE(4);
+  assert.ok(count > 0, 'empty Windows icon');
+  for (let i = 0; i < count; i++) {
+    const entry = 6 + 16 * i;
+    const size = ico[entry] || 256;
+    const start = ico.readUInt32LE(entry + 12);
+    const image = ico.subarray(start, start + ico.readUInt32LE(entry + 8));
+    assert.ok(image.length && exe.includes(image), 'missing ' + size + 'px application icon');
+    assert.ok(data.includes(image), 'missing ' + size + 'px installer icon');
+  }
+  console.log('Verified ' + count + ' icon sizes in the application and installer');
   if (process.env.GITHUB_ACTIONS) {
     const listing = execFileSync('7z', ['l', installer], { encoding: 'utf8' });
     assert.doesNotMatch(listing, /(?:optimizer_profile|spot_batch_profile|verify_desktop)\.exe/i);
@@ -36,6 +49,11 @@ if (platform === 'windows-x64') {
   const copy = join(extracted, 'co-opt.app');
   const info = key => run('plutil', '-extract', key, 'raw', '-o', '-', join(copy, 'Contents/Info.plist'));
   assert.equal(info('CFBundleShortVersionString'), version);
+  const icon = info('CFBundleIconFile');
+  assert.equal(icon, 'icon.icns');
+  assert.ok(readFileSync(join(copy, 'Contents/Resources', icon)).equals(readFileSync('src-tauri/icons/icon.icns')),
+    'the packaged application icon differs from the source ICNS');
+  console.log('Verified macOS application icon in the extracted bundle');
   assert.deepEqual(readdirSync(join(copy, 'Contents/MacOS')), [info('CFBundleExecutable')]);
   assert.equal(run('lipo', '-archs', join(copy, 'Contents/MacOS', info('CFBundleExecutable'))), 'arm64');
   run('codesign', '--verify', '--deep', '--strict', copy);
