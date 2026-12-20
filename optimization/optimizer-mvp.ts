@@ -10579,10 +10579,11 @@ export async function runOptimizationMVP(options = {}) {
         }
         if (!proposed) return full();
         await checkpoint();
-        const direct = await proposed(candidate);
+        const direct = await proposed(candidate,false,glassSeed);
         if (glassSeed && direct?.length===0) {
-          // [] is a failed physical trace. Null below means an unsupported
-          // evaluator and must still fall back to a full measurement.
+          // An unreachable chief or undefined element rim needs a shorter
+          // seed. Retry validation on that point before accepting a batch.
+          // Null still delegates unsupported cases to the full evaluator.
           if (verify) canPrepareLimits=true;
           countKkt('glassUntraceableSeeds');
           return [];

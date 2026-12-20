@@ -99,8 +99,12 @@ function Timings({r,t}:{r:RunReport;t:Label}) {
           <dd>{c.glassFanRejections} / {c.glassFullEvaluations}</dd>
         </>}
         {c.glassUntraceableSeeds>0 && <>
-          <dt>{t('交換時の追跡失敗／半径補正で回復','Seed failures/recovered by radius changes')}</dt>
+          <dt>{t('交換時の初期値棄却／半径補正で回復','Seed failures/recovered by radius changes')}</dt>
           <dd>{c.glassUntraceableSeeds} / {c.glassSeedRecoveries}</dd>
+        </>}
+        {c.glassInvalidEdgeSeeds>0 && <>
+          <dt>{t('コバを計算できない初期値','Seeds with an undefined rim')}</dt>
+          <dd>{c.glassInvalidEdgeSeeds.toLocaleString()}</dd>
         </>}
         {c.untraceableGlassTrials>0 && <>
           <dt>{t('追跡不可のガラス候補','Untraceable glasses')}</dt>

@@ -275,13 +275,33 @@ test('verified Rust constraint probes track replacement automatic apertures and 
     const data=new Float64Array(16*surfaces.length);
     for(const {id,radius,thickness,semidia} of surfaces)
       data.set([[0,29,11,11,0][id],radius,thickness,thickness,semidia],16*id);
-    return {data,select:()=>({op:8,start:0,end:0,maximum:false,height:0})};
+    return {data,elements:[1],select:()=>({op:8,start:0,end:0,maximum:false,height:0})};
   };
   const config={config:'one',variables:[{id:'r',key:'radius'},{id:'t',key:'thickness'}],
     project,limits:[{req:{...edge,enabled:true,weight:4}}],dimensions};
   const trace=prepareTrialLimits([50,2],config);
   const series={live:()=>active,bounds:[{min:-80,max:80},{}],count:()=>{},
     train:()=>({stop:3,media:Float64Array.of(1,1.5,1,1,1),fields:new Float64Array(),wavelength:.5875618})};
+  // At h=8 the provisional R=6 has no real sag. The seed can be
+  // shortened. The initial stop solver must still take the full path.
+  const {traceableGlassSeed}=await import('../optimization/glass-candidates.ts');
+  const misses=[];
+  const glass=prepareTrialLimits([50,2],{...config,series:{...series,count:k=>misses.push(k)}});
+  assert.equal(await trace([6,2]),null);
+  assert.deepEqual(await trace([6,2],false,true),[]);
+  const backedOff=await traceableGlassSeed([6,2],[50,2],async point=>(await glass(point,false,true))?.length>0);
+  assert.deepEqual(backedOff,[28,2]);
+  assert.equal(misses.filter(k=>k==='glassInvalidEdgeSeeds').length,1);
+  assert.ok(!misses.includes('rustTrialMismatches'));
+  assert.deepEqual(glass.batch([[28,2]]),[await trace([28,2])]);
+  assert.deepEqual(await glass([6,2],false,true),[]);
+  const unsupported=prepareTrialLimits([50,2],{...config,dimensions:()=>null});
+  assert.equal(await unsupported([6,2],false,true),null);
+  const inset=prepareTrialLimits([50,2],{...config,dimensions:surfaces=>({
+    ...dimensions(surfaces),select:()=>({op:8,start:0,end:0,maximum:false,height:2})})});
+  const measured=await inset([6,2],false,true);
+  assert.equal(measured.length,1);
+  assert.ok(measured.every(Number.isFinite));
   const run=prepareTrialLimits([50,2],{...config,series});
   const {restoreSqpFeasibility}=await import('../optimization/sqp-feasibility.ts');
   const correction=(r=17,steps=12)=>[[r,2],null,[50,2],series.bounds,new Set(),steps];

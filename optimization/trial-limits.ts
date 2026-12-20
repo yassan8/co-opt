@@ -73,14 +73,14 @@ export function prepareTrialLimits(x: number[], {variables,config,project,limits
     target:Number(req.target ?? 0), tol:Math.max(0,Number(req.tol ?? 0)),
   }));
   const failed=(reason:string)=>{series?.count('trialMiss'+reason);return null;};
-  const direct = async (values: number[], includeResiduals=false) => {
+  const direct = async (values: number[], includeResiduals=false, glassSeed=false) => {
     if (values.length !== x.length || !values.every(Number.isFinite)) return null;
     const data = useProjection ? project(values)?.[config] : rows;
     if (!data) return failed('Projection');
     if (!useProjection) for (let i=0;i<cells.length;i++) cells[i].row[cells[i].key]=values[i];
     const edges = new Map<string,number>();
     const spectra = new Map<string,Record<string,number>>();
-    const packed = hasDimensions ? dimensions?.(data) : {data:new Float64Array(),select:()=>null};
+    const packed:Dimensions|null|undefined = hasDimensions ? dimensions?.(data) : {data:new Float64Array(),select:()=>null};
     if (!packed) return failed('Dimensions');
     const items=new Float64Array(inputs.length*10);
     for (const [i,{req,wl,weight,target,tol,geometry}] of inputs.entries()) {
@@ -118,7 +118,23 @@ export function prepareTrialLimits(x: number[], {variables,config,project,limits
       items.set([selection?.op ?? -1,value,limitCode(req.op),target,tol,weight,1,
         selection?.start??0,selection?.end??0,selection?.height??0],10*i);
     }
-    const result=requirementWasm()?.requirement_probes?.(packed.data,items);
+    const kernel=requirementWasm();
+    const result=kernel?.requirement_probes?.(packed.data,items);
+    // A power-preserving radius can put an element rim outside the real
+    // sag domain. Only a glass seed may backtrack its radius here. The
+    // ordinary stop solve still needs the full evaluator for recovery.
+    // Check the geometry only on failure, with the same Rust kernel and
+    // height as the probe. Missing kernels or mappings remain unsupported.
+    if (glassSeed && result?.length===0 && packed.elements?.length && kernel?.requirement_geometry) {
+      for (let i=0; i<items.length; i+=10) {
+        if (items[i]!==dimensionOperations.ALL_EDGE_ELEMENT) continue;
+        const rim=kernel.requirement_geometry(packed.data,items[i],items[i+7],items[i+8],!!items[i+1],items[i+9]);
+        if (Number.isNaN(rim)) {
+          series?.count('glassInvalidEdgeSeeds');
+          return [];
+        }
+      }
+    }
     if (!result || result.length<=inputs.length) return failed('Constraint');
     usedRequirementKernel('probes');
     return Array.from(includeResiduals ? result : result.subarray(inputs.length));
@@ -130,12 +146,12 @@ export function prepareTrialLimits(x: number[], {variables,config,project,limits
   if (series && !mapping) series.count('trialMissVariableMap');
   else if (series && !dims) series.count('trialMissShapes');
   let checked=false;
-  const evaluate=async (values:number[],all=false)=>{
-    if (!batch) return direct(values,all);
+  const evaluate=async (values:number[],all=false,glassSeed=false)=>{
+    if (!batch) return direct(values,all,glassSeed);
     if (!checked) {
       // Gate the batch with both residuals and signed limits from the
       // ordinary path. The caller checks the latter against a full trace.
-      const observed=await direct(values,true);
+      const observed=await direct(values,true,glassSeed);
       if (observed?.length===0) return [];
       const proposed=batch([values],true)?.[0];
       if(!proposed || !observed || observed.length!==proposed.length ||
@@ -147,7 +163,7 @@ export function prepareTrialLimits(x: number[], {variables,config,project,limits
       return all || !observed ? observed : observed.slice(inputs.length);
     }
     const fast=batch([values],all)?.[0];
-    return fast ?? direct(values,all);
+    return fast ?? direct(values,all,glassSeed);
   };
   evaluate.batch=(points:number[][],all=false,edges=false)=>checked && batch ? batch(points,all,edges) : null;
   evaluate.restore=(...args:Parameters<import('./trial-series').Restoration>)=>

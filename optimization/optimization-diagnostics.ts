@@ -73,7 +73,7 @@ const keys = [
   'glassApertureRetries', 'glassApertureRecoveries', 'glassMatchedExtras', 'glassBoundaryExtras', 'glassReserveTrials',
   'kktGlassEvaluations', 'kktGlassLimitRejections', 'glassFullEvaluations', 'glassEvaluationMs',
   'glassPowerRejections', 'glassFanRejections', 'kktTaRefinedColumns', 'kktTaRefinementMisses',
-  'glassUntraceableSeeds', 'glassSeedRecoveries', 'kktEdgeBatches',
+  'glassUntraceableSeeds', 'glassSeedRecoveries', 'glassInvalidEdgeSeeds', 'kktEdgeBatches',
   'glassProjectionChanges', 'glassProjectionChecks', 'glassProjectionCalls', 'glassProjectionMs',
   'kktTaBatchPrefetchCalls', 'kktTaBatchPrefetchMs', 'kktTaBatchPrefetchSeededValues',
   'autoApertureChecks', 'autoApertureMs', 'kktApertureBacktracks', 'kktApertureRecovered',
