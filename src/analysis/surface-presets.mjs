@@ -40,7 +40,10 @@ export function curvatureVariables(row,index,choice) {
   const control=row.lensCellControls?.radius;
   if (newShape(row)||control?.mode!=='V'||!specialTypes.includes(choice)||
       choice==='Plane'||choice==='NURBS XYZ'||!['Spherical','Standard',''].includes(row.surfType??''))return [];
-  const {min,max}=lensLimits(row,'radius')??{};
+  const {min,max,allowedValues}=lensLimits(row,'radius')??{};
+  // Exact radius choices belong to the stored LDE prescription. Do not
+  // turn them into an unconstrained continuous curvature during conversion.
+  if (allowedValues!==undefined) return [];
   const {scale}=control;
   const lo=Number.isFinite(min)?min:-Infinity;
   const hi=Number.isFinite(max)?max:Infinity;
@@ -93,7 +96,7 @@ export function setNativeType(row,choice) {
   } else if (row.surfType==='Toric' && choice!=='Toric') {
     const x=controls?.radiusX, y=controls?.radiusY;
     const a=limits?.radiusX, b=limits?.radiusY;
-    if (a?.min!==b?.min || a?.max!==b?.max)
+    if (a?.min!==b?.min || a?.max!==b?.max || JSON.stringify(a?.allowedValues)!==JSON.stringify(b?.allowedValues))
       throw Error('Match the X/Y limits in Requirements first. / 評価・制約でX・Yの変数の範囲をそろえてください。');
     if (x?.mode==='S' || y?.mode==='S' || (x && (!y || x.scale!==y.scale)))
       throw Error('Release the independent toric controls first. / X・Yの個別の変数設定や連動を先に解除してください。');

@@ -11,7 +11,7 @@
     "verify:types": "node diagnostics/ci/typecheck.mjs",
     "verify:ci-tests": "node --test diagnostics/ci/*.test.mjs diagnostics/software-validation/result-policy.test.mjs",
     "verify:cross-tool": "node --import tsx diagnostics/cross-tool/compare.mjs",
-    "verify:surface": "node --import tsx --test tests/surface-legacy.test.mjs tests/surface-v1.test.mjs tests/automatic-aperture.test.mjs tests/auto-edge-limits.test.mjs tests/digit-audit.test.mjs tests/glass-selection.test.mjs tests/transverse-fans.test.mjs tests/optalix-prescription.test.mjs tests/double-gauss-f2.test.mjs && node diagnostics/optimizer-loop-smoke.mjs",
+    "verify:surface": "node --import tsx --test tests/surface-legacy.test.mjs tests/surface-v1.test.mjs tests/automatic-aperture.test.mjs tests/auto-edge-limits.test.mjs tests/digit-audit.test.mjs tests/discrete-values.test.mjs tests/glass-selection.test.mjs tests/transverse-fans.test.mjs tests/optalix-prescription.test.mjs tests/double-gauss-f2.test.mjs && node diagnostics/optimizer-loop-smoke.mjs",
     "verify:surface-legacy": "node --import tsx --test tests/surface-legacy.test.mjs",
     "verify:astigmatism": "node --import tsx diagnostics/astigmatism-retrofocus-verification.mjs && node --import tsx diagnostics/astigmatism-image-height-verification.mjs",
     "verify:optics": "node --import tsx diagnostics/psf-mtf-reference-verification.mjs && node --import tsx diagnostics/ci/optics.mjs",

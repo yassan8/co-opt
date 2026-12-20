@@ -2,6 +2,11 @@
 export const uiMessages: Record<string, string> = {
   "Digit check": "数字照合",
   "Variable limits": "変数の範囲",
+  "Allowed values": "許容値リスト",
+  "Separate finite numbers with commas or spaces.": "数値をコンマまたは空白で区切って入力してください。",
+  "Each allowed aperture must be positive.": "開口の許容値には正の数を指定してください。",
+  "No allowed value is within the limits.": "上下限に収まる許容値がありません。",
+  "V only. Enter allowed values separated by commas or spaces. Clear a cell to remove its limit.": "V に適用します。許容値はコンマまたは空白で区切ります。空欄にするとその制限を解除します。",
   "Set numeric limits in Requirements → Variable limits.": "数値の範囲は［評価・制約］→［変数の範囲］で設定します。",
   "Invalid limits": "範囲に誤り",
   "No limits": "指定なし",

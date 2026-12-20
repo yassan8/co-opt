@@ -47,9 +47,10 @@ function reverseFace(face: Row, gap: Row, slot: Row) {
   if (row.lensConstraints || gap.lensConstraints) {
     const limits:Record<string,LensLimits> = row.lensConstraints ?? {};
     copyField(limits,gap.lensConstraints ?? {},'thickness');
-    for (const [key,{min,max}] of Object.entries(limits)) {
+    for (const [key,{min,max,allowedValues}] of Object.entries(limits)) {
       if (signed.has(key.split(':').pop()!)) {
-        limits[key]={...(max!=null?{min:-max}:{}),...(min!=null?{max:-min}:{})};
+        limits[key]={...(max!=null?{min:-max}:{}),...(min!=null?{max:-min}:{}),
+          ...(allowedValues?{allowedValues:allowedValues.map(v=>-v).sort((a,b)=>a-b)}:{})};
       }
     }
     if (Object.keys(limits).length) row.lensConstraints=limits;

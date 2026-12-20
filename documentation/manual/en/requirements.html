@@ -11,6 +11,10 @@
 <p>The table flags an initial value outside its interval. Opening the design preserves that value. Turning V off suspends the interval. Turning V back on restores it. A shared variable must satisfy the limits of all configurations in the optimization. Resolve any conflicting limits before starting.</p>
 <p>Limits stored in a V control in older files appear here automatically. Saving the file stores them separately from V. For catalog glass choices, open Replacement range in the material cell.</p>
 <!-- src/ui/components/LensConstraints.tsx, data/lens-constraints.ts -->
+<h3 id="allowed-values">Restrict a variable to a list</h3>
+<p>Enter numbers in the column unit under Allowed values. For example, specify <code>4.9, 5.42, 5.625, 6.6</code> for a spacing. With no other conditions, an SDIST target of 5.58 mm between adjacent surfaces can select 5.625 mm. Signed radii and tilt angles in degrees work the same way. Spaces and exponential notation are supported. Clear the list to restore continuous steps.</p>
+<p>Bounds further restrict the list. A common variable must have a value allowed in all configurations. For an out-of-list start the optimizer reports the initial score at a nearby allowed combination. Turning V off suspends the list.</p>
+<p>Use KKT-SQP or AL-GN. Each continuous proposal generates up to 12 nearby combinations for optical evaluation. Every accepted value on a listed axis must match a list entry exactly, regardless of operand weights and tolerances. A target can remain unmet. This local search cannot guarantee a global optimum. Check combined digit patterns separately with the digit audit.</p>
 <h2 id="digit-audit">Checking digits in radii and spacings</h2>
 <p>Choose Requirements → More → Digit check. On a phone, tap Digit check. Each group must use every digit 0–9 exactly once. The check adds no merit terms and does not affect optimization.</p>
 <p>By lens combines the two signed radii, center thickness and following air gap. A planar stop and an optional final dummy each form a separate pair with the next spacing. Choose a surface number or Select rows to build a group from individual radius and spacing cells.</p>

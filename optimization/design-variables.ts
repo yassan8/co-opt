@@ -135,6 +135,7 @@ export function designVariableOptions(config, id: string) {
   const limits = control?.mode === 'V' ? {
     min: isApertureField(parameter.field) ? Math.max(Number.MIN_VALUE,edge+margin, constraint?.min ?? 0) : constraint?.min,
     max: constraint?.max,
+    ...(constraint?.allowedValues!==undefined ? {allowedValues:constraint.allowedValues} : {}),
     ...(parameter.field==='material' && control.glassRange ? {glassRange:control.glassRange} : {}),
     scale: Number.isFinite(control.scale) && Number(control.scale) > 0 ? control.scale : undefined,
   } : {};

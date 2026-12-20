@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { lensLimitsError, intersectLensLimits } from '../data/lens-constraints';
+import { discreteDomain, hasAllowedLensValues } from './discrete-values';
 import {isZoneMetric,zoneKeys} from '../data/zone-operands';
 import {isConnectedOperand} from '../data/connected-operand-definitions';
 import { GLASS_SHORTLIST, guardGlassShortlist, recheckGlass, shortlistGlass } from './glass-selection';
@@ -3523,6 +3524,9 @@ function enumerateJointVariables({
         const bounds = entry?.optimize ?? {};
         const issue = lensLimitsError(v.key,bounds);
         if (issue) errors.push(cfgId+' / '+v.id+': '+issue);
+        else if (bounds.allowedValues!==undefined && !Number.isFinite(v.value)) {
+          errors.push(cfgId+' / '+v.id+': Enter a finite start for an allowed list. / 許容値リストの初期値に有限の数値を指定してください。');
+        }
         else if (scope==='global' && ids.length>1) {
           const overlap = intersectLensLimits(sharedLimits.get(v.id),bounds);
           if (!overlap) errors.push(v.id+': Shared variable limits do not overlap. / 共通値の変数の範囲が重なりません。');
@@ -5649,10 +5653,11 @@ export async function runOptimizationMVP(options = {}) {
   // A blocked REAY candidate can be backtracked even on a conventional
   // prescription with no spot operand. Invalid input is never a rejected probe.
   const realRayTrials = activeRequirementRows.some(r=>r.enabled!==false && r.operand==='REAY' && Number(r.weight??1)>0);
+  const hasDiscrete = !!systemConfigForRoute?.configurations?.some(hasAllowedLensValues);
   const untraceableTrial = (error:unknown) => {
     const code=(error as {diagnostic?:{code?:string}})?.diagnostic?.code;
-    return (commonSpots || realRayTrials) && (rejectedSpotTrial(error) ||
-      (realRayTrials && (code==='BLOCKED_RAY' || code==='RAY_MISSED')));
+    return (commonSpots || realRayTrials || hasDiscrete) && (rejectedSpotTrial(error) ||
+      ((realRayTrials || hasDiscrete) && (code==='BLOCKED_RAY' || code==='RAY_MISSED')));
   };
   if (hasFreeform) {
     // The shared solver calls the full surface kernel for each candidate.
@@ -5666,7 +5671,11 @@ export async function runOptimizationMVP(options = {}) {
     if (unsupported.length) throw new Error('自由曲面で未対応の評価項目 / Unsupported freeform operands: ' +
       [...new Set(unsupported.map(r => r.operand))].join(', '));
   }
-  const methodRaw = String(opts.method || '').trim().toLowerCase();
+  const methodRaw = String(opts.method || (hasDiscrete ? 'kkt-sqp' : '')).trim().toLowerCase();
+  // Only these solvers project and measure the complete candidate before
+  // accepting it. A whole-run shortcut could silently bypass the list.
+  if (hasDiscrete && !['kkt-sqp','sqp','sqp-kkt','kkt','al','al-gn','augmentedlagrangian','augmented-lagrangian'].includes(methodRaw))
+    return {ok:false,reason:'許容値リストを使う場合は KKT-SQP または AL-GN を選んでください。 / Allowed values require KKT-SQP or AL-GN.'};
   const escapeGlobalDepth = Number(optsWithSpeedPreset.__escapeGlobalDepth || 0);
   if (escapeGlobalDepth <= 0 && (methodRaw === 'global' || methodRaw === 'escape' || methodRaw === 'escapefunction' || methodRaw === 'global-al' || methodRaw === 'global-search' || methodRaw === 'global-sqp' || methodRaw === 'global-lm')) {
     // Only local iterations may override pupil sampling. Compare every
@@ -5704,7 +5713,7 @@ export async function runOptimizationMVP(options = {}) {
       && String(row?.operand ?? '').trim().toUpperCase() === 'SPOT_SIZE_ANNULAR'
       && String(row?.fieldScope ?? '').trim().toUpperCase() === 'ALL';
   });
-  const shouldRunCoupledQconMultiStart = requestedMethod === 'kkt-sqp'
+  const shouldRunCoupledQconMultiStart = !hasDiscrete && requestedMethod === 'kkt-sqp'
     && coupledQconMultiStartDepth === 0
     && optsWithSpeedPreset.kktCoupledQconMultiStart === true
     && hasSpotAnnularAllRequirement
@@ -5824,11 +5833,11 @@ export async function runOptimizationMVP(options = {}) {
   const unsupportedNativeOperands = findUnsupportedNativeRequirementOperands(
     activeRequirementRows
   );
-  const hasHeavyAsyncRequirementOperands = hasAsyncPreferredRequirementOperands(activeRequirementRows);
+  const hasHeavyAsyncRequirementOperands = hasDiscrete || hasAsyncPreferredRequirementOperands(activeRequirementRows);
   const effectiveMethod = requestedMethod;
   const effectiveOpts = optsWithSpeedPreset;
   // A whole-run shortcut cannot observe the outer search's additional residuals.
-  const canAttemptNativeRoute = !escapeGlobalDepth && effectiveMethod !== 'kkt-sqp' && hasOpticalHost() && effectiveOpts.forceTs !== true;
+  const canAttemptNativeRoute = !hasDiscrete && !escapeGlobalDepth && effectiveMethod !== 'kkt-sqp' && hasOpticalHost() && effectiveOpts.forceTs !== true;
   // Never route a requirement set containing an unsupported operand to the
   // native optimizer.  `forceNative` used to bypass this guard; unsupported
   // operands then became a constant invalid-operand penalty, so KKT could
@@ -6616,7 +6625,7 @@ export async function runOptimizationMVP(options = {}) {
   ), 16);
   const kktUseCoarseMtfFiniteDifferences = opts?.kktUseCoarseMtfFiniteDifferences !== false
     && kktFdMtfSamplingSize < kktStrictMtfSamplingSize;
-  const kktStrictRefineAcceptedCandidates = opts?.kktStrictRefineAcceptedCandidates !== false;
+  const kktStrictRefineAcceptedCandidates = hasDiscrete || opts?.kktStrictRefineAcceptedCandidates !== false;
   const kktPeriodicFullSweepEvery = Number.isFinite(Number(opts?.kktPeriodicFullSweepEvery))
     ? Math.max(1, Math.floor(Number(opts.kktPeriodicFullSweepEvery)))
     : 4;
@@ -9676,6 +9685,21 @@ export async function runOptimizationMVP(options = {}) {
       };
 
       const varBounds = varIds.map(resolveBoundsForVarId);
+      const discrete = hasDiscrete ? discreteDomain(varIds.map((id,i)=>{
+        const {configId,baseId}=parseJointVariableId(id);
+        const limits=(!configId && jointVars.sharedLimits.get(baseId)) || getJointVariableEntry(jointState,id)?.optimize;
+        return limits?.allowedValues===undefined ? undefined : {...varBounds[i], allowedValues:limits.allowedValues};
+      })) : null;
+      const checkAllowedSnapshot = (blocks=groupsByConfigId, assembly=assemblyByConfigId) => {
+        if (!discrete) return;
+        for (const {i,values} of discrete.axes) {
+          const {configId,baseId}=parseJointVariableId(varIds[i]);
+          for (const cid of configId ? [configId] : targetConfigIds) {
+            const value=Number(getJointCurrentValue({groupsByConfigId:blocks,assemblyByConfigId:assembly,activeConfigId:cid},baseId));
+            if (!values.includes(value)) throw Error('Outside allowed values / 許容値外 '+cid+' / '+baseId+' = '+value);
+          }
+        }
+      };
       globalStarts?.begin(varIds,initialX,vars.map((v,i)=>getScaleForVar({...v,value:initialX[i]})));
       const varScales = varIds.map((id, i) => resolveScaleForVarId(id, vars[i]?.key));
       const qconVariableFlags = varIds.map((id, i) => {
@@ -9734,7 +9758,7 @@ export async function runOptimizationMVP(options = {}) {
       const directLimits = residualItems.filter(it=>isRequirementLimit(it.req));
       const limitInputs = hasArithmetic ? constraintInputs(residualItems,isRequirementLimit) : directLimits;
       const usesFieldTable = expandedRequirements.some(r => r.operand === 'HFOV' || r.operand === 'REAY');
-      const kktApproxEvalCacheEnabled = !escapeCount && !enforceRequiredLimits && !hasArithmetic && !usesFieldTable
+      const kktApproxEvalCacheEnabled = !discrete && !escapeCount && !enforceRequiredLimits && !hasArithmetic && !usesFieldTable
         && opts?.kktApproxEvalCache === true;
       const kktApproxEvalCacheMax = Number.isFinite(Number(opts?.kktApproxEvalCacheMax))
         ? Math.max(64, Math.floor(Number(opts.kktApproxEvalCacheMax)))
@@ -9746,7 +9770,7 @@ export async function runOptimizationMVP(options = {}) {
       const kktPriorityOperandTopK = Number.isFinite(Number(opts?.kktPriorityOperandTopK))
         ? Math.max(1, Math.floor(Number(opts.kktPriorityOperandTopK)))
         : 12;
-      const kktNeighborOperandCacheEnabled = !hasArithmetic && !usesFieldTable && !autoRadii && opts?.kktNeighborOperandCache !== false;
+      const kktNeighborOperandCacheEnabled = !discrete && !hasArithmetic && !usesFieldTable && !autoRadii && opts?.kktNeighborOperandCache !== false;
       const kktNeighborOperandCacheMax = Number.isFinite(Number(opts?.kktNeighborOperandCacheMax))
         ? Math.max(64, Math.floor(Number(opts.kktNeighborOperandCacheMax)))
         : 2048;
@@ -9811,7 +9835,7 @@ export async function runOptimizationMVP(options = {}) {
         const parts = new Array(clamped.length);
         for (let i = 0; i < clamped.length; i++) {
           const v = Number(clamped[i]);
-          parts[i] = Number.isFinite(v) ? v.toExponential(kktCachePrecision) : String(v);
+          parts[i] = !discrete && Number.isFinite(v) ? v.toExponential(kktCachePrecision) : String(v);
         }
         return withGlassKey(parts.join('|'));
       };
@@ -10511,7 +10535,7 @@ export async function runOptimizationMVP(options = {}) {
       // of independent cells on a single sequential lens. Only this subset can
       // build a new, verified projection at each change of active material.
       const limitConfig = String(targetConfigIds[0]);
-      const glassProjection = catVars.length > 0 && commonSpots && !hasFreeform
+      const glassProjection = !discrete && catVars.length > 0 && commonSpots && !hasFreeform
         && !multiScenario && !hasArithmetic && targetConfigIds.length === 1
         && groupsByConfigId[limitConfig]?.length === 1
         && groupsByConfigId[limitConfig][0]?.id === 'sequential'
@@ -11846,7 +11870,7 @@ export async function runOptimizationMVP(options = {}) {
 
       const correctApertureLimits = async (nextX:number[]) =>
         !apertureLimits.length ? nextX : await tryOpticalStep(() =>
-          restoreTracedEdges(nextX,apertureLimits,edgeScales,varBounds,exactEqualityStarts,
+          restoreTracedEdges(nextX,apertureLimits,edgeScales,discrete ? discrete.pin(varBounds,nextX) : varBounds,exactEqualityStarts,
             projectLimits, candidate=>{
               bumpOptimizerProfileCount('kktEdgeRetraces');
               applyXToDesignState(candidate);
@@ -11881,17 +11905,38 @@ export async function runOptimizationMVP(options = {}) {
         // A box projection creates a trial design, not the user's lens.
         // If it cannot be aimed, try an interior point or feasibility repair.
         // An in-bounds start, a worker failure or a bad model must still fail.
-        const projected = clampToBounds(initialX);
+        const boundedStart = clampToBounds(initialX);
+        const projected = discrete ? discrete.project(boundedStart) : boundedStart;
         const moved = projected.some((v, i) => v !== initialX[i]);
         let projectionError: unknown;
-        let initialBase = await evalSQPAtX(initialX).catch(error => {
+        // Keep the loaded prescription intact until a list member has
+        // actually traced. Never use an off-list start as the best design.
+        const initialDiscrete = async () => {
+          for (const point of discrete.candidates(boundedStart)) {
+            await checkpoint();
+            applyXToDesignState(point);
+            const stage = autoRadii ? stageApertures() : null;
+            if (autoRadii && !stage) continue;
+            const trial = await tryOpticalStep(()=>evalSQPAtXStrict(point));
+            if (trial && Number.isFinite(trial.requirementScore) &&
+                trial.residuals.every(v=>Number.isFinite(v) && Math.abs(v)<1e8)) {
+              point.forEach((v,i)=>{initialX[i]=v;});
+              checkAllowedSnapshot();
+              countKkt('discreteStartProjections',Number(moved));
+              return trial;
+            }
+            stage?.rollback();
+          }
+          throw Error('許容値の候補を評価できません。 / No traceable starting combination of allowed values.');
+        };
+        let initialBase = discrete ? await initialDiscrete() : await evalSQPAtX(initialX).catch(error => {
           if (!moved || !untraceableTrial(error) || shouldStopKKT()) throw error;
           projectionError = error;
           bumpOptimizerProfileCount('kktUntraceableProjection');
           if (__profile) __profile.lastRejectedSpot = error.diagnostic;
           return null;
         });
-        const center = rmsWeight > 0 || !initialBase
+        const center = !discrete && (rmsWeight > 0 || !initialBase)
           ? interiorStart(initialX, varBounds, initialBase ? 2 : 1) : null;
         // Preserve both guesses: ranking them before satisfying the EFL/F#
         // constraints can discard the better feasible lens at a bound.
@@ -11912,7 +11957,7 @@ export async function runOptimizationMVP(options = {}) {
         // the vertex power is fixed after converting the first lens to XY).
         // Restore only the cheap first-order constraints before spending a
         // full spot Jacobian at an infeasible point. Keep the user's bounds.
-        if (commonSpots && enforceRequiredLimits && rmsWeight>0 && !initialBase?.feasible
+        if (!discrete && commonSpots && enforceRequiredLimits && rmsWeight>0 && !initialBase?.feasible
             && (!initialBase || initialBase.constraints.length === kktRequirementIneqCount) && kktRequirementIneqCount>0
             && residualItems.every(it => !isRequirementLimit(it.req) || primaryMetricKeys.includes(it.req.operand))) {
           const seeds = [projected];
@@ -11967,7 +12012,7 @@ export async function runOptimizationMVP(options = {}) {
         // until the fully traced model is feasible. Explicit trust settings win.
         repairingAperture = dynamicEdges && !initialBase.feasible &&
           apertureLimits.some(b=>initialBase.constraints[b.index]>0);
-        if (globalStarts && globalRestart) {
+        if (!discrete && globalStarts && globalRestart) {
           // Project variable bounds and cheap geometric constraints before
           // the strict ray trace. Only an actually measured point may win.
           const selected=await globalStarts.choose(varBounds,enforceRequiredLimits,
@@ -11989,7 +12034,7 @@ export async function runOptimizationMVP(options = {}) {
               globalUsableStarts:usable,globalSelectedStarts:selected?1:0});
           }
         }
-        if (escapeCount) {
+        if (!discrete && escapeCount) {
           const x = clampToBounds(initialX);
           for (const proposed of escapeDepartures(x,varBounds)) {
             await checkpoint();
@@ -12732,7 +12777,7 @@ export async function runOptimizationMVP(options = {}) {
             const restoredScore = Number(restoredEval?.score);
             __diagTrackedBest = trackedBest;
             __diagRestoredScore = restoredScore;
-            __diagFallbackCondition = (
+            __diagFallbackCondition = !discrete && (
               Number.isFinite(trackedBest)
               && Number.isFinite(restoredScore)
               && restoredScore > (trackedBest + 1e-9)
@@ -12765,7 +12810,9 @@ export async function runOptimizationMVP(options = {}) {
             sourceBestScore: Number.isFinite(Number(sourceEval?.score)) ? Number(sourceEval.score) : undefined,
             blocksSnapshot: snapshotGroupsByConfigId(groupsByConfigId)
           };
+          checkAllowedSnapshot();
           const persisted = restoreBestSnapshotAndPersist({ finalEval, jointState, systemConfig, configsById, targetConfigIds });
+          if (discrete && !persisted) throw Error('Unable to save the verified list values / 許容値を保存できません。');
           if (persisted) {
             __persistedOptimizerResultForUi = true;
             __lastOptimizerResultSnapshotForUi = buildOptimizerResultSnapshotForUi();
@@ -12803,7 +12850,8 @@ export async function runOptimizationMVP(options = {}) {
             });
           } catch (_) {}
           return finalEval;
-        } catch (_) {
+        } catch (error) {
+          if (discrete) throw error;
           return sourceEval || null;
         }
       };
@@ -13424,7 +13472,7 @@ export async function runOptimizationMVP(options = {}) {
           : start;
         countKkt('glassProjectionCalls');
         countKkt('glassProjectionMs', nowMs() - projectionStarted);
-        const glassX = projected ?? bestScoreXSnapshot;
+        const glassX = discrete ? discrete.project(projected ?? bestScoreXSnapshot) : projected ?? bestScoreXSnapshot;
         const trial = await measureGlass(glassX, incumbent);
         return trial ? { ...trial, glassX } : null;
       };
@@ -14372,8 +14420,42 @@ export async function runOptimizationMVP(options = {}) {
           !preFeasible && currentConstraints.length===kktRequirementIneqCount;
         let triedStarts = false;
         let reachedLimits = false;
+        // Mixed discrete/continuous proposals are shortlisted as complete
+        // vectors. Keep the list coordinates fixed during equality repair.
+        // Score each vector with the full optical model, including REQMATH.
+        const measuredLists = new Map<string,any>();
+        const allowedTrial = async (bounded:number[]) => {
+          let winner:number[]|null=null, best=Infinity;
+          for (const proposed of discrete.candidates(bounded,currentX)) {
+            const key=buildKktXKey(proposed);
+            if (key===lineSearchCurrentXKey || measuredLists.has(key)) continue;
+            measuredLists.set(key,null);
+            await checkpoint();
+            let point=proposed;
+            if (enforceRequiredLimits && currentConstraints.length && discrete.continuous) {
+              const repaired=await restoreSqpFeasibility(proposed,null,trustScales,discrete.pin(varBounds,proposed),
+                projectLimits,exactEqualityStarts,8);
+              if (repaired && discrete.contains(repaired)) point=repaired;
+            }
+            const actual=buildKktXKey(point);
+            if (actual===lineSearchCurrentXKey || (actual!==key && measuredLists.has(actual))) continue;
+            countKkt('discreteCandidates');
+            const measured=await tryOpticalStep(()=>evalSQPAtXStrict(point));
+            if (!measured || !respectsLimits(measured) ||
+                !measured.residuals.every(v=>Number.isFinite(v) && Math.abs(v)<1e8)) continue;
+            reachedLimits=true;
+            measuredLists.set(actual,measured);
+            const score=measured.requirementScore;
+            if (Number.isFinite(score) && score<best) {
+              best=score;
+              winner=point;
+            }
+          }
+          return winner;
+        };
         const feasibleTrial = async (x: number[]) => {
           const bounded = clampToBounds(x);
+          if (discrete) return allowedTrial(bounded);
           if (!enforceRequiredLimits || !currentConstraints.length) return bounded;
           let point = await restoreSqpFeasibility(bounded, hardConstraintRows, trustScales, varBounds, projectLimits,
             exactEqualityStarts);
@@ -14446,7 +14528,9 @@ export async function runOptimizationMVP(options = {}) {
             }
           }
           const actualDxStep = trialX.map((value, index) => value - currentX[index]);
-          let aug1 = await tryOpticalStep(() => evalAugmentedResiduals(trialX, lambdaVec, mu, currentMaxViol));
+          const measuredList=measuredLists.get(trialKey);
+          let aug1 = measuredList ? buildAugmentedResidualsFromBase(measuredList,lambdaVec,mu,currentMaxViol)
+            : await tryOpticalStep(() => evalAugmentedResiduals(trialX, lambdaVec, mu, currentMaxViol));
           if (!aug1) { blockedTrials++; continue; }
           let r1 = aug1.residuals;
           let cost1 = useKktSqp || projectedAl
@@ -14468,7 +14552,7 @@ export async function runOptimizationMVP(options = {}) {
               && iter >= kktStrictRefineTailStartIter
               && currentMaxViol <= kktStrictRefineTailMaxViolation
               && kktRejectStreak >= kktStrictRefineTailRejectStreak;
-            const shouldRunStrictRefine = kktStrictRefineAcceptedCandidates
+            const shouldRunStrictRefine = !measuredList && kktStrictRefineAcceptedCandidates
               && (preFeasible || strictRefineForcedSweep || alpha <= 1)
               && (!strictRefineTailThrottle || strictRefineForcedSweep);
             if (shouldRunStrictRefine) {
@@ -14614,7 +14698,7 @@ export async function runOptimizationMVP(options = {}) {
           // recovery all missed, probing both sides of each coordinate at
           // the unchanged design can repeat thousands of failed projections.
           noFeasibleStep = repairLimits && triedStarts && !reachedLimits && !accepted;
-          const allowExpensiveScoreProbe = !noFeasibleStep && (iter < kktSqpScoreProbeMaxIter
+          const allowExpensiveScoreProbe = !discrete && !noFeasibleStep && (iter < kktSqpScoreProbeMaxIter
             || currentMaxViol >= kktSqpScoreProbeMinViolation);
           if (!accepted && (kktRejectStreak + 1) >= kktSqpScoreProbeRejectStreak && allowExpensiveScoreProbe) {
             const scoreGradient = new Array(n).fill(0);
@@ -14829,7 +14913,7 @@ export async function runOptimizationMVP(options = {}) {
         // Once per stalled start, try to satisfy the non-pupil constraints
         // before solving the stop. Keep the original box and all hard limits.
         let stopSeed:number[]|undefined;
-        if (!accepted && !preFeasible && !triedStopSeed && allowLimits && apertureLimits.length
+        if (!discrete && !accepted && !preFeasible && !triedStopSeed && allowLimits && apertureLimits.length
             && directLimits.some(({req})=>req.operand==='FNO_IMG' && req.op==='=')) {
           triedStopSeed=true;
           syncTrialMedia();
@@ -14868,7 +14952,7 @@ export async function runOptimizationMVP(options = {}) {
               if (!stage) continue;
               const projected = stopSeed ? await tryOpticalStep(()=>retraceStopSeed(nextX))
                 : await correctApertureLimits(nextX);
-              if (!projected) {
+              if (!projected || (discrete && !discrete.contains(projected))) {
                 bumpOptimizerProfileCount('kktEdgeProjectionRejects');
                 continue;
               }
@@ -15061,6 +15145,7 @@ export async function runOptimizationMVP(options = {}) {
         } else {
           kktRejectStreak = 0;  // 【追加】Reset counter on success
           consecutiveRestarts = 0;  // 【追加】受理されたら連続リスタートもリセット
+          if (discrete && !discrete.contains(nextX)) throw Error('Outside allowed values / 許容値外');
           currentX = nextX;
           sqpBfgsUpdatePending = useBfgs
             && acceptedSqpModelStep
@@ -15315,7 +15400,7 @@ export async function runOptimizationMVP(options = {}) {
             }
           }
 
-          currentX = clampToBounds(restartX);
+          currentX = discrete ? discrete.project(clampToBounds(restartX)) : clampToBounds(restartX);
           applyXToDesignState(currentX);
           // 【高速化】設計変数が変わったので受理時 composite キャッシュを無効化
           iterAcceptedCompositeEval = null;
@@ -15438,7 +15523,7 @@ export async function runOptimizationMVP(options = {}) {
               const sign = ((iter + i) % 2 === 0) ? 1 : -1;
               return v + sign * highViolJitterScale * scale;
             });
-            currentX = clampToBounds(restartX);
+            currentX = discrete ? discrete.project(clampToBounds(restartX)) : clampToBounds(restartX);
             applyXToDesignState(currentX);
             lmDamp = Math.max(1e-3, lmDamp);
             mu = Math.max(1, mu * 0.5);
@@ -15704,6 +15789,32 @@ export async function runOptimizationMVP(options = {}) {
         }
       }
 
+
+      // Verify the precise saved combination against the current material
+      // and apertures before touching the persisted project.
+      if (discrete && shouldStopKKT() && enforceRequiredLimits && !getBestScoreEvalSoFar()?.feasible)
+        return {ok:true,aborted:true,feasible:false,method:constrainedMethod,iterations:completedIterations,
+          reason:'停止しました。必須制約を満たす候補がないため設計を維持しました。 / Stopped before finding a feasible point.'};
+      if (discrete && !shouldStopKKT()) {
+        const selected=getBestScoreEvalSoFar();
+        if (!selected?.blocksSnapshot || (enforceRequiredLimits && !selected.feasible))
+          return {ok:false,method:constrainedMethod,reason:'必須制約を満たす許容値が見つかりません。 / No feasible combination found.'};
+        checkAllowedSnapshot(selected.blocksSnapshot,selected.assemblySnapshot);
+        restoreGroupsByConfigId(groupsByConfigId,snapshotGroupsByConfigId(selected.blocksSnapshot));
+        if (selected.assemblySnapshot) restoreAssemblyByConfigId(assemblyByConfigId,selected.assemblySnapshot);
+        const point=varIds.map(id=>Number(getJointCurrentValue(jointState,id)));
+        applyXToDesignState(point);
+        if (autoRadii && !stageApertures()) throw Error('Unable to verify apertures / 自動開口を検証できません。');
+        const verified=await evalSQPAtXStrict(point);
+        if (!Number.isFinite(verified.requirementScore) || (enforceRequiredLimits && !verified.feasible)
+            || !verified.residuals.every(v=>Number.isFinite(v) && Math.abs(v)<1e8))
+          throw Error('Unable to verify allowed values / 許容値を検証できません。');
+        checkAllowedSnapshot();
+        bestX=bestScoreXSnapshot=point;
+        bestEval=bestScoreEval=snapshotAppliedDesign(kktEvaluationToComposite(verified));
+        bestScore=bestEval.score;
+        countKkt('discreteFinalChecks');
+      }
       const totalImprovement = initialScore - bestScore;
       const improvementPercent = (totalImprovement / Math.max(1e-10, initialScore)) * 100;
       const t1 = nowMs();
@@ -15724,6 +15835,7 @@ export async function runOptimizationMVP(options = {}) {
           } catch (_) {}
         }
       } catch (e) {
+        if (discrete) throw e;
         console.error(`[${constrainedLabel}] Error restoring/persisting best state:`, e);
       }
 
@@ -15926,9 +16038,12 @@ export async function runOptimizationMVP(options = {}) {
         // Stop was requested mid-Jacobian. Restore/persist the best snapshot before
         // returning so the host optical system and requirement tables stay aligned.
         let stoppedFinalEval = getBestScoreEvalSoFar() || getBestEvalSoFar();
+        if (hasDiscrete && (!stoppedFinalEval || (enforceRequiredLimits && !stoppedFinalEval.feasible)))
+          return {ok:true,aborted:true,feasible:false,method:constrainedMethod,iterations:completedIterations,
+            reason:'停止しました。採択可能な候補がないため設計を維持しました。 / No verified combination before Stop.'};
         try {
           stoppedFinalEval = restoreBestStateAndPersist?.(stoppedFinalEval) || stoppedFinalEval;
-        } catch (_) {}
+        } catch (error) { if (hasDiscrete) throw error; }
         const stoppedBestScore = Number.isFinite(stoppedFinalEval?.score) ? stoppedFinalEval.score : bestScore;
         const emergencyStoppedUiSnapshot = buildOptimizerResultSnapshotForUi() || __lastOptimizerResultSnapshotForUi || {};
         return {

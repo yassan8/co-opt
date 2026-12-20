@@ -60,6 +60,14 @@
   font-family:var(--di-ui-font,system-ui);
 }
 .lens-constraints .lens-sheet td[aria-readonly=false] {min-width:8em;}
+.lens-constraints .lens-sheet td[data-column="Allowed values"] {
+  min-width:11em;
+  max-width:24em;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  text-align:left;
+}
+.lens-limit-touch fieldset > :last-child {grid-column:1/-1;overflow-wrap:anywhere;}
 .lens-constraints .lens-sheet p[role=alert] {
   position:sticky;
   bottom:0;

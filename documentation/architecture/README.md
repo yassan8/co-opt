@@ -74,7 +74,7 @@ Webの表への共通CSV保存は、入出力を共通化する段階で検討�
 | [通過瞳の精度と速度](surface-v1/transmitted-speed.md) | [共通APIの瞳条件](surface-v1/transmitted-pupil.md)で3構成×8視野。Optilandの独立積分と24/24一致。 | `pupilIntegration` → `pupilAcceleration` → `pupilVerification`。同じ960点で軸外21条件の中央値合計がNative 29.62倍、WASM 33.13倍。 |
 | CLI | `tools/cli/`。設計確認、波面RMS、MTF、自由曲面、19計算器、一覧、24解析、最適化、連続操作。JSON・CSV。AI契約不要。 | オフライン画面での計算から直接APIに移す候補を、処理時間と使用頻度から選ぶ。 |
 | MCP | `tools/mcp/`。CLIと同じ9操作をstdioで提供。指定した設計ディレクトリ内のJSONだけ読み取る。 | 既存のクライアント設定を維持する。新サーバーの起動後に一覧を更新する。 |
-| [スマホ設計・数値制約](phone-design.md) | Webの表示設定、基本レンズ表、[変数の範囲](phone-design.md#lens-limits)、焦点距離。数値での制約指定と結像シミュレーションのSVG原図と拡大。中央のe-SFRを共通Rustで計算。 | Webのタッチ操作と保存後の再評価をCIで確認。実機の操作性も別途確認する。 |
+| [スマホ設計・数値制約](phone-design.md) | Webの表示設定、基本レンズ表、[変数の範囲](phone-design.md#lens-limits)、[許容値リスト](phone-design.md#許容値リスト)、焦点距離。数値での制約指定と結像シミュレーションのSVG原図と拡大。中央のe-SFRを共通Rustで計算。 | Webのタッチ操作と保存後の再評価をCIで確認。実機の操作性も別途確認する。 |
 | [数字照合](../../data/digit-audit.ts) | ［評価・制約］の［その他］から開く。保存値または採択された面の半径と間隔を文字列で点検する。 | [独立試験](../../tests/digit-audit.test.mjs)。メリット関数・勾配には加えない。 |
 | [評価・制約の検証](requirement-validation.md) | 86項目の全3,655組を共通Rustで集計。逐次系の68項目は併用時の微分と採択後の合計も検査。独立検算はOptilandの固定値で61項目を含む80比較。 | 独立照合、内部回帰、定義の異なる参考値を分ける。OpTaliXの生データはローカルに限定する。 |
 | [共通UIと計算経路](execution-ui.md) | 解析24種類、最適化、光学配置、光学諸量。処理別にNative Rust、Rust-WASM、JavaScript、Rayon、Web Workersを表示。 | 画面追加時は計算結果と表示の照合を同じ変更に含める。 |
