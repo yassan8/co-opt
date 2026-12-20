@@ -367,6 +367,10 @@ Specification method:<br>
 <tr><td>3</td><td>REQMATH</td><td>1 × 2 (operator *)</td><td>mm·°</td></tr>
 </tbody></table></div>
 <p>For <a href="https://iodc.info/2026/09/the-2027-iodc-shafer-cup-competition/">IODC 2027</a>, use this paraxial product as a design estimate. Check the real-ray aperture and performance throughout the field separately. A fixed field-angle table keeps HFOV constant when lens parameters change.</p>
+<h3 id="reay">REAY — Real ray Y (mm)</h3>
+<p>Choose Apertures and pupils. Select the surface from S1 through the image, the field and the source row. A blank source selects the primary wavelength. REAY aims at a physical stop point and returns the signed local Y coordinate on the selected surface.</p>
+<p>Enter X and Y offsets from the stop center divided by the clear radius. Use (0, 0) for the center, (0, 1) for the upper rim and (0, −1) for the lower rim. A point outside the disk, clipping, a disabled source or field, or failed aiming leaves the measurement invalid. The ray must reach both the stop and the selected surface. Later clipping is outside this measurement.</p>
+<p>For an axial object at infinity, set rows 1 and 2 to REAY at S1 for opposite rims at the same wavelength. Row 3 uses REQMATH to subtract row 2 from row 1. Row 4 uses HFOV. Row 5 multiplies rows 3 and 4 with REQMATH to give mm·°. Check the comparison assigned to each intermediate row as it also contributes to the merit function.</p>
 <h2 id="s7-7">Operands: ENPP and ENPM</h2>
 <h3>ENPP Entrance Pupil Position</h3>
 <p>Entrance pupil position (mm)</p>

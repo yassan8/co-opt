@@ -401,18 +401,19 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     notes: "OPDの有効点で最大8次までフィットします。欠測点は除外します。\n\n単位は waves または um。番号0はピストン・傾きを除いた全係数の二乗和平方根です。N1〜N37はNoll順です。数字だけの1〜37は従来のco-opt順（各次数で |m| の小さい順、同じ |m| では負、正の順）です。N4も4もデフォーカスです。"
   },
   
-  // ===== Other Operands (未実装/非表示) =====
   "REAY": {
-    name: "REAY",
-    description: "Real Ray Y-coordinate",
+    name: "Real ray Y (mm)",
+    description: "Aim at a normalized point on the physical stop and return the local ray height in mm.",
     parameters: [
-      { key: "param1", label: "Surface" },
-      { key: "param2", label: "Pupil X" },
-      { key: "param3", label: "Pupil Y" },
-      { key: "param4", label: "Field" }
+      { key: "param1", label: "Surface", description: "Surface number from S1 to the image" },
+      { key: "param2", label: "Stop X / R" },
+      { key: "param3", label: "Stop Y / R" },
+      { key: "param4", label: "Field idx", description: "Object row (1-based, default 1)" },
+      { key: "param5", label: "λ idx", description: "Source row (1-based, blank=Primary)" }
     ],
-    notes: "Traces a real ray and returns the Y-coordinate at the specified surface. Useful for controlling ray positions."
+    notes: "物理絞りの中心を (0, 0)、上端を (0, 1)、下端を (0, −1) として実光線を照準し、指定面の局所Y座標を mm で返します。絞りと指定面の両方に到達する必要があります。遮光や照準失敗は評価不能です。"
   },
+  // ===== Other Operands (未実装/非表示) =====
   "RSCE": {
     name: "RSCE",
     description: "Ray Surface to Surface Distance",
@@ -761,7 +762,7 @@ export const OPERAND_GROUPS: {ja:string; en:string; keys:string[]}[] = [
   {ja:'焦点・倍率・画角', en:'Focus, magnification and field', keys:[
     'FL','EFL','EFFL','BFL','PP1','PP2','PMAG','HFOV','IMD','OBJD','TSL']},
   {ja:'開口・瞳', en:'Apertures and pupils', keys:[
-    'FNO_OBJ','FNO_IMG','FNO_WRK','NA_OBJ','NA_IMG','ENPD','ENPP','ENPM','EXPD','EXPP','BEXP']},
+    'FNO_OBJ','FNO_IMG','FNO_WRK','NA_OBJ','NA_IMG','ENPD','ENPP','ENPM','EXPD','EXPP','BEXP','REAY']},
   {ja:'曲率・厚さ・間隔', en:'Curvature, thickness and spacing', keys:[
     'RADI','RADI_ALL','CTCT','THIC','EDGE','ALL_EDGE_ELEMENT','SDIST','GAP','EDGE_AIR','ALL_EDGE_AIR']},
   {ja:'スポット・波面・MTF', en:'Spot, wavefront and MTF', keys:[

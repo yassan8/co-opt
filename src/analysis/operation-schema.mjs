@@ -56,7 +56,7 @@ const surfaceRequest=z.strictObject({
     radialVariable:z.enum(['squaredRadius','radius']).describe('Integration coordinate in transmitted mode. Both use physical area weights.')}).partial().optional(),
   pupilRadiusMm:positive.optional(),radiusMm:positive.optional(),centerMm:vec2.optional(),
   originZMm:z.number().optional(),detectorZMm:z.number().optional(),
-  pupilPose:dict.optional(),detectorPose:dict.optional(),stopSurfaceId:z.string().optional(),stopCenterMm:vec2.optional(),
+  pupilPose:dict.optional(),detectorPose:dict.optional(),stopSurfaceId:z.string().optional(),stopCenterMm:vec2.optional(),stopXY:vec2.optional(),
   samplingTarget:z.string().max(64).optional(),pupilSamplingMode:z.enum(['entrance','stop']).optional(),
   derivatives:z.boolean().optional(),includeReference:z.boolean().optional(),geometricChief:z.boolean().optional(),
   spotReference:z.enum(['chief','centroid']).optional(),returnRays:z.boolean().optional(),

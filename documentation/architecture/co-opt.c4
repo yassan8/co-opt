@@ -637,7 +637,7 @@ model {
       description '処方、波長、視野、絞りと像面。要件ごとに単位と許容差を決める。'
     }
     task kernel '共通のRust計算' {
-      description '瞳と光線束を一括追跡。分岐は検出条件を固定してMTFの複数周波数を一括評価。2光路は同一座標を照準し、伝搬と格子による位相差から帯域P-Vと分光重み付きRMSを求める。'
+      description 'REAYは物理絞りを照準して指定面でのY座標を求め、REQMATHは候補ごとに再評価。瞳と光線束を一括追跡。分岐は検出条件を固定してMTFの複数周波数を一括評価。2光路は同一座標を照準し、伝搬と格子による位相差から帯域P-Vと分光重み付きRMSを求める。'
     }
     task browser 'Web' {
       technology 'Rust-WASM'
@@ -647,11 +647,11 @@ model {
       technology 'Native Rust / Rayon'
       description 'WindowsとMac arm64のWebViewから計算。光学WASMの読み込みを禁止。'
     }
-    verified regression '85項目の回帰試験' {
-      description '全3,570組で重み付き寄与・残差・等式の両側を個別計算と照合。分岐・接続・検出器は専用の処方。無効値をゼロにしない。'
+    verified regression '86項目の回帰試験' {
+      description '全3,655組で重み付き寄与・残差・等式の両側を個別計算と照合。分岐・接続・検出器は専用の処方。無効値をゼロにしない。'
     }
-    task mixed '67項目を併用した最適化' {
-      description 'F2の単一処方でスポットと屈折力の自動微分、差分、行参照、採択後の合計を照合。Webでは2,211組をKKT-SQPとAL-GNで各1反復。'
+    task mixed '68項目を併用した最適化' {
+      description 'F2の単一処方でスポットと屈折力の自動微分、差分、行参照、採択後の合計を照合。Webでは2,278組をKKT-SQPとAL-GNで各1反復。'
     }
     source optiland 'Optiland 0.6.3' {
       description '実光線と近軸量から独立に再計算し、61項目を含む80比較の参照値を固定。'
@@ -1046,7 +1046,7 @@ model {
       description 'Windowsの24解析でNative Rust、うち5解析でRayonを観測。Tauriから直接実行。MCP中継は不要。'
     }
     verified testing '08・09　回帰試験と配布' {
-      description '85項目を内部検査。61項目はOptiland固定値とも照合。ActionsでWeb、Windows x64、Mac arm64を検証。'
+      description '86項目を内部検査。61項目はOptiland固定値とも照合。ActionsでWeb、Windows x64、Mac arm64を検証。'
     }
     review browsers '一部はブラウザーが必要' {
       description '19計算器は直接実行。通常の24解析・最適化・連続操作は同梱画面を使用。surfaceV1の専用要求は直接処理。'
@@ -1055,7 +1055,7 @@ model {
       description '探索制御と再追跡の判断は主にTypeScript。共通Rustは複数箇所。Windowsでは球面の照準・追跡・微分と複素FFTにGPUを選択できる。'
     }
     review coverage '比較範囲に限りがある' {
-      description '残る24項目は専用検算。ネイティブ型から生成する契約は波面RMS。全操作の単位・既定値・計算経路の同等性は未確認。'
+      description '残る25項目は専用検算。ネイティブ型から生成する契約は波面RMS。全操作の単位・既定値・計算経路の同等性は未確認。'
     }
     task shared '02・07　共通ジョブ' {
       description '保存モデルから同じ条件を解決し、画面なしで一括実行。結果に実行先・単位・診断を記録する。'
@@ -1596,7 +1596,7 @@ views {
   }
   view requirementPath of merit {
     title '02・08｜評価・制約と外部ソフトの照合'
-    description '85項目をWebとNativeで検証。共通Rustで制約の判定と一括集計、同軸球面系で主光線の高速照準を行います。波面はOptilandの実光線から再構成し、半画角・屈折力・像面・分岐光路・位相・カメラ・式の24項目は個別に検査します。'
+    description 'WebとNativeの試験対象は86項目。共通Rustで制約の判定と一括集計、同軸球面系で主光線の高速照準を行います。波面はOptilandの実光線から再構成し、実光線高さ・半画角・屈折力・像面・分岐光路・位相・カメラ・式の25項目は個別に検査します。'
     autoLayout TopBottom 34 27
     rank same { browser, host }
     rank same { regression, mixed, optiland, external }

@@ -1,6 +1,6 @@
 import {isZoneMetric,zoneMetrics} from '../../data/zone-operands';
-import {resolveSequentialRequest as resolveZone} from '../../src/analysis/surface-model.mjs';
-import {invokeSurfaceSync as invokeZone} from '../../src/analysis/surface-kernel.mjs';
+import {resolveRealRay,resolveSequentialRequest as resolveZone} from '../../src/analysis/surface-model.mjs';
+import {invokeSurfaceSync} from '../../src/analysis/surface-kernel.mjs';
 import { evaluateSurfaceSpot, surfaceSpotRequest, usesSurfaceSpot } from '../../src/analysis/surface-spot.mjs';
 import { opticalWorkersEnabled } from '../../src/shared/optical-worker-mode';
 import { hasOpticalHost } from '../../src/desktop/ipc/optical-invoke';
@@ -1883,6 +1883,26 @@ class MeritFunctionEditor {
         return { total: totalMerit, terms };
     }
 
+    realRayY(operand:any, rows:any[]):number {
+        const {source,object}=this.getConfigTablesByConfigId(operand.configId,{preferConfigTables:true});
+        const wave=String(operand.param5??'').trim();
+        const line=source?.[Number(wave)-1];
+        if (wave && (!Number.isInteger(Number(wave))||!line||line.enabled===false))
+            throw Error('REAY requires an enabled source row');
+        const request=resolveRealRay({config:{source,object},rows},{
+            surfaceIndex:Number(operand.param1),
+            stopXY:[Number(operand.param2??0),Number(operand.param3??0)],
+            fieldNumber:Number(String(operand.param4??'').trim()||1),
+            wavelengthNm:wave?Number(line.wavelength)*1000:undefined,
+        },getRefractiveIndex);
+        const {result,backend}=invokeSurfaceSync(request,requirementWasm());
+        const y=result.rows.find((r:any)=>r.id==='yMm')?.value;
+        if (!Number.isFinite(y)) throw Error('Missing real-ray intercept');
+        usedRequirementKernel('REAY');
+        this.executionOwner?.response?.('Real ray',{backend});
+        return y;
+    }
+
     // The value and the SQP Jacobian use the same prescription, catalog
     // wavelength, physical aperture, and choice of moving or fixed radii.
     powerOperand(operand:any, opticalSystemData:any[], names:string[] = []) {
@@ -1913,7 +1933,7 @@ class MeritFunctionEditor {
         const pair=isolated?request.surfaces.slice(i,i+2):[];
         const variables=isolated?names.filter(key=>pair.some(face=>key.startsWith(face.surfaceId+'.'))):names;
         if(variables.length)request.gradient={mode:'adRequired',variables};
-        const {result,backend}=invokeZone(request,requirementWasm());
+        const {result,backend}=invokeSurfaceSync(request,requirementWasm());
         const row=result.rows.find((r:any)=>r.id===metric.measure);
         if(!Number.isFinite(row?.value)) throw Error('Invalid zone power');
         const cols=names.map(key=>variables.indexOf(key));
@@ -2044,6 +2064,7 @@ class MeritFunctionEditor {
                 return this.calculateSeidelTotal(operand, opticalSystemData, 'TCA');
 
             case 'REAY':
+                return this.realRayY(operand,opticalSystemData);
             case 'RSCE':
             case 'TRAC':
                 return 0;

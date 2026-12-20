@@ -1,3 +1,6 @@
+#[path = "optimizer_real_ray.rs"]
+mod real_ray;
+
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -3076,8 +3079,8 @@ fn evaluate_operand_value(
         "TOT_LCA" => native_seidel_operand(rows, source_rows, object_rows, req, "lca"),
         "TOT_TCA" => native_seidel_operand(rows, source_rows, object_rows, req, "tca"),
 
-        // Operands that TS returns 0 for
-        "REAY" | "RSCE" | "TRAC" => Some(0.0),
+        "REAY" => real_ray::real_y(rows,source_rows,object_rows,req),
+        "RSCE" | "TRAC" => Some(0.0),
 
         _ => None,
     }

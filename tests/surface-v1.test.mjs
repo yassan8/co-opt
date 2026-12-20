@@ -1259,3 +1259,33 @@ test('multi-zone scalar lens, image and defocus powers follow saved distances an
   model.project.configurations.configurations[0].opticalSubsystems[0].rows[2].thickness=50-2/nd;
   close(await scalar('defocus','defocusDptr'),0);
 });
+
+test('physical-stop ray coordinates use real Snell angles at each wavelength and fail on clipping',async()=>{
+  const model=read(cooke);
+  const config=model.configurations.configurations[0];
+  const rows=[['Object','AIR','INF',15],['','N-BK7',8,8],['Stop','N-BK7',4,4],['Image','AIR',0,15]]
+    .map(([kind,material,thickness,semidia],id)=>({id,'object type':kind,material,thickness,semidia,radius:'INF',surfType:'Spherical'}));
+  config.opticalSubsystems[0].rows=rows;
+  config.object=config.fieldSets[0].rows=model.object=[{position:'Angle',xHeightAngle:0,yHeightAngle:0},{position:'Angle',xHeightAngle:0,yHeightAngle:10}];
+  const q={op:'rayCoordinate',surfaceIndex:1,fieldNumber:2,wavelengthNm:587.5618,stopXY:[0,1]};
+  // Fixed N-BK7 indices, rounded to five decimal places.
+  for (const [wave,n] of [[587.5618,1.51680],[486.1327,1.52238]]) {
+    const {result,conditions}=await run(model,{...q,wavelengthNm:wave});
+    const direction=Math.asin(Math.sin(Math.PI/18)/n);
+    close(row(result,'yMm').value,4-8*Math.tan(direction),5e-6);
+    close(row(result,'stopYMm').value,4);
+    assert.ok(result.stopMissMm<1e-10);
+    assert.equal(conditions.resolved.pupilRule.domain,'stop');
+  }
+  const get=async extra=>row((await run(model,{...q,fieldNumber:1,...extra})).result,'yMm').value;
+  close(await get({stopXY:[0,-1]}),-4);
+  close(await get({stopXY:[0,0]}),0);
+  close(await get({stopXY:[0.6,0.8],surfaceIndex:2}),3.2);
+  await assert.rejects(()=>get({stopXY:[0.1,1]}),/stop coordinates/);
+  await assert.rejects(()=>get({fieldNumber:10}),/field number/);
+  await assert.rejects(()=>get({pupilRadiusMm:2}),/rayCoordinate/);
+  rows[1].semidia=2;
+  await assert.rejects(()=>get({}),/BLOCKED_RAY/);
+  rows[2]['object type']='';
+  await assert.rejects(()=>get({}),/physical stop/);
+});

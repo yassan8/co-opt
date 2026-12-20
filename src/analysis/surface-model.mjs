@@ -253,10 +253,38 @@ function rawThickness(raw,q) {
   };
   return {...q,front:face(q.frontId),back:face(q.backId)};
 }
+// Resolve both saved snapshots and live trials with exactly the same physical
+// stop. An entrance-pupil estimate must never be substituted for its radius.
+export function resolveRealRay({config,rows},conditions,getRefractiveIndex) {
+  const {fieldNumber=1,surfaceIndex,stopXY,wavelengthNm,gradient}=conditions;
+  if (!Number.isInteger(surfaceIndex)||surfaceIndex<1||surfaceIndex>=rows.length)
+    throw Error('Select a real-ray surface from S1 through the image');
+  if (!Number.isInteger(fieldNumber)||fieldNumber<1) throw Error('Choose an enabled field');
+  if (!Array.isArray(stopXY)||stopXY.length!==2||!stopXY.every(Number.isFinite)||
+      Math.hypot(...stopXY)>1+2*Number.EPSILON) throw Error('Invalid normalized stop coordinates');
+  const stops=rows.slice(1,-1).filter(isStopRow);
+  if (stops.length!==1) throw Error('REAY requires exactly one physical stop');
+  const stop=stops[0],stopSurfaceId=surfaceKey(stop,rows.indexOf(stop));
+  const ap=aperture(stop,stopSurfaceId);
+  if (!ap) throw Error('REAY requires a finite physical stop radius');
+  return resolveSequentialRequest({config,rows},{
+    version:1,op:'rayCoordinate',fieldNumber,surfaceIndex,stopXY,wavelengthNm,gradient,
+    stopSurfaceId,stopCenterMm:ap.centerMm,pupilRadiusMm:ap.outerRadiusMm,
+    pupilRule:{...defaultRule,domain:'stop'},
+  },getRefractiveIndex);
+}
+
 // Resolve a snapshot. All ray aiming, sag, moments, derivatives and SQP are
 // performed by the shared Rust entry point, including during UI previews.
 export async function resolveSurfaceRequest(source,conditions) {
   const {config,raw,saved,rows}=source;
+  if (conditions.op==='rayCoordinate') {
+    const allowed=['op','version','configurationId','fieldNumber','surfaceIndex','stopXY','wavelengthNm','gradient'];
+    if(raw || Object.keys(conditions).some(k=>!allowed.includes(k)))
+      throw Error('rayCoordinate requires a sequential configuration, one field and one wavelength');
+    const {getRefractiveIndex}=await import('../../raytracing/core/ray-paraxial.ts');
+    return resolveRealRay(source,conditions,getRefractiveIndex);
+  }
   if (conditions.op==='zonePower') {
     const controls=['op','version','surfaceId','surfaceIndex','powerMode','powerReference','zoneId','innerMm','outerMm',
       'rings','profileSamples','pointTarget','launchZMm','fit','wavelengthNm','gradient','configurationId'];

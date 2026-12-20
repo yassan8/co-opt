@@ -588,7 +588,8 @@ const NATIVE_OPTIMIZER_REQUIREMENT_OPERANDS = new Set([
     'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT', 'SPOT_SIZE_CURRENT',
     'TA_RMS_UM',
     'TOT3_SPH', 'TOT3_COMA', 'TOT3_ASTI', 'TOT3_FCUR', 'TOT3_DIST', 'TOT_LCA', 'TOT_TCA',
-  'REAY', 'RSCE', 'TRAC'
+  // Evaluate REAY through the shared physical-stop adapter on every trial.
+  'RSCE', 'TRAC'
 ]);
 
 function isNativeOptimizerRequirementOperand(operand) {
@@ -5645,10 +5646,18 @@ export async function runOptimizationMVP(options = {}) {
   const commonSpots = hasFreeform || (activeRequirementRows.some(r=>r.enabled!==false &&
     ['SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT','SPOT_SIZE_CURRENT'].includes(r.operand)) &&
     systemConfigForRoute?.configurations?.some(c=>usesSurfaceSpot(primaryTraceRows(c) ?? c.opticalSystem,c.object)));
+  // A blocked REAY candidate can be backtracked even on a conventional
+  // prescription with no spot operand. Invalid input is never a rejected probe.
+  const realRayTrials = activeRequirementRows.some(r=>r.enabled!==false && r.operand==='REAY' && Number(r.weight??1)>0);
+  const untraceableTrial = (error:unknown) => {
+    const code=(error as {diagnostic?:{code?:string}})?.diagnostic?.code;
+    return (commonSpots || realRayTrials) && (rejectedSpotTrial(error) ||
+      (realRayTrials && (code==='BLOCKED_RAY' || code==='RAY_MISSED')));
+  };
   if (hasFreeform) {
     // The shared solver calls the full surface kernel for each candidate.
     // Never pass a versioned row to an optimizer that only knows a radius.
-    const supported = new Set<string>([...primaryMetricKeys, ...zoneKeys, 'HFOV', 'REQMATH', 'SPOT_SIZE_ANNULAR',
+    const supported = new Set<string>([...primaryMetricKeys, ...zoneKeys, 'HFOV', 'REAY', 'REQMATH', 'SPOT_SIZE_ANNULAR',
       'SPOT_SIZE_RECT', 'SPOT_SIZE_CURRENT', 'THIC', 'SDIST', 'CTCT']);
     const unsupported = activeRequirementRows.filter(r => r?.enabled !== false && Number(r?.weight ?? 1)>0 &&
       (r.configId == null || r.configId === '' || surfaceConfigs.some(c => String(c.id)===String(r.configId)) ||
@@ -7456,7 +7465,7 @@ export async function runOptimizationMVP(options = {}) {
     return best.state;
   };
   const rejectOpticalProbe = (error: unknown) => {
-    if (!commonSpots || !rejectedSpotTrial(error) || shouldStop?.()) return false;
+    if (!untraceableTrial(error) || shouldStop?.()) return false;
     bumpOptimizerProfileCount('untraceableProbes');
     if (__profile) __profile.lastRejectedSpot = (error as any).diagnostic;
     return true;
@@ -9724,7 +9733,7 @@ export async function runOptimizationMVP(options = {}) {
       const hasArithmetic = expandedRequirements.some(r => r.operand === 'REQMATH');
       const directLimits = residualItems.filter(it=>isRequirementLimit(it.req));
       const limitInputs = hasArithmetic ? constraintInputs(residualItems,isRequirementLimit) : directLimits;
-      const usesFieldTable = expandedRequirements.some(r => r.operand === 'HFOV');
+      const usesFieldTable = expandedRequirements.some(r => r.operand === 'HFOV' || r.operand === 'REAY');
       const kktApproxEvalCacheEnabled = !escapeCount && !enforceRequiredLimits && !hasArithmetic && !usesFieldTable
         && opts?.kktApproxEvalCache === true;
       const kktApproxEvalCacheMax = Number.isFinite(Number(opts?.kktApproxEvalCacheMax))
@@ -10780,7 +10789,7 @@ export async function runOptimizationMVP(options = {}) {
       // the accepted state, a derivative or the final check remains an error.
       const tryOpticalStep = async <T>(evaluate: () => Promise<T>): Promise<T | null> => {
         try { return await evaluate(); } catch (error) {
-          if (!commonSpots || !rejectedSpotTrial(error) || shouldStopKKT()) throw error;
+          if (!untraceableTrial(error) || shouldStopKKT()) throw error;
           bumpOptimizerProfileCount('kktUntraceableTrials');
           if ((error as any).diagnostic?.code === 'REFERENCE_UNAVAILABLE') checkReferences = true;
           if (__profile) __profile.lastRejectedSpot = (error as any).diagnostic;
@@ -11876,7 +11885,7 @@ export async function runOptimizationMVP(options = {}) {
         const moved = projected.some((v, i) => v !== initialX[i]);
         let projectionError: unknown;
         let initialBase = await evalSQPAtX(initialX).catch(error => {
-          if (!moved || !commonSpots || !rejectedSpotTrial(error) || shouldStopKKT()) throw error;
+          if (!moved || !untraceableTrial(error) || shouldStopKKT()) throw error;
           projectionError = error;
           bumpOptimizerProfileCount('kktUntraceableProjection');
           if (__profile) __profile.lastRejectedSpot = error.diagnostic;
@@ -14411,7 +14420,7 @@ export async function runOptimizationMVP(options = {}) {
         };
         // A valid design may be very close to the edge of the clear pupil.
         // Try smaller steps only while all projected candidates are blocked.
-        const edgeSteps = useKktSqp && commonSpots && preFeasible && opts?.kktSqpLineSearchMaxBacktrack == null;
+        const edgeSteps = useKktSqp && (commonSpots || realRayTrials) && preFeasible && opts?.kktSqpLineSearchMaxBacktrack == null;
         const searchCount = edgeSteps ? Math.min(lineSearchMaxBacktrack, Math.max(backtrackLimit,12)) : backtrackLimit;
         let blockedTrials = 0;
         for (const alpha of factors(run, searchCount, kktSqpStepLookahead, () => accepted, () => allowSqpLookahead)) {

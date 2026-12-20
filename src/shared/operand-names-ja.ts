@@ -42,7 +42,7 @@ export const operandNamesJa: Record<string,string> = {
   "CRA_DEG": "像面での主光線角（度）",
   "OPD_RMS_WAVES": "波面RMS（波長単位）",
   "ZERN_COEFF": "ゼルニケ係数（Noll順）",
-  "REAY": "実光線のY座標",
+  "REAY": "実光線のY座標（mm）",
   "RSCE": "光線の面間距離",
   "TRAC": "横光線収差",
   "DIST": "歪曲率（%）",

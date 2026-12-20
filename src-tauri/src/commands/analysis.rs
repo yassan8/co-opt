@@ -2761,7 +2761,7 @@ fn calculate_refractive_index_schott(
     }
 }
 
-fn get_refractive_index_for_wavelength(row: &Value, wavelength_um: f64) -> f64 {
+pub(super) fn get_refractive_index_for_wavelength(row: &Value, wavelength_um: f64) -> f64 {
     let Some(obj) = row.as_object() else {
         return 1.0;
     };

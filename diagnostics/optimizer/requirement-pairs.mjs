@@ -1,5 +1,5 @@
 // Offline stress test of the production Web bundle. The default test
-// suite covers all 85 scalar scores and one mixed sequential prescription.
+// suite covers all 86 scalar scores and one mixed sequential prescription.
 import {createHash} from 'node:crypto';
 import {appendFileSync,mkdirSync,mkdtempSync,readFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
@@ -19,10 +19,11 @@ const sha=file=>createHash('sha256').update(readFileSync(file)).digest('hex');
 const input='Examples/Double Gauss F2 Reference Start.json';
 const model=JSON.parse(readFileSync(input,'utf8'));
 const michelson=JSON.parse(readFileSync('Examples/Michelson_Interferometer.json','utf8'));
+const pairCount=68*67/2;
 const first=Number(args.first);
-const count=args.count===undefined?2212-first:Number(args.count);
-if (!Number.isInteger(first)||first<1||!Number.isInteger(count)||count<1||first+count>2212) {
-  throw Error('Choose a 1-based range within 1..2211');
+const count=args.count===undefined?pairCount+1-first:Number(args.count);
+if (!Number.isInteger(first)||first<1||!Number.isInteger(count)||count<1||first+count>pairCount+1) {
+  throw Error('Choose a 1-based range within 1..'+pairCount);
 }
 const hashes={model:sha(input),index:sha(join(root,'index.html')),wasm:sha(join(root,'rust-wasm/pkg/surface_origins_bg.wasm'))};
 mkdirSync('.tmp',{recursive:true});
@@ -52,7 +53,7 @@ async function runGroup(method,offset,size) {
       cases=reference.cases;
       const names=Object.keys(cases);
       pairs=names.flatMap((a,i)=>names.slice(i+1).map((b,j)=>({names:[a,b],serial:i*names.length+i+1+j})));
-      if (pairs.length!==2211) throw Error('Review the sequential operand list');
+      if (pairs.length!==pairCount) throw Error('Review the sequential operand list');
     }
     for (let i=offset;i<offset+size;i++) {
       const {names,serial}=pairs[i];

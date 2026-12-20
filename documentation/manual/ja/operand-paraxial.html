@@ -367,6 +367,18 @@ FIR</code></pre>
 <tr><td>3</td><td>REQMATH</td><td>1 × 2（演算子は *）</td><td>mm·°</td></tr>
 </tbody></table></div>
 <p><a href="https://iodc.info/2026/09/the-2027-iodc-shafer-cup-competition/">IODC 2027</a>の検討では、この積は近軸入射瞳径による目安です。実光線で決まる有効口径や全画角での性能は別に確認してください。角度指定ではレンズを変えてもHFOVは一定です。</p>
+<h3 id="reay">REAY 実光線のY座標（mm）</h3>
+<p>「評価・制約」の「開口・瞳」で指定します。視野と波長を選び、物理絞り上の点に光線を照準します。球面や屈折面を通るため、第1面の座標と絞り上の座標は一般に異なります。結果は指定面の局所座標です。</p>
+<p>面には S1 から像面までの面番号を指定します。絞り中心からの変位を開口半径で割った値を X、Y に入力します。中心は (0, 0)、上端は (0, 1)、下端は (0, −1) です。円の外側、途中での遮光、無効な視野や波長、照準失敗は評価不能です。</p>
+<p>実入射径を求める例では、無限遠の軸上視野を選び、波長をそろえます。中間行にも独立した比較条件があるので、その行に課す条件を確認してください。</p>
+<div class="table-wrap"><table><thead><tr><th>行</th><th>制約</th><th>指定</th><th>単位</th></tr></thead><tbody>
+<tr><td>1</td><td>REAY</td><td>S1、上端 (0, 1)</td><td>mm</td></tr>
+<tr><td>2</td><td>REAY</td><td>S1、下端 (0, −1)</td><td>mm</td></tr>
+<tr><td>3</td><td>REQMATH</td><td>行1 − 行2</td><td>mm</td></tr>
+<tr><td>4</td><td>HFOV</td><td>有効な全視野の最大半画角</td><td>°</td></tr>
+<tr><td>5</td><td>REQMATH</td><td>行3 × 行4（演算子は *）</td><td>mm·°</td></tr>
+</tbody></table></div>
+<p>指定面が絞りより手前でも絞りへの到達を確認します。指定面と絞りの両方を通過した後の遮光は、この測定の対象外です。</p>
 <h2 id="s7-7">評価項目 ENPP と ENPM</h2>
 <h3>ENPP Entrance Pupil Position</h3>
 <p>入射瞳の位置をmm単位で求めます。</p>

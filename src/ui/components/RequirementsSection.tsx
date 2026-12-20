@@ -192,6 +192,7 @@ const getOperandDefaults = (operand: string, row: RequirementRow): RequirementRo
   if (operand === 'TA_RMS_UM') return { param1: '', param2: '1', param3: '', param4: '' };
   if (operand === 'OPD_RMS_WAVES') return { param1: '', param2: '1', param3: '', param4: '' };
   if (operand === 'ZERN_COEFF') return { param1: '', param2: '1', param3: '', param4: '', param5: '0' };
+  if (operand === 'REAY') return {param1:'1',param2:'0',param3:'1',param4:'1',param5:'',fieldScope:'1',wavelengthScope:'PRIMARY'};
   if (operand === 'CRA_DEG') return { param1: '1', param2: '', param3: '', param4: '', param5: '' };
   if (operand === 'SDIST') {
     const surfaces = getSurfaceOptions(row, false, true);
@@ -606,6 +607,9 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     const key = String(parameter?.key ?? '').trim();
     const label = String(parameter?.label ?? '').trim();
     const description = String(parameter?.description ?? '');
+    if (operand==='REAY' && key==='param1') return getOpticalRows(row.configId).slice(1).map((s,i)=>({
+      value:String(i+1),label:'S'+(i+1)+(s?.comment?' · '+s.comment:'')
+    }));
     const connected=connectedRequirementOptions(row,key);
     if(connected) return connected;
     if (isZoneMetric(operand)) {

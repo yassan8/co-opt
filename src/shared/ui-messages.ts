@@ -459,6 +459,8 @@ export const uiMessages: Record<string, string> = {
   "MTF Type": "MTFの種類",
   "n (Noll)": "項番号（Noll順）",
   "Op": "演算子",
+  "Stop X / R": "絞り X / R",
+  "Stop Y / R": "絞り Y / R",
   "Pupil X": "瞳座標X",
   "Pupil Y": "瞳座標Y",
   "Raynum": "光線数",

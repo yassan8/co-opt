@@ -9,12 +9,12 @@ test('every available design requirement uses the reviewed Web values', async ({
   await page.waitForFunction(()=>!!(window as any).getWASMSystem?.()?.isWASMReady && !!(window as any).meritFunctionEditor);
   const michelson = JSON.parse(readFileSync('Examples/Michelson_Interferometer.json','utf8'));
   const values = await page.evaluate(measureRequirements,michelson);
-  expect(compareRequirements(values, false)).toMatchObject({operands:85,pairs:3570});
+  expect(compareRequirements(values, false)).toMatchObject({operands:86,pairs:3655});
   expect(compareMerit(values)).toMatchObject({operands:61,comparisons:80});
   const model=JSON.parse(readFileSync('Examples/Double Gauss F2 Reference Start.json','utf8'));
   for (const method of ['kkt-sqp','al-gn']) {
     const report=await page.evaluate(measureMixedRequirements,{model,cases:values.cases,method});
-    expect(report.operands).toBe(67);
+    expect(report.operands).toBe(68);
     expect(report.score).toBeCloseTo(report.measured,6);
   }
   // The bound reads the first spot and a thickness. Moving back into the
@@ -107,5 +107,48 @@ test('KKT-SQP re-evaluates ENPD × HFOV using each trial stop',async({page})=>{
   expect(out.counts.REQMATH).toBeGreaterThan(2);
   expect(out.table[2]).toBeCloseTo(2*out.stop*7.4,7);
   expect(out.score).toBeCloseTo(Math.abs(out.table[2]-74),7);
+  expect(out.stop).toBeCloseTo(5,4);
+});
+
+// A planar, unpowered prescription gives an analytic reference and exercises
+// both signs. The lower marginal ray must not become a zero or an absolute value.
+test('REAY re-aims both real stop rims in a nested arithmetic target during KKT-SQP',async({page})=>{
+  const model=JSON.parse(readFileSync('Examples/Cooke Triplet Start.json','utf8'));
+  const config=model.configurations.configurations[0];
+  const optical=config.opticalSubsystems[0].rows;
+  for (const r of optical) delete r.lensCellControls;
+  optical[5].lensCellControls={semidia:{mode:'V'}};
+  const start=Number(optical[5].semidia);
+  const fields=[0,4,-7].map((yHeightAngle,i)=>({id:i+1,enabled:true,position:'Angle',xHeightAngle:0,yHeightAngle}));
+  config.object=model.object=config.fieldSets[0].rows=fields;
+  const base={enabled:true,configId:'1',op:'<=',target:50,tol:0,weight:1,sqpRole:'constraint',
+    fieldScope:'DEFAULT',wavelengthScope:'DEFAULT'};
+  const ray={...base,operand:'REAY',param1:'1',param2:'0',param4:'1',param5:'2'};
+  model.systemRequirements=[
+    {...ray,id:1,param3:'1'},{...ray,id:2,param3:'-1'},
+    {...base,id:3,operand:'REQMATH',param1:'1',param2:'-',param3:'2'},
+    {...base,id:4,operand:'HFOV'},
+    {...base,id:5,operand:'REQMATH',param1:'3',param2:'*',param3:'4',sqpRole:'objective',op:'=',target:70}];
+  await page.goto('./',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>!!(window as any).OptimizationMVP?.run && (window as any).getWASMSystem?.()?.isWASMReady);
+  const out=await page.evaluate(async model=>{
+    const g=window as any;
+    await g.__loadAllDataObjectIntoApp(model,{filename:'real-ray-optimization.json'});
+    g.__cooptRequirementKernels={};
+    const initial=await g.__cooptEvaluateCommittedRequirements(model.systemRequirements);
+    const run=await g.OptimizationMVP.run({method:'kkt-sqp',maxIterations:6,systemRequirementsRows:model.systemRequirements});
+    const stop=g.loadSystemConfigurations().configurations[0].opticalSubsystems[0].rows[5].semidia;
+    const final=await g.__cooptEvaluateCommittedRequirements(model.systemRequirements);
+    return {ok:run.ok,score:run.strictValidation?.score,reason:run.reason,stop,counts:g.__cooptRequirementKernels,
+      initial:initial.map((r:any)=>r.current),table:final.map((r:any)=>r.current)};
+  },model);
+  expect(out.initial[0]).toBeCloseTo(start,8);
+  expect(out.initial[1]).toBeCloseTo(-start,8);
+  expect(out.initial[4]).toBeCloseTo(start*14,7);
+  expect(out.ok).toBe(true);
+  expect(out.counts.REAY).toBeGreaterThan(6);
+  expect(out.table[1]).toBeCloseTo(-out.stop,7);
+  expect(out.table[4]).toBeCloseTo(14*out.stop,7);
+  expect(out.score).toBeCloseTo(Math.abs(out.table[4]-70),7);
   expect(out.stop).toBeCloseTo(5,4);
 });

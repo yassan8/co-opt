@@ -9,7 +9,7 @@ const NATIVE_TOLERANCE_OPERANDS = new Set([
   'PMAG', 'FNO_OBJ', 'FNO_IMG', 'FNO_WRK', 'NA_OBJ', 'NA_IMG', 'EDGE',
   'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT', 'SPOT_SIZE_CURRENT', 'TA_RMS_UM',
   'TOT3_SPH', 'TOT3_COMA', 'TOT3_ASTI', 'TOT3_FCUR', 'TOT3_DIST', 'TOT_LCA', 'TOT_TCA',
-  'REAY', 'RSCE', 'TRAC',
+  'RSCE', 'TRAC',
 ]);
 
 let evaluationQueue: Promise<void> = Promise.resolve();

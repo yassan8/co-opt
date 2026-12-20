@@ -29,6 +29,7 @@ mod phase;
 mod power;
 pub(crate) mod pupil;
 mod q_table;
+mod real_ray;
 mod requirement;
 #[cfg(feature = "native-rayon")]
 pub use requirement::device::{spot_batch, spot_batch_with_trace, SpotCounts, SpotTrace};
@@ -98,7 +99,7 @@ fn dispatch_with_progress(
                 "capabilities", "optimize", "applyParameters", "checkConvergence",
                 "thickness", "manufacturing", "localGeometry", "evalUV",
                 "inspectSystem", "traceWithJacobian", "intersect", "compileShape",
-                "evalXY", "sagMap", "zonePower", "samplePupil", "reduceMetrics"
+                "evalXY", "sagMap", "zonePower", "rayCoordinate", "samplePupil", "reduceMetrics"
             ]
         })),
         "compileShape" | "evalXY" | "evalUV" => shape::api(request),
@@ -110,6 +111,7 @@ fn dispatch_with_progress(
         "sagMap" => sag::api(request),
         "zonePower" => power::api(request),
         "localIntersections" => packed::bundle(request),
+        "rayCoordinate" => real_ray::evaluate(request),
         "spotRequirement" => requirement::evaluate(request),
         "localGeometry" => geometry::api(request),
         "manufacturing" => manufacturing::api(request),
