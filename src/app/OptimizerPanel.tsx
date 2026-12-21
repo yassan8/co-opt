@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { formatRequirementScore as objective } from '../../optimization/requirement-score';
 import { uiText as t } from '../shared/ui-language';
 import { ExecutionPanel } from './ExecutionPanel';
+import { optimizerMethodLabel } from './optimizer-methods';
 import { formatOptimizeElapsed } from './optimize-console-format';
 import { optimizerViewEvent, optimizerStatusEvent } from './mdi-layout';
 import './OptimizerPanel.css';
@@ -46,11 +47,6 @@ function RunTime({ running, elapsed }: Pick<Props, 'running' | 'elapsed'>) {
   return <time title={t('Elapsed')} aria-label={t('Elapsed') + ' ' + text}>{text}</time>;
 }
 
-const names: Record<string, string> = {
-  slsqp: 'SLSQP', 'kkt-sqp': 'KKT-SQP', kkt: 'AL + GN', 'global-sqp': 'SQP + Escape', 'global-al': 'Global AL',
-  'global-lm': 'Global LM', lm: 'LM', cd: 'CD',
-};
-
 export function OptimizerPanel(p: Props) {
   const [compact, setCompact] = useState(false);
   const unmet = p.state === 'done' && p.limitsUnmet;
@@ -79,7 +75,7 @@ export function OptimizerPanel(p: Props) {
     window.frameElement?.dispatchEvent(new CustomEvent(optimizerViewEvent, { bubbles: true, detail: next }));
   };
   const progress = Math.round(p.percent);
-  const method = p.method==='global-search' ? t('Global Search (KKT-SQP)') : p.method==='shape-sqp' ? t('KKT-SQP (coefficient trial)') : names[p.method] || p.method;
+  const method = optimizerMethodLabel(p.method);
   return <div className="analysis-window-page optimize-progress-page" data-analysis-kind="optimize"
     data-optimizer-view={compact ? 'monitor' : 'settings'}>
     <div className="optimize-toolbar">
@@ -92,7 +88,7 @@ export function OptimizerPanel(p: Props) {
         </svg>
         {t(compact ? 'Show settings' : 'Compact monitor')}
       </button>
-      {compact && <span className="optimize-method">{method}<span> · {p.grid} × {p.spokes ?? p.grid}</span></span>}
+      {compact && <span className="optimize-method" title={method}>{method}<span> · {p.grid} × {p.spokes ?? p.grid}</span></span>}
       <div className="optimize-progress-actions">
         <button type="button" className="analysis-window-primary-action" disabled={p.running || p.readOnly}
           data-coopt-action="calculate" onClick={p.onRun}>{t('Run')}</button>

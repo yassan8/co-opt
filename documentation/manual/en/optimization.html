@@ -86,28 +86,28 @@
 <td>Constrained minimization with numerical derivatives, equalities, inequalities and bounds on continuous variables.</td>
 </tr>
 <tr>
-<td><a href="#coefficient-trial">KKT-SQP (coefficient trial)</a></td>
-<td>Mark coefficients with V in the extended data editor to enable this option. Test their effect under separate settings while keeping other lens data fixed. You can apply or discard the result.</td>
-</tr>
-<tr>
 <td>AL + Gauss-Newton</td>
 <td>Extended Lagrange and approximate updates. Check weights and scale.</td>
 </tr>
 <tr>
-<td>Levenberg-Marquardt</td>
+<td>Levenberg-Marquardt (LM)</td>
 <td>Updates to minimize residuals. Dependent on initial values and variable terms.</td>
 </tr>
 <tr>
-<td>Coordinate Descent</td>
+<td>Coordinate Descent (CD)</td>
 <td>Search for variables in different directions. Can be used as a comparison criterion, but becomes slow for large-scale problems.</td>
 </tr>
 <tr>
-<td><a href="#global-search">Global Search (KKT-SQP)</a></td>
-<td>Compare independent local fits, their hard constraints and unmodified merit scores.</td>
+<td><a href="#escape">KKT-SQP (Escape Function)<br>AL + Gauss-Newton (Escape Function)<br>LM (Escape Function)</a></td>
+<td>From round 2, the selected solver adds a penalty near previous solutions. The best score excludes this penalty.</td>
 </tr>
 <tr>
-<td><a href="#escape">SQP, AL and LM with escape</a></td>
-<td>Encourage the search to leave a known minimum.</td>
+<td><a href="#global-search">KKT-SQP (Global Search)</a></td>
+<td>From round 2, try new starting points for KKT-SQP. Compare hard constraints and original scores. This method uses no escape penalty.</td>
+</tr>
+<tr>
+<td><a href="#coefficient-trial">KKT-SQP (coefficient trial)</a></td>
+<td>Mark coefficients with V in the extended data editor to enable this option. Test their effect under separate settings while keeping other lens data fixed. You can apply or discard the result.</td>
 </tr>
 </tbody>
 </table>
@@ -120,10 +120,10 @@
 <p>The Rust solver is adapted from <a href="https://github.com/jacobwilliams/slsqp/tree/e28b14fc48189fd4fce5f359327164fca55b52be">Modern Fortran SLSQP 1.6.0</a>. The distribution includes the <a href="https://github.com/jacobwilliams/slsqp/blob/e28b14fc48189fd4fce5f359327164fca55b52be/LICENSE">upstream and original licenses</a>.</p>
 <h3>After changing a surface</h3>
 <p>Check the saved surface type in the lens data editor. A variable spherical radius carries its bounds to base curvature when a reciprocal interval exists. Toric X and Y radii can vary independently. Select additional variables in the extended editor. Fixed zero departures can give identical results for different surface families with the same base.</p>
-<p>For focal length or F-number limits, enable required constraints in KKT-SQP, SLSQP, Global Search, KKT-SQP with escape, AL + Gauss-Newton or Global AL. Review each field and wavelength. An annular spot operand keeps the ray count from its row regardless of the optimizer grid.</p>
+<p>For focal length or F-number limits, enable required constraints in KKT-SQP, SLSQP, AL + Gauss-Newton, KKT-SQP (Escape Function), AL + Gauss-Newton (Escape Function) or KKT-SQP (Global Search). Review each field and wavelength. An annular spot operand keeps the ray count from its row regardless of the optimizer grid.</p>
 <p><code>AIM_FAILED</code> means the solver could not aim a ray at its requested stop coordinate. The optimizer can retry a projected start or a difference probe. If it stops, check the reported surface and ray, variable bounds, aperture and surface domain. Verify RMS improvement and constraint satisfaction separately. The iteration limit alone does not establish convergence.</p>
 <h3>Reading the iteration count and score</h3>
-<p>Global search counts completed iterations across rounds. Two rounds with a budget of 10 each have a total limit of 20. While a new round explores another solution, compare its current score with the best verified score from the previous rounds. The best score excludes the escape penalty.</p>
+<p>Global Search and the Escape Function methods both start with a local fit. Set Search rounds to at least 2 to try either strategy. The iteration count includes all completed rounds and the current round. Two rounds with a budget of 10 each have a total limit of 20. While a new round explores another solution, compare its current score with the best verified score from the previous rounds. The best score excludes the escape penalty.</p>
 <p>In the Cooke triplet example, the score for coordinate descent combines the spot term with penalties for focal length and f-number. To compare optical performance, check the RMS spot radius and the status of each constraint separately in the requirements table.</p>
 <h3>Acceptance of Stop and Results</h3>
 <p>“Stop” refers to a request to halt, and it may take some time for the current calculation to be reflected after it is completed. After stopping, check which value, Best or current value, was applied. Do not manually edit the values in the table during optimization. “Redraw on accept” refers to the update displayed on the screen, not the actual convergence determination.</p>
@@ -140,7 +140,7 @@
 <li>After termination, recalculate Spot, OPD, MTF, and Render. Verify and save the results for the entire field of view and all wavelengths.</li>
 </ol>
 <h3>What the solver does</h3>
-<p>Automatic differentiation is available for KKT-SQP. Enable hard constraints to use it with AL + Gauss-Newton or Global AL. Rust computes analytic derivatives of each escape term alongside supported optical derivatives. Inspect Timings in Debug to see which derivatives were used.</p>
+<p>Automatic differentiation is available for KKT-SQP. Enable hard constraints to use it with AL + Gauss-Newton or AL + Gauss-Newton (Escape Function). Rust computes analytic derivatives of each escape term alongside supported optical derivatives. Inspect Timings in Debug to see which derivatives were used.</p>
 <p>For spherical systems, automatic differentiation supports multi-field RMS spot radii with optional EFL, ENPD and FNO_IMG limits in a single, centered spherical configuration at infinity. Vary radii, spacings or the stop radius directly. Unsupported designs and inconsistent nominal residuals trigger finite differences. A ray missing its stop target by more than 1 µm triggers a numeric retry for that field and wavelength. Run details counts matrices that use both methods under “Mixed derivatives”. Starting a run saves this preference with the design.</p>
 <p>Each derivative estimates how a variable affects the solution. The KKT solver considers equality and inequality constraints, as well as upper and lower limits. It adjusts the update amount using SQP-type subproblems, damping, extended Lagrangian, and line search methods. Avoid dangerous updates and candidates that cannot be tracked, and use the good states that have been retained.</p>
 <p><span class="math display">\[L(x) = F(x) + \mu^{\text{T}}c(x) + \frac{\rho}{2}\left\| c(x) \right\|^{2}\]</span></p>
@@ -150,7 +150,7 @@
 <p>Changing the focal position significantly affects the wavefronts and MTF. Compare which parameters change and which requirements improve between different configurations.</p>
 <p>When a constrained SQP trial fails to improve a spot merit, the solver can try an augmented Lagrangian direction using the same derivatives. Adaptive apertures get additional attempts at shorter steps first. Debug timings show recovery attempts, accepted corrections and escape evaluations when used.</p>
 <h2 id="global-search">Compare designs with Global Search</h2>
-<p>Choose Global Search (KKT-SQP). An iteration limit of 10 with three rounds allows up to 30 local iterations. The first fit uses the open design. One round runs only this fit.</p>
+<p>Choose KKT-SQP (Global Search). An iteration limit of 10 with three rounds allows up to 30 local iterations. The first fit uses the open design. One round runs only this fit.</p>
 <ol>
 <li>Mark numerical variables with V. Set any bounds in Merit and Constraints. Enable hard limits to enforce specifications such as focal length and f-number.</li>
 <li>Start with a 15% span and seed 42. Later rounds sample windows around the starting and best designs, in units of the variable scales. The first proposal also explores the entire interval on axes with two bounds. Projection can move a start beyond its sampling window. Use bounds for physical limits.</li>
@@ -164,7 +164,7 @@
 <p>The same inputs and seed reproduce the proposal sequence. Numerical differences can affect the order of accepted steps. The number of elements and cemented groups stay fixed. New numerical starts require at least one numerical variable. No search guarantees global optimality.</p>
 <p>Design references include <a href="https://ansyshelp.ansys.com/public/Views/Secured/Zemax/v251/en/OpticStudio_User_Guide/OpticStudio_Help/topics/The_Global_Optimization_Algorithm.html">OpticStudio Global Optimization</a>, <a href="https://ansyshelp.ansys.com/public/Views/Secured/Zemax/v251/en/OpticStudio_User_Guide/OpticStudio_Help/topics/The_Hammer_Optimization_algorithm.html">Hammer Optimization</a> and <a href="https://www.synopsys.com/content/dam/synopsys/japan/optical-solutions/documents/cv-brochure-2309-jp.pdf#page=4">CODE V Global Synthesis</a>. The sequence uses <a href="https://link.springer.com/article/10.1007/BF01386213">Halton coordinates</a> and draws on <a href="https://jamoreno.webs.ull.es/www/papers/liberti_maculan.pdf#page=121">Kucherenko on low-discrepancy search</a>. Window sizes and selection rules are specific to co-opt. The next section covers OpTaliX and the escape function.</p>
 <h2 id="escape">Escape penalty and original score</h2>
-<p>KKT-SQP (Escape Function), Global AL and Global LM add the following term to the search score to discourage a return to known minima.</p>
+<p>The Escape Function variants of KKT-SQP, AL + Gauss-Newton and LM add the following term to the search score to discourage a return to known minima.</p>
 <p><span class="math display">\[E(x)=\sum_m H_m \exp\left[-\sum_i \left(\frac{x_i-x_{mi}}{s_{mi}w_m}\right)^2\right]\]</span></p>
 <p>The first round is a local fit. Set at least two rounds to use the escape term. Each subsequent round starts slightly away from a stored stationary point. The solver checks the bounds and traces the candidate before use. Each height is the original residual sum of squares times the height factor, with a floor of 1. The saved round score (loopScore) and the best so far (globalBestAtSave) exclude all escape penalties.</p>
 <p>See <a href="https://www.jstage.jst.go.jp/article/or/2/1/2_1_47/_article/-char/en">Isshiki, Ono and Nakadate (1995)</a> and <a href="https://optenso.com/download/optalix_reference.pdf#page=351">OpTaliX Reference Manual §19.3</a>. The restart points and height scaling are specific to co-opt.</p>

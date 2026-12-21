@@ -26,6 +26,50 @@ async function editor(page: Page, lang = 'ja', dark = false) {
     stop:frame.locator('[data-coopt-action=stop]'), root:frame.locator('[data-optimizer-view]') };
 }
 
+test('method menu groups local fits, escape functions and new starts without mixing their controls', async ({page}) => {
+  const {frame, toggle} = await editor(page);
+  const select = frame.locator('[data-coopt-optimize-method]');
+  const rounds = frame.locator('[data-coopt-optimize-rounds]');
+  const hint = frame.locator('#optimize-search-hint');
+  const span = frame.locator('[data-coopt-optimize-span]');
+  const seed = frame.locator('[data-coopt-optimize-seed]');
+  const escapeWidth = frame.getByLabel('エスケープ幅（W）');
+  const groups = await select.locator('optgroup').evaluateAll(nodes => nodes.map(group => [
+    group.getAttribute('label'), ...Array.from(group.querySelectorAll('option'), o => [o.value, o.text]),
+  ]));
+  expect(groups).toEqual([
+    ['局所最適化', ['kkt-sqp', 'KKT-SQP'], ['slsqp', 'SLSQP'], ['kkt', 'AL + Gauss-Newton'],
+      ['lm', 'Levenberg-Marquardt (LM)'], ['cd', '座標降下法（CD）']],
+    ['既知の解を避ける', ['global-sqp', 'KKT-SQP（エスケープ関数）'],
+      ['global-al', 'AL + Gauss-Newton（エスケープ関数）'], ['global-lm', 'LM（エスケープ関数）']],
+    ['開始点を変える', ['global-search', 'KKT-SQP（グローバルサーチ）']],
+  ]);
+  await expect(rounds).toBeHidden();
+  for (const method of ['global-sqp', 'global-al', 'global-lm']) {
+    await select.selectOption(method);
+    await expect(rounds).toHaveValue('1');
+    await expect(hint).toContainText('1回では局所最適化のみ');
+    await expect(hint).toContainText('既知の解の近く');
+    await expect(escapeWidth).toBeVisible();
+    await expect(span).toBeHidden();
+    await expect(seed).toBeHidden();
+  }
+  await toggle.click();
+  await expect(frame.locator('.optimize-method')).toContainText('LM（エスケープ関数）');
+  await toggle.click();
+  await expect(select).toHaveValue('global-lm');
+  await select.selectOption('global-search');
+  await expect(hint).toContainText('2回目から開始点を変えて');
+  await expect(escapeWidth).toBeHidden();
+  await expect(span).toBeVisible();
+  await expect(seed).toBeVisible();
+  await rounds.fill('2');
+  await expect(hint).not.toContainText('1回では');
+  await select.selectOption('slsqp');
+  await expect(rounds).toBeHidden();
+  await expect(hint).toBeHidden();
+});
+
 test('small optimizer windows keep actions visible at both sides of the old breakpoint', async ({page}, info) => {
   const { frame, iframe, toggle, root, stop } = await editor(page);
   await expect(frame.locator('.optimize-progress-actions button')).toHaveText(['実行','停止']);

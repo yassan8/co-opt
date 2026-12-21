@@ -63,6 +63,9 @@
   transform: none;
 }
 .optimize-toolbar .optimize-method {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--analysis-label);
   color: var(--analysis-secondary);
   white-space: nowrap;
@@ -97,6 +100,12 @@
   border-color: var(--analysis-rule);
 }
 .optimize-global:not([hidden]) { grid-template-columns: repeat(3,minmax(0,1fr)); padding-bottom: 0; }
+.optimize-search-hint {
+  grid-column: 1/-1;
+  margin: 0;
+  color: var(--analysis-secondary);
+  font-size: var(--analysis-label);
+}
 .optimize-progress-page .analysis-window-field { min-width: 0; }
 .optimize-progress-page .analysis-window-field > span {
   color: var(--analysis-secondary);
@@ -221,11 +230,13 @@
   .optimize-progress-heading { column-gap: 9px; }
   .optimize-progress-details { column-gap: 12px; }
 }
-@media (max-width: 414px) {
+@media (max-width: 560px) {
   .optimize-body .analysis-window-commandbar.optimize-progress-settings-grid {
     grid-template-columns: repeat(2,minmax(0,1fr));
   }
   .optimize-progress-field.is-method { grid-column: 1/-1; }
+}
+@media (max-width: 414px) {
   .optimize-progress-actions { gap: 5px; }
   .optimize-progress-page .optimize-toolbar .optimize-progress-actions button { padding-inline: 10px; }
   .optimize-progress-details { grid-template-columns: minmax(0,1fr); }

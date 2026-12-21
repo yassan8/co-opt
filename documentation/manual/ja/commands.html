@@ -39,7 +39,7 @@ OPT 10 METHOD SQP GRID 32
 OPT 10 METHOD SLSQP GRID 32
 OPT STATUS
 OPT STOP</code></pre>
-<p>各行は単独で実行します。計算法は SQP（KKT-SQP）、SLSQP、AL（AL + Gauss-Newton）、LM、CD、GLOBAL-SEARCH、GLOBAL-SQP、GLOBAL-AL、GLOBAL-LM です。<code>OPT 5 GLOBAL-SQP ROUNDS 2 GRID 32</code> はKKT-SQPで最大5反復ずつ2回探索し、2回目は脱出関数を使います。<code>OPT 10 AL</code> のように METHOD を省略できます。GRID は瞳の一辺の分割数（4以上の整数）です。指定した設定は画面にも反映され、次回も使われます。STATUS は進捗を表示し、STOP は停止を要求します。</p>
+<p>各行は単独で実行します。計算法は SQP（KKT-SQP）、SLSQP、AL（AL + Gauss-Newton）、LM、CD、GLOBAL-SQP、GLOBAL-AL、GLOBAL-LM、GLOBAL-SEARCH です。<code>OPT 5 GLOBAL-SQP ROUNDS 2 GRID 32</code> はKKT-SQPで最大5反復ずつ2回探索し、2回目はエスケープ関数を使います。<code>OPT 10 AL</code> のように METHOD を省略できます。GRID は瞳の一辺の分割数（4以上の整数）です。指定した設定は画面にも反映され、次回も使われます。STATUS は進捗を表示し、STOP は停止を要求します。</p>
 <p><code>OPT 10 GLOBAL-SEARCH ROUNDS 3 SEED 42 SPAN 15 GRID 32</code> は最大10反復ずつ3回探索します。GLOBAL-SEARCH の SEED は0〜4294967295の整数、SPAN は探索幅の割合（%）です。<a href="optimization.html#global-search">結果の比較</a>を参照してください。</p>
 <h2 id="s1-20">計算条件と入力の確認</h2>
 <ul><li><code>S1..2 SUR</code> で面列、<code>LIS</code> でレンズの条件を表示します。<code>S1 RDY 50</code> は第1面の曲率半径を50 mmに設定します。</li><li><code>OPTION PUPIL 64</code> で対応する波面・PSF・MTF・像シミュレーションの瞳サンプル数を64にそろえます。<code>OPTION PUPIL</code> で設定を確認し、<code>OPTION PUPIL AUTO</code> で解析別の既定値に戻します。</li><li>複数行は全行を検証してから反映します。エラーの行番号と引数を確認し、修正して再実行します。コマンド一覧は <code>HELP</code>、互換範囲は <code>COMPAT</code> で確認できます。</li></ul>

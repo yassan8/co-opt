@@ -509,8 +509,8 @@
           "R25",
           "R26"
         ],
-        "ja": "Global ALとGlobal LMは、それぞれAL + GNとLMを局所探索に用います。一色氏らのエスケープ関数と同様に既知の解付近の評価値を上げ、別の解を探します。距離の尺度、幅と高さ、採否の条件はco-optの実装で決まります。",
-        "en": "Global AL and Global LM use AL + GN and LM respectively for local searches. As in the escape-function work of Isshiki and colleagues, a penalty discourages returning to known solutions. Scaling, widths, heights and acceptance rules are specific to co-opt."
+        "ja": "エスケープ関数はKKT-SQP、AL + Gauss-Newton、LMで選べます。一色氏らのエスケープ関数と同様に既知の解付近の評価値を上げ、別の解を探します。距離の尺度、幅と高さ、採否の条件はco-optの実装で決まります。",
+        "en": "The Escape Function variants use KKT-SQP, AL + Gauss-Newton or LM for the local fit. As in the escape-function work of Isshiki and colleagues, a penalty discourages returning to known solutions. Scaling, widths, heights and acceptance rules are specific to co-opt."
       },
       {
         "refs": [

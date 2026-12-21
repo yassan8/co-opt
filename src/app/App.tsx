@@ -26,6 +26,7 @@ import type { OptimizationSettings } from '../commands/optimization-command';
 import { recordAnalysisResult, trackAnalysisRun, trackViewCompletion } from '../shared/analysis-result';
 import { ExecutionPanel } from './ExecutionPanel';
 import { OptimizerPanel } from './OptimizerPanel';
+import { isOptimizerMethod, optimizerMethodGroups, optimizerMethodLabel } from './optimizer-methods';
 import { slsqpMessage } from '../../optimization/slsqp';
 import { FitComparison } from './FitComparison';
 import { beginExecution, currentExecution, computationFailed } from '../shared/execution';
@@ -5016,7 +5017,7 @@ export default function App() {
       const run = config?.optimizationRules?.runSettings;
       if (!run) return defaults;
       const valid = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
-      if (['kkt-sqp','slsqp','kkt','lm','cd','global-search','global-sqp','global-al','global-lm'].includes(run.method)) defaults.method = run.method;
+      if (isOptimizerMethod(run.method)) defaults.method = run.method;
       if (valid(run.maxIterations) && Number.isInteger(run.maxIterations)) defaults.maxIterations = run.maxIterations;
       if (valid(run.maxEscapeLoops) && Number.isInteger(run.maxEscapeLoops)) defaults.maxEscapeLoops = run.maxEscapeLoops;
       if (Number.isInteger(run.searchSeed) && run.searchSeed>=0 && run.searchSeed<=4294967295) defaults.searchSeed=run.searchSeed;
@@ -11196,7 +11197,7 @@ const collectLegacyCrossRays = async (
     const optimizeStatusLabel = optimizeHasTerminalStatus
       ? optimizeStateStatus
       : (optStopRequested && optRunning ? 'Stopping' : (optRunning ? 'Running' : optimizeStateStatus));
-    const usesEscapeLoops = optMethod.startsWith('global-');
+    const usesSearchRounds = optMethod.startsWith('global-');
     const multiStart = optMethod==='global-search';
     const computeLabel = optCompute
       ? optCompute.device + ' · ' + uiText(optCompute.cudaUsed ? 'CUDA active' : 'CUDA not used')
@@ -11213,23 +11214,19 @@ const collectLegacyCrossRays = async (
       <label className="analysis-window-field optimize-progress-field is-method">
         <span>{uiText("Method")}</span>
         <select data-coopt-optimize-method="" title={methodHint}
-          aria-describedby={shapeRun.active?'coefficient-trial-note':undefined}
+          aria-describedby={shapeRun.active ? 'coefficient-trial-note' : usesSearchRounds ? 'optimize-search-hint' : undefined}
           value={shapeRun.active?'shape-sqp':optMethod} disabled={disabled} onChange={e=>{
           const shape = e.target.value === 'shape-sqp';
           shapeRun.choose(shape);
           if (e.target.value === 'slsqp') setOptInequalityConstraints(true);
           if (!shape) setOptMethod(e.target.value as OptMethod);
         }}>
-          <option value="kkt-sqp">KKT-SQP</option>
-          <option value="slsqp">SLSQP</option>
-          <option value="kkt">AL + Gauss-Newton</option>
-          <option value="global-search">{uiText("Global Search (KKT-SQP)")}</option>
-          <option value="global-sqp">{uiText("KKT-SQP (Escape Function)")}</option>
-          <option value="global-al">{uiText("Global AL + Gauss-Newton (Escape Function)")}</option>
-          <option value="global-lm">{uiText("Global LM (LM + Escape Function)")}</option>
-          <option value="lm">Levenberg-Marquardt (LM)</option>
-          <option value="cd">{uiText("Coordinate Descent (CD)")}</option>
-          {shapeRun.available && <option value="shape-sqp">{uiText('KKT-SQP (coefficient trial)')}</option>}
+          {optimizerMethodGroups.map(group => (
+            <optgroup key={group.label} label={uiText(group.label)}>
+              {group.methods.map(id => <option key={id} value={id}>{optimizerMethodLabel(id)}</option>)}
+            </optgroup>
+          ))}
+          {shapeRun.available && <option value="shape-sqp">{optimizerMethodLabel('shape-sqp')}</option>}
         </select>
       </label>
     );
@@ -11297,17 +11294,17 @@ const collectLegacyCrossRays = async (
         >
           <details open className="optimize-section">
             <summary>{uiText("Run options")}</summary>
-            <div className="optimize-global" hidden={!usesEscapeLoops}>
+            <div className="optimize-global" hidden={!usesSearchRounds}>
               <label className="analysis-window-field optimize-progress-field">
-                <span title={uiText(multiStart ? "Start with a local fit, then compare independently fitted starts." :
-                  "The first round is a local fit. Escape starts in round 2.")}>{uiText(multiStart ? "Search rounds" : "Escape limit")}</span>
+                <span>{uiText("Search rounds")}</span>
                 <input
                   type="number"
                   min={1}
                   step={1}
                   data-coopt-optimize-rounds=""
+                  aria-describedby={usesSearchRounds ? 'optimize-search-hint' : undefined}
                   value={optMaxEscapeLoops}
-                  disabled={optRunning || !usesEscapeLoops}
+                  disabled={optRunning || !usesSearchRounds}
                   onChange={(e) => {
                     const n = Number(e.target.value);
                     setOptMaxEscapeLoops(Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1);
@@ -11335,7 +11332,7 @@ const collectLegacyCrossRays = async (
                     min={0.01}
                     step={0.01}
                     value={optEscapeFunctionWidth}
-                    disabled={optRunning || !usesEscapeLoops}
+                    disabled={optRunning || !usesSearchRounds}
                     onChange={(e) => {
                       const n = Number(e.target.value);
                       setOptEscapeFunctionWidth(Number.isFinite(n) ? n : 1);
@@ -11349,7 +11346,7 @@ const collectLegacyCrossRays = async (
                     min={0.01}
                     step={0.01}
                     value={optEscapeFunctionHeight}
-                    disabled={optRunning || !usesEscapeLoops}
+                    disabled={optRunning || !usesSearchRounds}
                     onChange={(e) => {
                       const n = Number(e.target.value);
                       setOptEscapeFunctionHeight(Number.isFinite(n) ? n : 0.1);
@@ -11357,6 +11354,12 @@ const collectLegacyCrossRays = async (
                   />
                 </label>
               </>}
+              {usesSearchRounds && <p id="optimize-search-hint" className="optimize-search-hint">
+                {optMaxEscapeLoops === 1 && uiText("One round runs local optimization only.") + ' '}
+                {uiText(multiStart
+                  ? "From round 2, try new starting points for KKT-SQP."
+                  : "From round 2, add a penalty near previous solutions.")}
+              </p>}
             </div>
             <div className="optimize-progress-toggles">
               {optMethod === 'slsqp' && <span className="optimize-progress-toggle">{uiText("Continuous variables · Finite differences")}</span>}
@@ -11386,7 +11389,7 @@ const collectLegacyCrossRays = async (
               </label>
             </div>
           </details>
-          {usesEscapeLoops && optimizeState?.modeUsed===optMethod && optimizeState?.rounds?.length>0 &&
+          {usesSearchRounds && optimizeState?.modeUsed===optMethod && optimizeState?.rounds?.length>0 &&
             <FitComparison rounds={optimizeState.rounds} winner={optimizeState.winningRound} />}
           <details className="optimize-section">
             <summary>{uiText("Run details")}</summary>
@@ -11440,7 +11443,7 @@ const collectLegacyCrossRays = async (
               </div>}
               <div><dt>{uiText("Phase")}</dt><dd>{showPhase(optimizePhase)}</dd></div>
               <div><dt>{uiText("Decision")}</dt><dd>{showPhase(optimizeDecision)}</dd></div>
-              {usesEscapeLoops && <div><dt>{uiText(multiStart?"Start number":"Escape loop")}</dt><dd>{optimizeEscapeLoopLabel}</dd></div>}
+              {usesSearchRounds && <div><dt>{uiText("Search round")}</dt><dd>{optimizeEscapeLoopLabel}</dd></div>}
               <div><dt>{uiText("Variables")}</dt><dd>{String(optimizeState?.variableCount ?? 0)}</dd></div>
               <div><dt>{uiText("Requirements")}</dt><dd>{String(optimizeState?.requirementCount ?? '-')}</dd></div>
             </dl>

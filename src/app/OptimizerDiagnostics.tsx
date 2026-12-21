@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react';
 import {useUiLanguage} from '../shared/ui-language';
 import type {DiagnosticRow, RunReport} from '../../optimization/optimization-diagnostics';
 import {useRunReport} from './optimization-debug';
+import {optimizerMethodLabel} from './optimizer-methods';
 import './optimization-debug.css';
 
 type Label = (ja:string, en:string) => string;
@@ -9,10 +10,6 @@ const number = (n?:number, places=6) => n == null || !Number.isFinite(n) ? '—'
   : n !== 0 && (Math.abs(n) < 10 ** -places || Math.abs(n) >= 1e7)
     ? n.toExponential(3) : n.toFixed(places);
 const seconds = (ms?:number) => ms == null ? '—' : number(ms/1000, 2);
-const methods:Record<string,string> = {
-  slsqp:'SLSQP', 'kkt-sqp':'KKT-SQP', kkt:'AL + GN', lm:'LM', 'global-lm':'Global LM',
-  'global-search':'Global Search', 'global-sqp':'SQP + Escape', 'global-al':'Global AL + GN', cd:'CD', 'shape-sqp':'KKT-SQP',
-};
 
 function caption(report:RunReport, t:Label) {
   if (report.status === 'error') return t('エラー','Error');
@@ -132,7 +129,7 @@ function Timings({r,t}:{r:RunReport;t:Label}) {
       {c.rustGlobalProposals>0 && <><dt>{t('開始点 有効／追跡／生成','Starts usable/traced/proposed')}</dt>
         <dd>{c.globalUsableStarts} / {c.globalTraces} / {c.rustGlobalProposals}</dd></>}
       {c.rustBoundedAlCalls>0 && <><dt>{t('AL部分問題','AL subproblems')}</dt><dd>{c.rustBoundedAlCalls}</dd></>}
-      {c.rustEscapeEvaluations>0 && <><dt>{t('脱出項 評価／微分','Escape values/gradients')}</dt>
+      {c.rustEscapeEvaluations>0 && <><dt>{t('エスケープ関数 評価／微分','Escape function values/gradients')}</dt>
         <dd>{c.rustEscapeEvaluations} / {c.rustEscapeGradients}</dd></>}
       {c.kktStrictSpotReuses>0 && <><dt>{t('スポット再追跡の省略','Spot retraces saved')}</dt><dd>{c.kktStrictSpotReuses}</dd></>}
       <dt>{t('追跡不能','Untraceable trials')}</dt><dd>{c.kktUntraceableTrials+c.untraceableProbes+c.untraceableGlassTrials}</dd>
@@ -203,7 +200,7 @@ export function OptimizerDiagnosticsPane() {
     <p>{t('「最適化」で実行すると、計算時間と評価履歴がここに表示されます。',
       'Start an optimization to see timings and the score history here.')}</p>
   </div>;
-  const c = r.counters, info = r.info, shape = info.method==='shape-sqp';
+  const c = r.counters, info = r.info;
   const reasons:Record<string,string> = {
     'no-feasible-step':t('制約を満たす候補なし','No feasible step'),
     'window-closed':t('ウインドウを閉じました','Window closed'),
@@ -219,7 +216,7 @@ export function OptimizerDiagnosticsPane() {
   };
   return <div className="optimizer-diagnostics" data-status={r.status}>
     <header>
-      <strong>{methods[info.method]??info.method}{shape && t(' 面係数',' Surface')}</strong>
+      <strong>{optimizerMethodLabel(info.method)}</strong>
       {info.grid && <span>{info.grid} × {info.spokes??info.grid}</span>}
       <span>{caption(r,t)}</span>
       <time title={new Date(r.at).toLocaleString()}>{new Date(r.at).toLocaleTimeString()}</time>

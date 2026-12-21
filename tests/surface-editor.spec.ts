@@ -8,7 +8,7 @@ import {termKeys} from '../src/analysis/surface-variables.mjs';
 import {commonXY,cookeXY} from './fixtures/cooke-xy.mjs';
 import {compareResults,transportCases} from '../diagnostics/surface-v1/transport-cases.mjs';
 
-const standardMethods=['kkt-sqp','slsqp','kkt','global-search','global-sqp','global-al','global-lm','lm','cd'];
+const standardMethods=['kkt-sqp','slsqp','kkt','lm','cd','global-sqp','global-al','global-lm','global-search'];
 const fixture=(name:string)=>JSON.parse(readFileSync(name,'utf8'));
 const cooke=()=>fixture('Examples/Cooke Triplet Start.json');
 const e1=()=>fixture('tests/fixtures/surface-e1.json');
