@@ -787,10 +787,12 @@ export interface InitOutput {
     readonly optimizerloop_augmented: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly optimizerloop_better: (a: number, b: number, c: number, d: number) => number;
     readonly optimizerloop_bounded_al: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
+    readonly optimizerloop_bounded_step: (a: number, b: number, c: number, d: number) => number;
     readonly optimizerloop_box_qp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number) => [number, number];
     readonly optimizerloop_broyden: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly optimizerloop_cd_candidates: (a: number, b: number, c: number, d: number) => [number, number];
     readonly optimizerloop_cd_done: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly optimizerloop_cd_shrink: (a: number, b: number, c: number) => number;
     readonly optimizerloop_damping: (a: number, b: number, c: number, d: number) => number;
     readonly optimizerloop_difference_columns: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly optimizerloop_glass_scores: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -798,6 +800,7 @@ export interface InitOutput {
     readonly optimizerloop_global_start_pool: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
     readonly optimizerloop_jacobian_mode: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly optimizerloop_lm_accept: (a: number, b: number) => number;
+    readonly optimizerloop_lm_damping: (a: number, b: number, c: number, d: number) => number;
     readonly optimizerloop_lm_step: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly optimizerloop_merit: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly optimizerloop_new: (a: number) => number;
@@ -913,11 +916,8 @@ export interface InitOutput {
     readonly vector_norm: (a: number, b: number) => number;
     readonly warp_detector: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
     readonly wilson_interval: (a: number, b: number) => [number, number];
-    readonly malloc: (a: number) => number;
-    readonly optimizerloop_bounded_step: (a: number, b: number, c: number, d: number) => number;
     readonly free: (a: number, b: number) => void;
-    readonly optimizerloop_cd_shrink: (a: number, b: number, c: number) => number;
-    readonly optimizerloop_lm_damping: (a: number, b: number, c: number, d: number) => number;
+    readonly malloc: (a: number) => number;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_exn_store: (a: number) => void;

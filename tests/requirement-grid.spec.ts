@@ -92,7 +92,10 @@ test('grouped constraint options keep their IDs for both a cell and a selection'
   const options=await list.locator('optgroup option').evaluateAll(nodes=>nodes.map(o=>(o as HTMLOptionElement).value));
   expect(new Set(options).size).toBe(options.length);
   expect(options).toEqual(await bulk.locator('optgroup option').evaluateAll(nodes=>nodes.map(o=>(o as HTMLOptionElement).value)));
-  expect(options).toEqual(expect.arrayContaining(['HFOV','ENPD','ZONE_ADD','MTFS','SPOT_SIZE_RECT','PHASE_RMS','SA_AT','REQMATH']));
+  expect(options).toEqual(expect.arrayContaining(['HFOV','ENPD','ENPD_REAL','ZONE_ADD','MTFS','SPOT_SIZE_RECT','PHASE_RMS','SA_AT','REQMATH']));
+  const pupils=list.locator('optgroup[label="開口・瞳"]');
+  await expect(pupils.locator('option[value=ENPD]')).toHaveText('入射瞳径（近軸）');
+  await expect(pupils.locator('option[value=ENPD_REAL]')).toHaveText('入射瞳径（実光線）');
   const routes=list.locator('optgroup[label="経路・検出面"]');
   await expect(routes.locator('option')).toHaveCount(11);
   await expect(routes.locator('option[value=ROUTE_OPL]')).toHaveText('光路長');

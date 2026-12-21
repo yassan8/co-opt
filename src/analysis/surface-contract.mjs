@@ -2,7 +2,7 @@ export const surfaceVersion = 1;
 export const surfaceTag = 'Freeform v1';
 export const defaultRule = Object.freeze({version:1,kind:'gaussDisk',rings:3,innerRatio:0,phaseRad:0,
   normalization:'mean',domain:'entrance',illumination:'uniform'});
-export const surfaceOperations = ['capabilities','compileShape','evalXY','evalUV','sagMap','zonePower','rayCoordinate','intersect','localGeometry','manufacturing','thickness',
+export const surfaceOperations = ['capabilities','compileShape','evalXY','evalUV','sagMap','zonePower','rayCoordinate','entrancePupilDiameter','intersect','localGeometry','manufacturing','thickness',
   'samplePupil','reduceMetrics','inspectSystem','traceWithJacobian','checkConvergence','applyParameters','optimize'];
 export const isSurfaceModel = m => !!m && typeof m==='object' && (m.kind==='co-opt.surface' ||
   (m.version!=null && (Array.isArray(m.surfaces)||m.op && surfaceOperations.includes(m.op)) && !m.configurations));
@@ -24,7 +24,20 @@ export function checkSurfaceRow(row,i) {
   if(conflict || Object.keys(row.higherEven??{}).length || Object.keys(row.higherOdd??{}).length)
     fail(id,'Conflicting legacy and v1 coefficients'+(conflict?' / '+conflict:''));
 }
-export const isStopRow=r=>!!r&&(/^stop$/i.test(String(r['object type']??'').trim())||r.stop===true||r.__commandStop===true);
+// Treat a stop as a role. Text such as "L2 → STOP" describes a gap, not its first surface.
+const stopToken=value=>/^(?:sto|stop|aperture[ _-]*stop|絞り|絞り面)$/i.test(String(value??'').trim());
+export const isStopRow=r=>!!r&&(r.stop===true||r.__commandStop===true||
+  [r['object type'],r.object,r.Object,r.objectType,r['Object Type']].some(stopToken));
+export function stopIndices(rows,{allowLegacyComment=false}={}) {
+  const find=predicate=>rows.flatMap((row,i)=>row&&predicate(row)?[i]:[]);
+  const explicit=find(isStopRow);
+  if(explicit.length) return explicit;
+  const typed=find(r=>[r.type,r.Type,r.surfType,r.surfTypeName,r.surfaceType,
+    r['surf type'],r.material,r.elementKind].some(stopToken));
+  if(typed.length||!allowLegacyComment) return typed;
+  return find(r=>stopToken(r.comment??r.Comment));
+}
+export const firstStopIndex=rows=>stopIndices(rows,{allowLegacyComment:true})[0]??-1;
 export const stopRadius=r=>r?.__commandStop?r.__commandStopSemidia??r.semidia:r?.semidia;
 export function assertSurfaceReader(document) {
   const required=document?.readerRequirements?.surface;

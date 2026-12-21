@@ -129,6 +129,7 @@ export async function measureRequirements(michelson) {
       EXPD: [2],
       EXPP: [2],
       ENPD: [2],
+      ENPD_REAL: [2],
       HFOV: [],
       REAY: [5,0,0.5,1,2],
       ENPP: [2],
@@ -407,6 +408,7 @@ export const reference = {
   EXPD: 9.998582405903154,
   EXPP: -46.03326086930742,
   ENPD: 10.851574776124798,
+  ENPD_REAL: 10.721720576475175, // S1 heights ±5.360860288237587 mm
   HFOV: 12,
   REAY: 4.15 / 2, // S5, half of the physical stop radius
   ENPP: 18.92437148004286,
@@ -524,7 +526,7 @@ export function compareRequirements(measured,native) {
   close('invalid cell precedence',measured.worst,1,0,0);
   close('violation',measured.violation,1,0,0);
   close('contribution',measured.contribution,4,0,0);
-  for (const k of ['paraxial','cardinal','HFOV','REAY','REQMATH','route','ROUTE_OPD','ROUTE_VIS','CONNECTED_LENGTH',
+  for (const k of ['paraxial','cardinal','HFOV','REAY','ENPD_REAL','REQMATH','route','ROUTE_OPD','ROUTE_VIS','CONNECTED_LENGTH',
     'CONNECTED_EFL','PHASE_DIFF','PHASE_PV','PHASE_RMS','ZERN_COEFF','LA_RMS_UM','SA','TA_RMS_UM','LCA_RMS_UM','DIST','distortion_shift','MTFT','MTFS','MTFA',
     'EDGE','ALL_EDGE_ELEMENT','EDGE_AIR','ALL_EDGE_AIR','CTCT','RADI','RADI_ALL','SDIST','GAP','THIC',
     'ZONE_POWER','ZONE_ADD','ZONE_SPREAD','LENS_DPTR','IMAGE_DPTR','DEFOCUS_DPTR','SA_AT','FIELD_M_AT','FIELD_S_AT','AST_AT','DIST_AT','TA_M_AT','COMA_AT']) {

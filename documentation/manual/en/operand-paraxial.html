@@ -333,8 +333,8 @@ Specification method:<br>
 </table>
 </div>
 <p>Returns the value defined as "Exit Pupil Position: ... (from Image)" in the System Data, using the formula posOrigin - imageDistance.</p>
-<h3>ENPD Entrance Pupil Diameter (EnPD)</h3>
-<p>Entrance pupil diameter in mm (System Data)</p>
+<h3 id="enpd">ENPD — Entrance pupil diameter (paraxial)</h3>
+<p>Returns the entrance diameter in mm from the physical stop diameter and paraxial pupil magnification. Existing ENPD rows retain this definition.</p>
 <div class="table-wrap"><table>
 
 <thead>
@@ -353,9 +353,11 @@ Specification method:<br>
 </tbody>
 </table>
 </div>
-<p>Returns the entrance pupil diameter displayed in the System Data in mm.<br>
-<br>
-λ: Source line number (starting from 1). If the field is empty/0, return the Primary Wavelength.</p>
+<p>Select the source by its 1-based row number. Blank or 0 selects the primary wavelength. An explicit stop takes precedence over comments on other surfaces such as “L2 → STOP”.</p>
+<h3 id="enpd-real">ENPD_REAL — Entrance pupil diameter (real rays)</h3>
+<p>Under Apertures and pupils, choose ENPD_REAL. It aims axial parallel rays at the upper and lower rims of the physical stop and returns the absolute difference of their local Y coordinates at S1 in mm. This measurement uses the axis even if the first field is off axis. Select a source by row number, or use blank or 0 for the primary wavelength.</p>
+<p>Specify one stop and circular apertures. A finite object, decenter or tilt through the stop, clipping or a failed aim makes the measurement unavailable. Use <a href="#reay">REAY</a> to select a field or an arbitrary point on the stop.</p>
+<p>For a triplet at 587.5618 nm with a 4.15 mm stop radius, the paraxial diameter is 10.851575 mm. The two S1 heights of +5.360860 mm and −5.360860 mm give a real-ray diameter of 10.721721 mm before rounding.</p>
 <h3 id="hfov">HFOV — Maximum half field of view (°)</h3>
 <p>HFOV takes no parameters. It returns the largest angle between the optical axis and any enabled incoming field direction in the selected configuration. The direction uses both X and Y field angles. For image heights at infinite conjugate, the primary-wavelength chief ray determines the corresponding angle. Finite object heights, unresolved image targets and empty selections have no valid result.</p>
 <p>Re-evaluate after changing a field. With a 14.8721 mm pupil and a half field of 7.4°, the product is approximately 110.054 mm·°.</p>
@@ -366,7 +368,7 @@ Specification method:<br>
 <tr><td>2</td><td>HFOV</td><td>None</td><td>°</td></tr>
 <tr><td>3</td><td>REQMATH</td><td>1 × 2 (operator *)</td><td>mm·°</td></tr>
 </tbody></table></div>
-<p>For <a href="https://iodc.info/2026/09/the-2027-iodc-shafer-cup-competition/">IODC 2027</a>, use this paraxial product as a design estimate. Check the real-ray aperture and performance throughout the field separately. A fixed field-angle table keeps HFOV constant when lens parameters change.</p>
+<p>For the product with the axial real-ray diameter, change row 1 to ENPD_REAL and keep HFOV in row 2 and REQMATH in row 3. For work such as <a href="https://iodc.info/2026/09/the-2027-iodc-shafer-cup-competition/">IODC 2027</a>, check throughput across the field separately. A fixed field-angle table keeps HFOV constant as the lens changes.</p>
 <h3 id="reay">REAY — Real ray Y (mm)</h3>
 <p>Choose Apertures and pupils. Select the surface from S1 through the image, the field and the source row. A blank source selects the primary wavelength. REAY aims at a physical stop point and returns the signed local Y coordinate on the selected surface.</p>
 <p>Enter X and Y offsets from the stop center divided by the clear radius. Use (0, 0) for the center, (0, 1) for the upper rim and (0, −1) for the lower rim. A point outside the disk, clipping, a disabled source or field, or failed aiming leaves the measurement invalid. The ray must reach both the stop and the selected surface. Later clipping is outside this measurement.</p>

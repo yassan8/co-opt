@@ -10,6 +10,7 @@
  * このファイルは `eva-wavefront-plot.js` などの描画スクリプトから import して使用される。
  */
 
+import { firstStopIndex } from '../../src/analysis/surface-contract.mjs';
 import { yieldAnalysis } from '../../src/shared/analysis-task.ts';
 import { traceRay, traceRayHitPoint, traceRayHitPointBatch, traceRayEvalBatchSummary, calculateSurfaceOrigins } from '../../raytracing/core/ray-tracing.ts';
 import { calculateExitPupilDiameter, getRefractiveIndex as getCatalogRefractiveIndex } from '../../raytracing/core/ray-paraxial.ts';
@@ -429,34 +430,8 @@ function findStopSurfaceIndex(opticalSystemRows) {
         return Infinity;
     };
 
-    // NOTE: gen-ray-cross-*.js treats the FIRST explicit Stop surface as the stop.
-    // For OPD/wavefront we match that behavior to avoid picking a different small-aperture surface
-    // that can make off-axis fields incorrectly look "stop unreachable".
-
-    // パターン1: Object列が Stop の面（最優先、最初の一致を採用）
-    for (let i = 0; i < opticalSystemRows.length; i++) {
-        const surface = opticalSystemRows[i];
-        const objectType = surface.object || surface.Object || surface['object type'] || surface['Object Type'] || '';
-        const ot = String(objectType || '').trim().toLowerCase();
-        if (ot === 'stop') return i;
-    }
-
-    // パターン2: Comment列に "stop", "aperture", "絞り" を含む面（最初の一致を採用）
-    for (let i = 0; i < opticalSystemRows.length; i++) {
-        const surface = opticalSystemRows[i];
-        const comment = (surface.comment || surface.Comment || '').toString().toLowerCase();
-        if (comment.includes('stop') || comment.includes('aperture') || comment.includes('絞り')) {
-            return i;
-        }
-    }
-
-    // パターン3: Type列が Stop の面（最初の一致を採用）
-    for (let i = 0; i < opticalSystemRows.length; i++) {
-        const surface = opticalSystemRows[i];
-        const type = surface.type || surface.Type || surface['surf type'] || surface.surfType || surface.surfTypeName || '';
-        const tt = String(type || '').trim().toLowerCase();
-        if (tt === 'stop') return i;
-    }
+    const explicit = firstStopIndex(opticalSystemRows);
+    if (explicit >= 0) return explicit;
 
     // パターン4: aperture が "INF" など
     for (let i = 0; i < opticalSystemRows.length; i++) {

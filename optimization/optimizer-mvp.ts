@@ -590,7 +590,7 @@ const NATIVE_OPTIMIZER_REQUIREMENT_OPERANDS = new Set([
     'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT', 'SPOT_SIZE_CURRENT',
     'TA_RMS_UM',
     'TOT3_SPH', 'TOT3_COMA', 'TOT3_ASTI', 'TOT3_FCUR', 'TOT3_DIST', 'TOT_LCA', 'TOT_TCA',
-  // Evaluate REAY through the shared physical-stop adapter on every trial.
+  // Evaluate REAY and ENPD_REAL through the shared physical-stop adapter on every trial.
   'RSCE', 'TRAC'
 ]);
 
@@ -5656,9 +5656,9 @@ export async function runOptimizationMVP(options = {}) {
   const commonSpots = hasFreeform || (activeRequirementRows.some(r=>r.enabled!==false &&
     ['SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT','SPOT_SIZE_CURRENT'].includes(r.operand)) &&
     systemConfigForRoute?.configurations?.some(c=>usesSurfaceSpot(primaryTraceRows(c) ?? c.opticalSystem,c.object)));
-  // A blocked REAY candidate can be backtracked even on a conventional
+  // A blocked real-ray candidate can be backtracked even on a conventional
   // prescription with no spot operand. Invalid input is never a rejected probe.
-  const realRayTrials = activeRequirementRows.some(r=>r.enabled!==false && r.operand==='REAY' && Number(r.weight??1)>0);
+  const realRayTrials = activeRequirementRows.some(r=>r.enabled!==false && (r.operand==='REAY' || r.operand==='ENPD_REAL') && Number(r.weight??1)>0);
   const wavefrontTrials = activeRequirementRows.some(r=>r.enabled!==false && usesWavefrontReference(r.operand));
   const hasDiscrete = !!systemConfigForRoute?.configurations?.some(hasAllowedLensValues);
   const untraceableTrial = (error:unknown) => {
@@ -5672,7 +5672,7 @@ export async function runOptimizationMVP(options = {}) {
   if (hasFreeform) {
     // The shared solver calls the full surface kernel for each candidate.
     // Never pass a versioned row to an optimizer that only knows a radius.
-    const supported = new Set<string>([...primaryMetricKeys, ...zoneKeys, 'HFOV', 'REAY', 'REQMATH', 'SPOT_SIZE_ANNULAR',
+    const supported = new Set<string>([...primaryMetricKeys, ...zoneKeys, 'HFOV', 'REAY', 'ENPD_REAL', 'REQMATH', 'SPOT_SIZE_ANNULAR',
       'SPOT_SIZE_RECT', 'SPOT_SIZE_CURRENT', 'THIC', 'SDIST', 'CTCT']);
     const unsupported = activeRequirementRows.filter(r => r?.enabled !== false && Number(r?.weight ?? 1)>0 &&
       (r.configId == null || r.configId === '' || surfaceConfigs.some(c => String(c.id)===String(r.configId)) ||
@@ -9774,7 +9774,7 @@ export async function runOptimizationMVP(options = {}) {
       const hasArithmetic = expandedRequirements.some(r => r.operand === 'REQMATH');
       const directLimits = residualItems.filter(it=>isRequirementLimit(it.req));
       const limitInputs = hasArithmetic ? constraintInputs(residualItems,isRequirementLimit) : directLimits;
-      const usesFieldTable = expandedRequirements.some(r => r.operand === 'HFOV' || r.operand === 'REAY' || usesWavefrontReference(r.operand));
+      const usesFieldTable = expandedRequirements.some(r => r.operand === 'HFOV' || r.operand === 'REAY' || r.operand === 'ENPD_REAL' || usesWavefrontReference(r.operand));
       const kktApproxEvalCacheEnabled = !discrete && !escapeCount && !enforceRequiredLimits && !hasArithmetic && !usesFieldTable
         && opts?.kktApproxEvalCache === true;
       const kktApproxEvalCacheMax = Number.isFinite(Number(opts?.kktApproxEvalCacheMax))

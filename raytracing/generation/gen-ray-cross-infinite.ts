@@ -11,6 +11,7 @@
  * 作成日: 2025/07/15
  */
 
+import { firstStopIndex } from '../../src/analysis/surface-contract.mjs';
 import { traceFanBounds, traceRay, traceRayHitPoint, traceRayHitPointBatch, solveRayOriginsToStopPointsWithRustMeta, calculateSurfaceOrigins } from '../core/ray-tracing.ts';
 import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { setWindowDebugBagValue } from '../../utils/window-debug-bag.ts';
@@ -243,26 +244,6 @@ function isGapRow(row) {
     return fields.some(isGap);
 }
 
-function isStopRow(row) {
-    if (!row || typeof row !== 'object') return false;
-    const candidates = [
-        row.type,
-        row.Type,
-        row.surfType,
-        row.surfaceType,
-        row['surf type'],
-        row['object type'],
-        row.object,
-        row.Object,
-        row.objectType,
-        row.material,
-        row.elementKind,
-    ];
-    return candidates.some((value) => {
-        const t = String(value ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
-        return t === 'stop' || t === 'sto' || t === 'aperturestop';
-    });
-}
 
 function isThinLensRow(row) {
     if (!row || typeof row !== 'object') return false;
@@ -562,26 +543,24 @@ function findStopSurface(opticalSystemRows, surfaceOrigins = null) {
         return null;
     };
     
-    for (let i = 0; i < opticalSystemRows.length; i++) {
+    const i = firstStopIndex(opticalSystemRows);
+    if (i >= 0) {
         const surface = opticalSystemRows[i];
+        const oRaw = (surfaceOrigins && surfaceOrigins[i]) ? surfaceOrigins[i] : null;
+        const o = (oRaw && oRaw.origin) ? oRaw.origin : oRaw;
+        const stopCenter = readSurfaceCenter(o);
 
-        if (isStopRow(surface) || (String(surface?.comment ?? surface?.Comment ?? '').toLowerCase().includes('stop'))) {
-            const oRaw = (surfaceOrigins && surfaceOrigins[i]) ? surfaceOrigins[i] : null;
-            const o = (oRaw && oRaw.origin) ? oRaw.origin : oRaw;
-            const stopCenter = readSurfaceCenter(o);
-            
-            // Stop面の半径を取得
-            let stopRadius = readApertureRadius(surface) ?? 10;
-            
-            return {
-                surface: surface,
-                index: i,
-                center: stopCenter,
-                position: stopCenter,
-                radius: stopRadius,
-                origin: o
-            };
-        }
+        // Stop面の半径を取得
+        let stopRadius = readApertureRadius(surface) ?? 10;
+
+        return {
+            surface: surface,
+            index: i,
+            center: stopCenter,
+            position: stopCenter,
+            radius: stopRadius,
+            origin: o
+        };
     }
 
     const pseudoStopCandidates = [];

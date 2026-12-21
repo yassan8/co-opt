@@ -6,7 +6,7 @@ import { coefficientOrder, higherTermsKey } from '../../optical/asphere-polynomi
 import { resolveQconScale } from '../../optical/qcon-basis.ts';
 import { selectDesignConfiguration } from './configurations.mjs';
 
-import {surfaceVersion,isSurfaceModel,defaultRule,surfaceKey,newShape,assertSurfaceReader,checkSurfaceRow,isStopRow,stopRadius} from './surface-contract.mjs';
+import {surfaceVersion,isSurfaceModel,defaultRule,surfaceKey,newShape,assertSurfaceReader,checkSurfaceRow,isStopRow,stopIndices,stopRadius} from './surface-contract.mjs';
 
 function fail(id,msg) {throw new Error('Surface '+id+' / '+msg);}
 const number=(value,key,id)=>{
@@ -256,19 +256,26 @@ function rawThickness(raw,q) {
 // Resolve both saved snapshots and live trials with exactly the same physical
 // stop. An entrance-pupil estimate must never be substituted for its radius.
 export function resolveRealRay({config,rows},conditions,getRefractiveIndex) {
+  const diameter=conditions.op==='entrancePupilDiameter';
   const {fieldNumber=1,surfaceIndex,stopXY,wavelengthNm,gradient}=conditions;
-  if (!Number.isInteger(surfaceIndex)||surfaceIndex<1||surfaceIndex>=rows.length)
-    throw Error('Select a real-ray surface from S1 through the image');
-  if (!Number.isInteger(fieldNumber)||fieldNumber<1) throw Error('Choose an enabled field');
-  if (!Array.isArray(stopXY)||stopXY.length!==2||!stopXY.every(Number.isFinite)||
-      Math.hypot(...stopXY)>1+2*Number.EPSILON) throw Error('Invalid normalized stop coordinates');
-  const stops=rows.slice(1,-1).filter(isStopRow);
-  if (stops.length!==1) throw Error('REAY requires exactly one physical stop');
-  const stop=stops[0],stopSurfaceId=surfaceKey(stop,rows.indexOf(stop));
+  if (diameter) {
+    if (!infinity(rows[0]?.thickness)) throw Error('ENPD_REAL requires an object at infinity / 無限遠の物体が必要です。');
+  } else {
+    if (!Number.isInteger(surfaceIndex)||surfaceIndex<1||surfaceIndex>=rows.length)
+      throw Error('Select a real-ray surface from S1 through the image');
+    if (!Number.isInteger(fieldNumber)||fieldNumber<1) throw Error('Choose an enabled field');
+    if (!Array.isArray(stopXY)||stopXY.length!==2||!stopXY.every(Number.isFinite)||
+        Math.hypot(...stopXY)>1+2*Number.EPSILON) throw Error('Invalid normalized stop coordinates');
+  }
+  const stops=stopIndices(rows).filter(i=>i>0 && i<rows.length-1);
+  if (stops.length!==1) throw Error('Specify exactly one physical stop / 絞り面を1面指定してください。');
+  const stop=rows[stops[0]],stopSurfaceId=surfaceKey(stop,stops[0]);
   const ap=aperture(stop,stopSurfaceId);
-  if (!ap) throw Error('REAY requires a finite physical stop radius');
+  if (!ap) throw Error('Specify a finite physical stop radius / 絞り面の開口半径を指定してください。');
   return resolveSequentialRequest({config,rows},{
-    version:1,op:'rayCoordinate',fieldNumber,surfaceIndex,stopXY,wavelengthNm,gradient,
+    version:1,wavelengthNm,gradient,
+    ...(diameter ? {op:'entrancePupilDiameter',field:{kind:'parallel',direction:[0,0,1]}}
+      : {op:'rayCoordinate',fieldNumber,surfaceIndex,stopXY}),
     stopSurfaceId,stopCenterMm:ap.centerMm,pupilRadiusMm:ap.outerRadiusMm,
     pupilRule:{...defaultRule,domain:'stop'},
   },getRefractiveIndex);
@@ -278,10 +285,11 @@ export function resolveRealRay({config,rows},conditions,getRefractiveIndex) {
 // performed by the shared Rust entry point, including during UI previews.
 export async function resolveSurfaceRequest(source,conditions) {
   const {config,raw,saved,rows}=source;
-  if (conditions.op==='rayCoordinate') {
-    const allowed=['op','version','configurationId','fieldNumber','surfaceIndex','stopXY','wavelengthNm','gradient'];
+  if (conditions.op==='rayCoordinate'||conditions.op==='entrancePupilDiameter') {
+    const allowed=['op','version','configurationId','wavelengthNm','gradient'];
+    if (conditions.op==='rayCoordinate') allowed.push('fieldNumber','surfaceIndex','stopXY');
     if(raw || Object.keys(conditions).some(k=>!allowed.includes(k)))
-      throw Error('rayCoordinate requires a sequential configuration, one field and one wavelength');
+      throw Error(conditions.op+' requires a sequential configuration and valid ray conditions');
     const {getRefractiveIndex}=await import('../../raytracing/core/ray-paraxial.ts');
     return resolveRealRay(source,conditions,getRefractiveIndex);
   }

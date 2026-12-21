@@ -19,7 +19,8 @@ const sha=file=>createHash('sha256').update(readFileSync(file)).digest('hex');
 const input='Examples/Double Gauss F2 Reference Start.json';
 const model=JSON.parse(readFileSync(input,'utf8'));
 const michelson=JSON.parse(readFileSync('Examples/Michelson_Interferometer.json','utf8'));
-const pairCount=68*67/2;
+const sequentialCount=70;
+const pairCount=sequentialCount*(sequentialCount-1)/2;
 const first=Number(args.first);
 const count=args.count===undefined?pairCount+1-first:Number(args.count);
 if (!Number.isInteger(first)||first<1||!Number.isInteger(count)||count<1||first+count>pairCount+1) {

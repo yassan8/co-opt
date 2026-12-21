@@ -1,4 +1,4 @@
-import {newShape, surfaceKey, checkSurfaceRow} from '../../src/analysis/surface-contract.mjs';
+import {firstStopIndex, newShape, surfaceKey, checkSurfaceRow} from '../../src/analysis/surface-contract.mjs';
 import {invokeSurfaceSync} from '../../src/analysis/surface-kernel.mjs';
 import { requirementWasm, primaryMetricKeys, usedRequirementKernel } from '../../rust-wasm/ts/requirement-kernels.ts';
 import { vertexCurvature } from '../../optical/asphere-polynomial.ts';
@@ -1713,18 +1713,8 @@ export function findStopSurfaceIndex(opticalSystemRows) {
     return -1;
   }
 
-  // 明示的に絞り面が指定されている場合（Objectカラムで"Stop"を検索）
-  for (let i = 0; i < opticalSystemRows.length; i++) {
-    const surface = opticalSystemRows[i];
-    if (isCoordTransSurface(surface)) continue;
-    const objectRaw = String(surface.object ?? surface["object type"] ?? '').trim().toLowerCase();
-    const commentRaw = String(surface.comment ?? '').trim().toLowerCase();
-    if (objectRaw === 'sto' || objectRaw === 'stop' || objectRaw.includes('stop') ||
-        commentRaw === 'stop' || commentRaw === 'aperture stop' || commentRaw.includes('stop')) {
-    // console.log(`絞り面が見つかりました: インデックス ${i}（面${surface.id}）`);
-      return i;
-    }
-  }
+  const explicit = firstStopIndex(opticalSystemRows);
+  if (explicit >= 0 && !isCoordTransSurface(opticalSystemRows[explicit])) return explicit;
 
   // 明示的な絞り面が見つからない場合、光学系の中央付近を絞り面とする
   // Object面、Image面、Coord Trans面を除外した有効面の中央

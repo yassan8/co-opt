@@ -1,3 +1,4 @@
+import { firstStopIndex } from '../../src/analysis/surface-contract.mjs';
 import { usesFullPolynomial, polynomialFamily } from '../../optical/asphere-polynomial.ts';
 /**
  * Cross Beam Generation for Finite Object System
@@ -121,26 +122,6 @@ function isObjectRow(row) {
     return t === 'object';
 }
 
-function isStopRow(row) {
-    if (!row || typeof row !== 'object') return false;
-    const candidates = [
-        row.type,
-        row.Type,
-        row.surfType,
-        row.surfaceType,
-        row['surf type'],
-        row['object type'],
-        row.object,
-        row.Object,
-        row.objectType,
-        row.material,
-        row.elementKind,
-    ];
-    return candidates.some((value) => {
-        const t = String(value ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
-        return t === 'stop' || t === 'sto' || t === 'aperturestop';
-    });
-}
 
 function isThinLensRow(row) {
     if (!row || typeof row !== 'object') return false;
@@ -227,29 +208,27 @@ function findStopSurface(opticalSystemRows, surfaceOrigins = null) {
     
     console.log(`🔍 [findStopSurface] ${opticalSystemRows.length}面から絞りを検索`);
     
-    for (let i = 0; i < opticalSystemRows.length; i++) {
+    const i = firstStopIndex(opticalSystemRows);
+    if (i >= 0) {
         const surface = opticalSystemRows[i];
+        console.log(`✅ [findStopSurface] Surface ${i}: object="${surface.object ?? surface['object type'] ?? surface.type}", semidia="${surface.semidia}"`);
 
-        if (isStopRow(surface) || (String(surface?.comment ?? surface?.Comment ?? '').toLowerCase().includes('stop'))) {
-            console.log(`✅ [findStopSurface] Surface ${i}: object="${surface.object ?? surface['object type'] ?? surface.type}", semidia="${surface.semidia}"`);
+        const o = (surfaceOrigins && surfaceOrigins[i]) ? surfaceOrigins[i] : null;
+        const stopCenter = readSurfaceCenter(o);
+        let stopRadius = readApertureRadius(surface) ?? 10;
 
-            const o = (surfaceOrigins && surfaceOrigins[i]) ? surfaceOrigins[i] : null;
-            const stopCenter = readSurfaceCenter(o);
-            let stopRadius = readApertureRadius(surface) ?? 10;
-            
-            if (isNaN(stopRadius)) {
-                stopRadius = 10;
-            }
-            
-            return {
-                surface: surface,
-                index: i,
-                center: stopCenter,
-                position: stopCenter,
-                radius: stopRadius,
-                origin: o
-            };
+        if (isNaN(stopRadius)) {
+            stopRadius = 10;
         }
+
+        return {
+            surface: surface,
+            index: i,
+            center: stopCenter,
+            position: stopCenter,
+            radius: stopRadius,
+            origin: o
+        };
     }
 
     // Fallback for systems without an explicit Stop row.

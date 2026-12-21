@@ -3079,7 +3079,7 @@ fn evaluate_operand_value(
         "TOT_LCA" => native_seidel_operand(rows, source_rows, object_rows, req, "lca"),
         "TOT_TCA" => native_seidel_operand(rows, source_rows, object_rows, req, "tca"),
 
-        "REAY" => real_ray::real_y(rows,source_rows,object_rows,req),
+        "REAY" | "ENPD_REAL" => real_ray::measurement(rows,source_rows,object_rows,req),
         "RSCE" | "TRAC" => Some(0.0),
 
         _ => None,

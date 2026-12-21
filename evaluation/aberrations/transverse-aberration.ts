@@ -12,6 +12,7 @@
  * 作成日: 2025/07/24
  */
 
+import { firstStopIndex } from '../../src/analysis/surface-contract.mjs';
 import { yieldAnalysis } from '../../src/shared/analysis-task.ts';
 import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { generateFiniteSystemCrossBeam } from '../../raytracing/generation/gen-ray-cross-finite.ts';
@@ -1636,32 +1637,8 @@ export function findStopSurfaceIndex(opticalSystemRows) {
         return -1;
     }
     
-    // パターン1: Object列に "Stop" を含む面を探す
-    for (let i = 0; i < opticalSystemRows.length; i++) {
-        const surface = opticalSystemRows[i];
-        const objectType = surface.object || surface.Object || surface['object type'] || surface['Object Type'] || '';
-        if (objectType && objectType.toString().toLowerCase().includes('stop')) {
-            return i;
-        }
-    }
-    
-    // パターン2: Comment列に "stop", "aperture", "絞り" を含む面を探す
-    for (let i = 0; i < opticalSystemRows.length; i++) {
-        const surface = opticalSystemRows[i];
-        const comment = (surface.comment || surface.Comment || '').toLowerCase();
-        if (comment.includes('stop') || comment.includes('aperture') || comment.includes('絞り')) {
-            return i;
-        }
-    }
-    
-    // パターン3: Type列に "Stop" を含む面を探す
-    for (let i = 0; i < opticalSystemRows.length; i++) {
-        const surface = opticalSystemRows[i];
-        const type = surface.type || surface.Type || surface['surf type'] || surface['surfType'] || '';
-        if (type && type.toString().toLowerCase().includes('stop')) {
-            return i;
-        }
-    }
+    const explicit = firstStopIndex(opticalSystemRows);
+    if (explicit >= 0) return explicit;
     
     // パターン4: aperture が "INF" または無限大の面を絞りとする（物理的な絞り穴）
     for (let i = 0; i < opticalSystemRows.length; i++) {

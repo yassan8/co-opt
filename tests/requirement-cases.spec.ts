@@ -9,12 +9,12 @@ test('every available design requirement uses the reviewed Web values', async ({
   await page.waitForFunction(()=>!!(window as any).getWASMSystem?.()?.isWASMReady && !!(window as any).meritFunctionEditor);
   const michelson = JSON.parse(readFileSync('Examples/Michelson_Interferometer.json','utf8'));
   const values = await page.evaluate(measureRequirements,michelson);
-  expect(compareRequirements(values, false)).toMatchObject({operands:87,pairs:3741});
+  expect(compareRequirements(values, false)).toMatchObject({operands:88,pairs:3828});
   expect(compareMerit(values)).toMatchObject({operands:61,comparisons:81});
   const model=JSON.parse(readFileSync('Examples/Double Gauss F2 Reference Start.json','utf8'));
   for (const method of ['kkt-sqp','al-gn']) {
     const report=await page.evaluate(measureMixedRequirements,{model,cases:values.cases,method});
-    expect(report.operands).toBe(69);
+    expect(report.operands).toBe(70);
     expect(report.score).toBeCloseTo(report.measured,6);
   }
   // The bound reads the first spot and a thickness. Moving back into the
@@ -75,11 +75,12 @@ test('HFOV follows the active fields and REQMATH uses the new product', async ({
   expect(result.height).toBeCloseTo(Math.atan(10/50)*180/Math.PI,5);
 });
 
-test('KKT-SQP re-evaluates ENPD × HFOV using each trial stop',async({page})=>{
+for(const diameter of ['ENPD','ENPD_REAL']) test(`KKT-SQP re-evaluates ${diameter} × HFOV using each trial stop`,async({page})=>{
   const model=JSON.parse(readFileSync('Examples/Cooke Triplet Start.json','utf8'));
   const config=model.configurations.configurations[0];
   // All refracting surfaces are flat in this starting model. Only vary S5.
   const optical=config.opticalSubsystems[0].rows;
+  optical[4].comment='L2 → STOP'; // Describes the gap. S5 is the only stop.
   for(const r of optical)delete r.lensCellControls;
   optical[5].lensCellControls={semidia:{mode:'V',min:3,max:6}};
   const start=optical[5].semidia;
@@ -87,7 +88,7 @@ test('KKT-SQP re-evaluates ENPD × HFOV using each trial stop',async({page})=>{
   config.object=model.object=config.fieldSets[0].rows=fields;
   const base={enabled:true,configId:'1',op:'>=',target:0,tol:0,weight:1,sqpRole:'constraint',
     fieldScope:'DEFAULT',wavelengthScope:'DEFAULT'};
-  model.systemRequirements=[{...base,id:1,operand:'ENPD'},{...base,id:2,operand:'HFOV'},
+  model.systemRequirements=[{...base,id:1,operand:diameter},{...base,id:2,operand:'HFOV'},
     {...base,id:3,operand:'REQMATH',param1:'1',param2:'*',param3:'2',sqpRole:'objective',op:'=',target:74}];
   await page.goto('./',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>!!(window as any).OptimizationMVP?.run && (window as any).getWASMSystem?.()?.isWASMReady);
@@ -103,6 +104,7 @@ test('KKT-SQP re-evaluates ENPD × HFOV using each trial stop',async({page})=>{
   },model);
   expect(out.ok).toBe(true);
   expect(out.before).toBeCloseTo(Math.abs(2*start*7.4-74),8);
+  if(diameter==='ENPD_REAL') expect(out.counts.ENPD_REAL).toBeGreaterThan(2);
   expect(out.counts.HFOV).toBeGreaterThan(2);
   expect(out.counts.REQMATH).toBeGreaterThan(2);
   expect(out.table[2]).toBeCloseTo(2*out.stop*7.4,7);

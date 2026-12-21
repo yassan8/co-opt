@@ -154,15 +154,23 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     name: "Maximum half field of view (deg)",
     description: "Maximum angle from the optical axis across enabled fields (deg)",
     parameters: [],
-    notes: "有効な視野の最大半画角（°）。無限遠の像高指定では主波長で求めた画角を使います。物体高の指定は対象外です。\nUse REQMATH to multiply ENPD (paraxial mm) by HFOV (degrees)."
+    notes: "有効な視野の最大半画角（°）。無限遠の像高指定では主波長で求めた画角を使います。物体高の指定は対象外です。\nUse REQMATH to multiply ENPD (paraxial) or ENPD_REAL (axial real rays) by HFOV."
   },
   "ENPD": {
-    name: "Entrance Pupil Diameter (EnPD)",
-    description: "Entrance pupil diameter in mm (System Data)",
+    name: "Entrance Pupil Diameter (Paraxial)",
+    description: "Paraxial entrance pupil diameter in mm, derived from the stop and pupil magnification.",
     parameters: [
       { key: "param1", label: "λ idx", description: "Source row (blank=Primary)" }
     ],
-    notes: "System Dataで表示している入射瞳径(mm)を返します。\n\nλ: Source行番号(1始まり)。空欄/0の場合はPrimary Wavelength。"
+    notes: "絞り径と近軸の瞳倍率から入射瞳径（mm）を求めます。実光線で評価する場合は ENPD_REAL を選択します。\nλ は光源の行番号です。空欄または 0 で主波長を使います。"
+  },
+  "ENPD_REAL": {
+    name: "Entrance Pupil Diameter (Real Rays)",
+    description: "Axial Y span at S1 of real rays aimed at the upper and lower stop rims, in mm. Centered system, object at infinity.",
+    parameters: [
+      { key: "param1", label: "λ idx", description: "Source row (blank=Primary)" }
+    ],
+    notes: "無限遠の軸上平行光を絞りの上下端に照準し、第1面でのY座標の差の絶対値（mm）を求めます。指定視野には依存しません。絞りまでが中心系で、円形の開口を持つ光学系が対象です。遮光や照準失敗は評価不能です。\nλ は光源の行番号です。空欄または 0 で主波長を使います。"
   },
   "ENPP": {
     name: "Entrance Pupil Position",
@@ -764,7 +772,7 @@ export const OPERAND_GROUPS: {ja:string; en:string; keys:string[]}[] = [
   {ja:'焦点・倍率・画角', en:'Focus, magnification and field', keys:[
     'FL','EFL','EFFL','BFL','PP1','PP2','PMAG','HFOV','IMD','OBJD','TSL']},
   {ja:'開口・瞳', en:'Apertures and pupils', keys:[
-    'FNO_OBJ','FNO_IMG','FNO_WRK','NA_OBJ','NA_IMG','ENPD','ENPP','ENPM','EXPD','EXPP','BEXP','REAY']},
+    'FNO_OBJ','FNO_IMG','FNO_WRK','NA_OBJ','NA_IMG','ENPD','ENPD_REAL','ENPP','ENPM','EXPD','EXPP','BEXP','REAY']},
   {ja:'曲率・厚さ・間隔', en:'Curvature, thickness and spacing', keys:[
     'RADI','RADI_ALL','CTCT','THIC','EDGE','ALL_EDGE_ELEMENT','SDIST','GAP','EDGE_AIR','ALL_EDGE_AIR']},
   {ja:'スポット・波面・MTF', en:'Spot, wavefront and MTF', keys:[

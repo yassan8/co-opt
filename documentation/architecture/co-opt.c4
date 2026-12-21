@@ -650,7 +650,7 @@ model {
       description '処方、波長、視野、絞りと像面。要件ごとに単位と許容差を決める。'
     }
     task kernel '共通のRust計算' {
-      description 'REAYは物理絞りを照準して指定面でのY座標を求め、REQMATHは候補ごとに再評価。瞳と光線束を一括追跡。分岐は検出条件を固定してMTFの複数周波数を一括評価。2光路は同一座標を照準し、伝搬と格子による位相差から帯域P-Vと分光重み付きRMSを求める。'
+      description 'ENPDは近軸の入射瞳径。ENPD_REALは軸上平行光を物理絞りの上下端に照準し、REAYと共通の追跡で第1面のY座標差の絶対値を求める。絞りの指定を優先し、照準不能と遮光は評価不能。REQMATHは候補ごとに再評価。分岐は検出条件を固定してMTFの複数周波数を一括評価。2光路は同一座標を照準し、伝搬と格子による位相差から帯域P-Vと分光重み付きRMSを求める。'
     }
     task browser 'Web' {
       technology 'Rust-WASM'
@@ -660,17 +660,17 @@ model {
       technology 'Native Rust / Rayon'
       description 'WindowsとMac arm64のWebViewから計算。光学WASMの読み込みを禁止。'
     }
-    verified regression '86項目の回帰試験' {
-      description '全3,655組で重み付き寄与・残差・等式の両側を個別計算と照合。分岐・接続・検出器は専用の処方。無効値をゼロにしない。'
+    verified regression '88項目の回帰試験' {
+      description '全3,828組で重み付き寄与・残差・等式の両側を個別計算と照合。分岐・接続・検出器は専用の処方。無効値をゼロにしない。'
     }
     task digits '半径・面間隔の数字照合' {
       description '利用者が指定した行、または各レンズと平面ダミーについて、0～9の重複と不足を表示。既定は端数補正なし。保存値は変えず、勾配と残差から独立して検査する。'
     }
-    task mixed '68項目を併用した最適化' {
-      description 'F2の単一処方でスポットと屈折力の自動微分、差分、行参照、採択後の合計を照合。Webでは2,278組をKKT-SQPとAL-GNで各1反復。'
+    task mixed '70項目を併用した最適化' {
+      description 'F2の単一処方でスポットと屈折力の自動微分、差分、行参照、採択後の合計を照合。Webの全組試験は2,415組をKKT-SQPとAL-GNで各1反復する設定。'
     }
     source optiland 'Optiland 0.6.3' {
-      description '実光線と近軸量から独立に再計算し、61項目を含む80比較の参照値を固定。'
+      description '実光線と近軸量から独立に再計算し、61項目を含む81比較の参照値を固定。'
     }
     review external 'OpTaliXの補足比較' {
       description '公開4系の出力をローカルで照合。瞳や基準が異なる値は判定から分ける。'

@@ -60,26 +60,39 @@ fn coordinate(value: &str) -> Option<f64> {
     }
 }
 
-pub(super) fn real_y(
+pub(super) fn measurement(
     rows: &[Value],
     source: &[Value],
     objects: &[Value],
     req: &RequirementSpec,
 ) -> Option<f64> {
-    let surface = parse_usize_str(&req.param1)?;
+    let diameter = req.operand == "ENPD_REAL";
+    let surface = if diameter {
+        1
+    } else {
+        parse_usize_str(&req.param1)?
+    };
     if rows.len() < 3 || surface == 0 || surface >= rows.len() {
         return None;
     }
-    let field_id = if req.param4.trim().is_empty() {
-        1
+    // The axial beam is independent of the order or presence of design fields.
+    let axis = json!({"position":"Angle","xHeightAngle":0,"yHeightAngle":0});
+    let field = if diameter {
+        &axis
     } else {
-        parse_usize_str(&req.param4)?
+        let field_id = if req.param4.trim().is_empty() {
+            1
+        } else {
+            parse_usize_str(&req.param4)?
+        };
+        let f = objects.get(field_id.checked_sub(1)?)?;
+        if f["enabled"] == false {
+            return None;
+        }
+        f
     };
-    let field = objects.get(field_id.checked_sub(1)?)?;
-    if field["enabled"] == false {
-        return None;
-    }
-    let selected = if req.param5.trim().is_empty() {
+    let wave_param = if diameter { &req.param1 } else { &req.param5 };
+    let selected = if wave_param.trim().is_empty() || (diameter && wave_param.trim() == "0") {
         let enabled = || {
             source
                 .iter()
@@ -100,7 +113,7 @@ pub(super) fn real_y(
             .0
             + 1
     } else {
-        parse_usize_str(&req.param5)?
+        parse_usize_str(wave_param)?
     };
     if source.get(selected.checked_sub(1)?)?["enabled"] == false {
         return None;
@@ -219,16 +232,25 @@ pub(super) fn real_y(
         surfaces.push(s);
     }
     let (id, a, center) = stop?;
-    let q = json!({"op":"rayCoordinate","version":1,"stopXY":[coordinate(&req.param2)?,coordinate(&req.param3)?],
-        "surfaceIndex":surface,"nIn":index(&rows[0],wave)?,"surfaces":surfaces,"field":launch,
+    let mut q = json!({"version":1,
+        "nIn":index(&rows[0],wave)?,"surfaces":surfaces,"field":launch,
         "stopSurfaceId":id,"stopCenterMm":center,"pupilRadiusMm":a,"originZMm":-(2.*a).max(10.),
         "pupilRule":{"version":1,"kind":"gaussDisk","domain":"stop","rings":3,"normalization":"mean","illumination":"uniform"},
         "wavelengthNm":1000.*wave});
+    let row_id = if diameter {
+        q["op"] = json!("entrancePupilDiameter");
+        "diameterMm"
+    } else {
+        q["op"] = json!("rayCoordinate");
+        q["surfaceIndex"] = json!(surface);
+        q["stopXY"] = json!([coordinate(&req.param2)?, coordinate(&req.param3)?]);
+        "yMm"
+    };
     let answer = surface_origins::surface_v1::execute(&q);
     answer["result"]["rows"]
         .as_array()?
         .iter()
-        .find(|r| r["id"] == "yMm")?["value"]
+        .find(|r| r["id"] == row_id)?["value"]
         .as_f64()
 }
 
@@ -264,8 +286,24 @@ mod tests {
         }
         assert_eq!(check(&rows, 0., 1, 2), None);
         assert_eq!(check(&rows, 1.01, 1, 1), None);
+        let measure_diameter = |r: &[Value], wave: &str| {
+            let req = super::super::collect_requirements(
+                &[json!({"operand":"ENPD_REAL","param1":wave})],
+                "1",
+            );
+            super::super::evaluate_requirement_currents(r, &source, &[], &req)[0]
+        };
+        rows[1]["comment"] = json!("L2 → STOP");
+        for wave in ["", "0", "1"] {
+            assert!((measure_diameter(&rows, wave).unwrap() - 8.).abs() < 1e-10);
+        }
+        assert_eq!(measure_diameter(&rows, "2"), None);
+        rows[0]["thickness"] = json!(100.);
+        assert_eq!(measure_diameter(&rows, "1"), None);
+        rows[0]["thickness"] = json!("INF");
         rows[1]["semidia"] = json!(2.);
         assert_eq!(check(&rows, 1., 1, 1), None);
+        assert_eq!(measure_diameter(&rows, "1"), None);
         rows[1]["material"] = json!("unknown");
         assert_eq!(check(&rows, 0., 1, 1), None);
     }

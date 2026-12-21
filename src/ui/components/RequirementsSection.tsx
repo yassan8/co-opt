@@ -196,6 +196,8 @@ const getOperandDefaults = (operand: string, row: RequirementRow): RequirementRo
   if (operand === 'TA_RMS_UM') return { param1: '', param2: '1', param3: '', param4: '' };
   if (operand === 'OPD_RMS_WAVES' || operand === 'OPD_RMS_UM') return { param1: '', param2: '1', param3: '', param4: '' };
   if (operand === 'ZERN_COEFF') return { param1: '', param2: '1', param3: '', param4: '', param5: '0' };
+  if (operand === 'ENPD' || operand === 'ENPD_REAL')
+    return {param1:'',param2:'',param3:'',param4:'',param5:'',fieldScope:'DEFAULT',wavelengthScope:'PRIMARY'};
   if (operand === 'REAY') return {param1:'1',param2:'0',param3:'1',param4:'1',param5:'',fieldScope:'1',wavelengthScope:'PRIMARY'};
   if (operand === 'CRA_DEG') return { param1: '1', param2: '', param3: '', param4: '', param5: '' };
   if (operand === 'SDIST') {

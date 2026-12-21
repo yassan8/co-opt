@@ -1260,6 +1260,56 @@ test('multi-zone scalar lens, image and defocus powers follow saved distances an
   close(await scalar('defocus','defocusDptr'),0);
 });
 
+test('stop role takes precedence over free text, with an exact legacy fallback for display',async()=>{
+  const {firstStopIndex,stopIndices}=await import('../src/analysis/surface-contract.mjs');
+  const rows=[{}, {comment:'L2 → STOP'}, {comment:'絞り位置'}, {comment:'STOP'}, {object:'', 'object type':'Stop'},{}];
+  assert.deepEqual(stopIndices(rows),[4]);
+  assert.equal(firstStopIndex(rows),4);
+  rows[4]={};
+  assert.deepEqual(stopIndices(rows),[]);
+  assert.equal(firstStopIndex(rows),3);
+  rows[3]={comment:'stop screw'};
+  assert.equal(firstStopIndex(rows),-1);
+  rows[1].surfType='Aperture Stop';
+  assert.equal(firstStopIndex(rows),1);
+  rows[4].stop=true;
+  assert.deepEqual(stopIndices(rows),[4]);
+});
+
+test('axial real entrance diameter is the S1 span for both stop rims, independent of field rows',async()=>{
+  const model=read(cooke);
+  const config=model.configurations.configurations[0];
+  // Compute the physical rim from a chosen incoming height and Snell's law
+  // at one spherical interface. No paraxial approximations or inverse aiming.
+  const h=5, R=20, t=8, n=1.5;
+  const sag=R-Math.sqrt(R*R-h*h);
+  const stop=h-(t-sag)*Math.tan(Math.asin(h/R)-Math.asin(h/(n*R)));
+  const rows=[['Object','AIR','INF',15],['','1.5',t,8],['Stop','1.5',4,stop],['Image','AIR',0,15]]
+    .map(([kind,material,thickness,semidia],id)=>({id,'object type':kind,material,thickness,semidia,
+      radius:id===1?R:'INF',surfType:'Spherical',comment:id===1?'L2 → STOP':''}));
+  config.opticalSubsystems[0].rows=rows;
+  config.object=config.fieldSets[0].rows=model.object=[{position:'Angle',xHeightAngle:0,yHeightAngle:10}];
+  const q={op:'entrancePupilDiameter',wavelengthNm:587.5618};
+  const {result,conditions}=await run(model,q);
+  close(row(result,'upperYMm').value,h,1e-8);
+  close(row(result,'lowerYMm').value,-h,1e-8);
+  close(row(result,'diameterMm').value,2*h,1e-8);
+  assert.equal(conditions.resolved.stopSurfaceId,'S2');
+  assert.deepEqual(conditions.resolved.field.direction,[0,0,1]);
+  await assert.rejects(run(model,{...q,fieldNumber:1}),/entrancePupilDiameter/);
+  await assert.rejects(run(model,{...q,stopXY:[0,0]}),/entrancePupilDiameter/);
+  rows[0].thickness=100;
+  await assert.rejects(run(model,q),/infinity/);
+  rows[0].thickness='INF';
+  rows[1].stop=true;
+  await assert.rejects(run(model,q),/one physical stop/);
+  delete rows[1].stop;
+  rows[1].semidia=h-0.1;
+  await assert.rejects(run(model,q),/BLOCKED_RAY/);
+  rows[2]['object type']='';
+  await assert.rejects(run(model,q),/physical stop/);
+});
+
 test('physical-stop ray coordinates use real Snell angles at each wavelength and fail on clipping',async()=>{
   const model=read(cooke);
   const config=model.configurations.configurations[0];

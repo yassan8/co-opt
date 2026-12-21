@@ -108,7 +108,7 @@ console.log(JSON.stringify({surfaces:probe.surfaces.map(({name},i)=>({
   name,...compareResults(surfaceResults[i],surfaceReference[i]),
 }))}));
 if (full) {
-  assert.equal(requirements.mixed?.operands,69);
+  assert.equal(requirements.mixed?.operands,70);
   assert.ok(requirements.formula?.pairResult?.skipped>0,'Unrelated probes were not skipped');
   console.log(JSON.stringify({mixed:requirements.mixed,formula:requirements.formula}));
 }
