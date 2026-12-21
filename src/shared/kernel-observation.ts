@@ -43,7 +43,7 @@ export function observeNative<T>(command: string, operation: Promise<T>): Promis
 }
 
 export function kernelStage(name: string) {
-  if (/^(OptimizerLoop|EscapeSearch)\./.test(name)) return "Solver";
+  if (/^(OptimizerLoop|EscapeSearch|Slsqp)\./.test(name)) return "Solver";
   const base = name.replace(/_wasm_json$/, '');
   if (name !== base && nativeStages[base]) return nativeStages[base];
   if (/^run_native_opd_psf_mtf/.test(name)) return 'Pupil transfer';

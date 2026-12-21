@@ -46,6 +46,7 @@ mod glass_weights;
 mod global_search;
 mod optimizer_constraints;
 mod optimizer_loop;
+pub mod slsqp;
 mod requirements;
 pub use requirements::edge_surface_sag;
 mod aberration_analysis;

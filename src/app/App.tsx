@@ -26,6 +26,7 @@ import type { OptimizationSettings } from '../commands/optimization-command';
 import { recordAnalysisResult, trackAnalysisRun, trackViewCompletion } from '../shared/analysis-result';
 import { ExecutionPanel } from './ExecutionPanel';
 import { OptimizerPanel } from './OptimizerPanel';
+import { slsqpMessage } from '../../optimization/slsqp';
 import { FitComparison } from './FitComparison';
 import { beginExecution, currentExecution, computationFailed } from '../shared/execution';
 import { WIN_ANALYSIS_GROUPS, WIN_ANALYSIS_ITEMS } from './analysis-menu';
@@ -5015,14 +5016,14 @@ export default function App() {
       const run = config?.optimizationRules?.runSettings;
       if (!run) return defaults;
       const valid = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
-      if (['kkt-sqp','kkt','lm','cd','global-search','global-sqp','global-al','global-lm'].includes(run.method)) defaults.method = run.method;
+      if (['kkt-sqp','slsqp','kkt','lm','cd','global-search','global-sqp','global-al','global-lm'].includes(run.method)) defaults.method = run.method;
       if (valid(run.maxIterations) && Number.isInteger(run.maxIterations)) defaults.maxIterations = run.maxIterations;
       if (valid(run.maxEscapeLoops) && Number.isInteger(run.maxEscapeLoops)) defaults.maxEscapeLoops = run.maxEscapeLoops;
       if (Number.isInteger(run.searchSeed) && run.searchSeed>=0 && run.searchSeed<=4294967295) defaults.searchSeed=run.searchSeed;
       if (valid(run.searchSpan) && run.searchSpan<=100) defaults.searchSpan=run.searchSpan;
       if (valid(run.width)) defaults.width = run.width;
       if (valid(run.height)) defaults.height = run.height;
-      defaults.inequalityConstraints = run.inequalityConstraints === true;
+      defaults.inequalityConstraints = run.inequalityConstraints === true || (defaults.method === 'slsqp' && run.inequalityConstraints == null);
       defaults.autoDiff = run.autoDiff !== false;
       defaults.rankGlass = run.rankGlass === true;
       if (typeof run.autoRender === 'boolean') defaults.autoRender = run.autoRender;
@@ -5059,7 +5060,8 @@ export default function App() {
   const readRunSettings = useCallback(() => ({
     method: optMethod, maxIterations: optMaxIterations, maxEscapeLoops: optMaxEscapeLoops,
     searchSeed:optSearchSeed, searchSpan:optSearchSpan,
-    inequalityConstraints: optInequalityConstraints, autoDiff: optAutoDiff, rankGlass: optRankGlass,
+    inequalityConstraints: optInequalityConstraints, autoDiff: optMethod !== 'slsqp' && optAutoDiff,
+    rankGlass: optMethod !== 'slsqp' && optRankGlass,
     width: optEscapeFunctionWidth, height: optEscapeFunctionHeight, autoRender: optAutoRenderOnAccept, grid: optRunGrid,
   }), [optMethod, optMaxIterations, optMaxEscapeLoops, optInequalityConstraints, optAutoDiff, optRankGlass,
     optSearchSeed, optSearchSpan,
@@ -5893,9 +5895,9 @@ export default function App() {
   }, []);
 
   const isSqpMethod = (method:OptMethod) => method === 'kkt-sqp' || method === 'global-sqp' || method==='global-search';
-  const allowsLimits = (method:OptMethod) => isSqpMethod(method) || method==='kkt' || method==='global-al';
+  const allowsLimits = (method:OptMethod) => method === 'slsqp' || isSqpMethod(method) || method==='kkt' || method==='global-al';
   const supportsHardLimits = allowsLimits(optMethod);
-  const supportsOptAd = isSqpMethod(optMethod) || (supportsHardLimits && optInequalityConstraints);
+  const supportsOptAd = isSqpMethod(optMethod) || (optMethod !== 'slsqp' && supportsHardLimits && optInequalityConstraints);
   useEffect(() => {
     if (!isOptimizeWindowMode || optRunning) return;
     const host = getOptimizeHostWindow();
@@ -9527,11 +9529,12 @@ const collectLegacyCrossRays = async (
       : 0;
     const percent = optimizeHasDoneStatus ? rawOptimizePercent : Math.min(99, rawOptimizePercent);
 
+    const selectedMethod = optMethod;
     const performOptimize = async ({method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid,
       maxEscapeLoops: rounds=optMaxEscapeLoops, searchSeed=optSearchSeed, searchSpan=optSearchSpan, rankGlass=optRankGlass}: OptimizationSettings) => {
       // A console command can select a different method before React rerenders.
-      const hardLimits = allowsLimits(optMethod) && optInequalityConstraints;
-      const useOptAd = (isSqpMethod(optMethod) || hardLimits) && optAutoDiff;
+      const hardLimits = allowsLimits(optMethod) && (optInequalityConstraints || (optMethod === 'slsqp' && selectedMethod !== optMethod));
+      const useOptAd = optMethod !== 'slsqp' && (isSqpMethod(optMethod) || hardLimits) && optAutoDiff;
       const clickedAt = performance.now();
       const w = window as any;
       const hostWindow = getOptimizeHostWindow();
@@ -9566,7 +9569,8 @@ const collectLegacyCrossRays = async (
       if (synchronizedHostConfigAtRunClick) {
         synchronizedHostConfigAtRunClick.optimizationRules = {
           ...synchronizedHostConfigAtRunClick.optimizationRules,
-          runSettings: { ...readRunSettings(), method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid, maxEscapeLoops: rounds, searchSeed, searchSpan, rankGlass },
+          runSettings: { ...readRunSettings(), method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid, maxEscapeLoops: rounds, searchSeed, searchSpan,
+            ...(optMethod === 'slsqp' ? {autoDiff:false, rankGlass:false} : {rankGlass}), inequalityConstraints:hardLimits },
         };
         try {
           if (typeof hostWindow?.saveSystemConfigurationsFromTableConfig === 'function') {
@@ -10354,7 +10358,7 @@ const collectLegacyCrossRays = async (
             spotRayCountFast: optRunGrid * optRunGrid,
             mtfSamplingSizeFast: Math.max(16, optRunGrid),
             kktUseAutoDiff: useOptAd,
-            rankGlass: allowsLimits(optMethod) && rankGlass,
+            rankGlass: optMethod !== 'slsqp' && allowsLimits(optMethod) && rankGlass,
             gpuAiming: optGpuAiming,
             kktRequirementsAsConstraints: hardLimits,
             kktStrictRayGridSize: optRunGrid,
@@ -10390,7 +10394,7 @@ const collectLegacyCrossRays = async (
             const progressMethod = String(ev?.method ?? (optMethod || 'kkt')).trim().toLowerCase();
             // Use the scored measurements of one design for both windows. KKT sends
             // a best hint before the complete step, and may reject other probes.
-            const isSqp = progressMethod === 'kkt-sqp' || progressMethod === 'kkt';
+            const isSqp = progressMethod === 'slsqp' || progressMethod === 'kkt-sqp' || progressMethod === 'kkt';
             const isGlass = ev.kind === 'categorical';
             const glassAccepted = isGlass && phaseLower === 'accept';
             const stepAccepted = isSqp && ev.accepted === true &&
@@ -10568,6 +10572,7 @@ const collectLegacyCrossRays = async (
         }
 
         if (!tsResult || tsResult.ok !== true) {
+          if (tsResult?.slsqp) throw new Error(slsqpMessage(tsResult.termination ?? tsResult.slsqp.reason, false, language === 'ja'));
           throw new Error(`[${optimizerRunner.source}] ${String(tsResult?.reason || 'TS/WASM optimizer returned non-ok result')}`);
         }
 
@@ -10945,6 +10950,7 @@ const collectLegacyCrossRays = async (
           method: optMethod, iterations: tsIterations, variables: tsResult?.variables, aborted,
           requirements: countActiveRequirements(systemRequirementsRows, false),
           score: finalScore, best: finalBest, compute: completedCompute,
+          ...(tsResult?.slsqp ? {slsqp:tsResult.slsqp,converged:tsResult.converged,objective:tsResult.objectiveScore} : {}),
           rounds: tsResult?.rounds, winningRound: tsResult?.winningRound,
         });
 
@@ -10958,8 +10964,11 @@ const collectLegacyCrossRays = async (
               ? uiText(hint.kind==='fixed' ? 'Check the stop setting in the lens editor.'
                 : 'Check Requirements → Variable limits.')
               : uiText('No trial met all constraints. Check the limits and variable bounds.')].filter(Boolean).join(' · ')
+            : tsResult?.slsqp && !tsResult.converged ? slsqpMessage(tsResult.slsqp.reason, tsResult.feasible, language === 'ja')
             : '-',
           modeUsed: optMethod, rounds: tsResult?.rounds, winningRound: tsResult?.winningRound,
+          slsqpReason: tsResult?.slsqp?.reason,
+          ...(tsResult?.slsqp ? { acceptCount:tsResult.slsqp.accepted, rejectCount:tsResult.slsqp.backtracks } : {}),
           iterations: Number.isFinite(tsIterations) ? tsIterations : prev.iterations,
           variableCount: Number.isFinite(Number(tsResult?.variables)) ? Number(tsResult.variables) : prev.variableCount,
           requirementCount: countActiveRequirements(systemRequirementsRows, false),
@@ -11054,7 +11063,7 @@ const collectLegacyCrossRays = async (
       setOptRunning(true);
       setOptimizeState((prev: any) => ({
         ...prev, status: 'running', phase: 'starting', iterations: 0, completedIterations: 0,
-        runLimit: settings.maxIterations, acceptCount: 0, rejectCount: 0, glassDecisions: undefined, percent: 0, issue: '-',
+        runLimit: settings.maxIterations, acceptCount: 0, rejectCount: 0, glassDecisions: undefined, percent: 0, slsqpReason: undefined, issue: '-',
       // Keep the last measured score until the initial evaluation arrives.
       best: prev.requirementScoreTable, bestRequirementScore: prev.requirementScoreTable,
       }));
@@ -11093,7 +11102,7 @@ const collectLegacyCrossRays = async (
       if ((settings.searchSpan!==undefined || settings.searchSeed!==undefined) && settings.method!=='global-search')
         throw new Error('SEED and SPAN require GLOBAL-SEARCH');
       if (settings.rankGlass!==undefined) {
-        if (!allowsLimits(settings.method)) throw new Error('GLASS requires an SQP or AL method');
+        if (settings.method === 'slsqp' || !allowsLimits(settings.method)) throw new Error('GLASS requires an SQP or AL method');
         setOptRankGlass(settings.rankGlass);
       }
       if (settings.searchSpan!==undefined) setOptSearchSpan(settings.searchSpan);
@@ -11102,6 +11111,7 @@ const collectLegacyCrossRays = async (
         if (!settings.method.startsWith('global-')) throw new Error('ROUNDS requires a global method');
         setOptMaxEscapeLoops(settings.maxEscapeLoops);
       }
+      if (settings.method === 'slsqp' && optMethod !== settings.method) setOptInequalityConstraints(true);
       setOptMethod(settings.method);
       setOptMaxIterations(settings.maxIterations);
       setOptRunGrid(settings.grid);
@@ -11207,9 +11217,11 @@ const collectLegacyCrossRays = async (
           value={shapeRun.active?'shape-sqp':optMethod} disabled={disabled} onChange={e=>{
           const shape = e.target.value === 'shape-sqp';
           shapeRun.choose(shape);
+          if (e.target.value === 'slsqp') setOptInequalityConstraints(true);
           if (!shape) setOptMethod(e.target.value as OptMethod);
         }}>
           <option value="kkt-sqp">KKT-SQP</option>
+          <option value="slsqp">SLSQP</option>
           <option value="kkt">AL + Gauss-Newton</option>
           <option value="global-search">{uiText("Global Search (KKT-SQP)")}</option>
           <option value="global-sqp">{uiText("KKT-SQP (Escape Function)")}</option>
@@ -11247,7 +11259,11 @@ const collectLegacyCrossRays = async (
         }} />
         <OptimizerPanel
           running={optRunning} stopping={optStopRequested}
-          state={optimizeStatusLabel.toLowerCase()} status={showPhase(optimizeStatusLabel)}
+          state={optimizeStatusLabel.toLowerCase()}
+          status={optimizeHasDoneStatus && optMethod === 'slsqp' && optimizeState.slsqpReason
+            ? uiText(optimizeState.slsqpReason === 'converged' ? 'Converged'
+              : optimizeState.slsqpReason === 'iteration-limit' ? 'Iteration limit' : 'Done')
+            : showPhase(optimizeStatusLabel)}
           percent={percent} elapsed={optLastRunMs} method={optMethod} grid={optRunGrid}
           completed={Number(optRunning && !optimizeHasTerminalStatus ? optimizeState.completedIterations ?? 0 : optimizeState.iterations ?? 0)}
           limit={optimizeStateStatus === 'idle' ? optMaxIterations : optimizeState.runLimit ?? optMaxIterations}
@@ -11343,15 +11359,16 @@ const collectLegacyCrossRays = async (
               </>}
             </div>
             <div className="optimize-progress-toggles">
+              {optMethod === 'slsqp' && <span className="optimize-progress-toggle">{uiText("Continuous variables · Finite differences")}</span>}
               {supportsOptAd && <label className="optimize-progress-toggle">
                 <input type="checkbox" data-coopt-ad="" aria-label={uiText("Use automatic differentiation")} checked={optAutoDiff} disabled={optRunning} onChange={e => setOptAutoDiff(e.target.checked)} />
                 <span title={uiText("Use finite differences for unsupported spot designs and other operands.")}>{uiText("Automatic differentiation")}</span>
               </label>}
               {supportsHardLimits && <label className="optimize-progress-toggle">
-                <input type="checkbox" data-coopt-optimize-constraints="" aria-label={uiText(isSqpMethod(optMethod) ? "Enforce required design constraints in SQP" : "Enforce required design constraints in AL")} checked={optInequalityConstraints} disabled={optRunning} onChange={e => setOptInequalityConstraints(e.target.checked)} />
+                <input type="checkbox" data-coopt-optimize-constraints="" aria-label={uiText(optMethod === 'slsqp' || isSqpMethod(optMethod) ? "Enforce required design constraints in SQP" : "Enforce required design constraints in AL")} checked={optInequalityConstraints} disabled={optRunning} onChange={e => setOptInequalityConstraints(e.target.checked)} />
                 <span>{uiText("Enforce constraints")}</span>
               </label>}
-              {supportsHardLimits && <label className="optimize-progress-toggle"
+              {supportsHardLimits && optMethod !== 'slsqp' && <label className="optimize-progress-toggle"
                 title={uiText("Rank the final joint glass and curvature search. Cemented interfaces, steep surfaces and aperture changes may need extra checks. Clear to compare all candidates.")}>
                 <input type="checkbox" data-coopt-optimize-rank-glass="" checked={optRankGlass} disabled={optRunning}
                   onChange={e => setOptRankGlass(e.target.checked)} />

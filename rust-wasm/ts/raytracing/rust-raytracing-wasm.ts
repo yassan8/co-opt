@@ -6,6 +6,8 @@ import {
 } from '../../../src/shared/contracts/wasm.ts';
 
 export type RustRayTracingWasm = {
+  native?: boolean;
+  Slsqp?: typeof import('../../pkg/surface_origins.js').Slsqp;
   EscapeSearch?: typeof import('../../pkg/surface_origins.js').EscapeSearch;
   OptimizerLoop?: typeof import('../../pkg/surface_origins.js').OptimizerLoop;
   psf_detector_hits?: typeof import('../../pkg/surface_origins.js').psf_detector_hits;
@@ -573,6 +575,8 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
         const mod = await importSurfaceOriginsModule();
         const initExports = await initRustRayTracingModule(mod);
         const api: RustRayTracingWasm = {
+          native: mod.native === true,
+          Slsqp: mod.Slsqp,
           EscapeSearch: mod.EscapeSearch,
           OptimizerLoop: mod.OptimizerLoop,
           intersect_aspheric_rt10: mod.intersect_aspheric_rt10,

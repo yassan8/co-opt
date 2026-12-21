@@ -109,6 +109,29 @@ export class OptimizerLoop {
 }
 
 /**
+ * Reverse communication protocol shared by Web and native Desktop.
+ * Feed [objective, equalities..., inequalities...] at the initial point,
+ * then at each requested point. Modes −1 and 1 request a derivative sample
+ * and a line search sample respectively. Empty input rejects an invalid
+ * trial. Mode −2 publishes an accepted point, acknowledged by empty input.
+ * Zero means convergence, other positive terminal modes are diagnostics.
+ */
+export class Slsqp {
+    free(): void;
+    [Symbol.dispose](): void;
+    advance(values: Float64Array): Float64Array;
+    constructor(x: Float64Array, bounds: Float64Array, scale: Float64Array, eq: number, limit: number, accuracy: number);
+    /**
+     * co-opt post-check. A converged point may be a few ulps outside
+     * an editor interval. At the iteration limit a nonlinear equality
+     * can also retain a small residual. Propose a local minimum-norm
+     * correction using the last Jacobian. Keep the termination code and
+     * require another unmodified optical evaluation before committing.
+     */
+    refine(point: Float64Array, values: Float64Array): Float64Array;
+}
+
+/**
  * Each group of columns is one wavelength/coherence mode, packed as
  * DC, signed fringe amplitude with pixel visibility, initial phase and step.
  * Integrate one column across all wavelengths in contiguous scratch memory.
@@ -702,6 +725,7 @@ export interface InitOutput {
     readonly __wbg_escapesearch_free: (a: number, b: number) => void;
     readonly __wbg_ghostaccumulator_free: (a: number, b: number) => void;
     readonly __wbg_optimizerloop_free: (a: number, b: number) => void;
+    readonly __wbg_slsqp_free: (a: number, b: number) => void;
     readonly accumulate_fringe_modes: (a: number, b: number, c: number, d: number, e: any, f: number, g: number, h: any, i: number, j: number) => number;
     readonly advance_ray_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly analysis_moments: (a: number, b: number, c: number) => [number, number];
@@ -763,12 +787,10 @@ export interface InitOutput {
     readonly optimizerloop_augmented: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly optimizerloop_better: (a: number, b: number, c: number, d: number) => number;
     readonly optimizerloop_bounded_al: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
-    readonly optimizerloop_bounded_step: (a: number, b: number, c: number, d: number) => number;
     readonly optimizerloop_box_qp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number) => [number, number];
     readonly optimizerloop_broyden: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly optimizerloop_cd_candidates: (a: number, b: number, c: number, d: number) => [number, number];
     readonly optimizerloop_cd_done: (a: number, b: number, c: number, d: number, e: number) => number;
-    readonly optimizerloop_cd_shrink: (a: number, b: number, c: number) => number;
     readonly optimizerloop_damping: (a: number, b: number, c: number, d: number) => number;
     readonly optimizerloop_difference_columns: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly optimizerloop_glass_scores: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -776,7 +798,6 @@ export interface InitOutput {
     readonly optimizerloop_global_start_pool: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
     readonly optimizerloop_jacobian_mode: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly optimizerloop_lm_accept: (a: number, b: number) => number;
-    readonly optimizerloop_lm_damping: (a: number, b: number, c: number, d: number) => number;
     readonly optimizerloop_lm_step: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly optimizerloop_merit: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly optimizerloop_new: (a: number) => number;
@@ -845,6 +866,9 @@ export interface InitOutput {
     readonly run_nonsequential_trace_wasm_json: (a: number, b: number) => [number, number, number];
     readonly scan_aperture_spokes_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
     readonly sensitivity_rss: (a: number, b: number) => [number, number];
+    readonly slsqp_advance: (a: number, b: number, c: number) => [number, number];
+    readonly slsqp_new: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
+    readonly slsqp_refine: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly solve_image_height_component_with_rows: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number];
     readonly solve_image_height_fans_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
     readonly solve_image_height_pair_exact_with_rows: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
@@ -889,8 +913,11 @@ export interface InitOutput {
     readonly vector_norm: (a: number, b: number) => number;
     readonly warp_detector: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
     readonly wilson_interval: (a: number, b: number) => [number, number];
-    readonly free: (a: number, b: number) => void;
     readonly malloc: (a: number) => number;
+    readonly optimizerloop_bounded_step: (a: number, b: number, c: number, d: number) => number;
+    readonly free: (a: number, b: number) => void;
+    readonly optimizerloop_cd_shrink: (a: number, b: number, c: number) => number;
+    readonly optimizerloop_lm_damping: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_exn_store: (a: number) => void;

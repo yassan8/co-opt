@@ -10,7 +10,7 @@ const number = (n?:number, places=6) => n == null || !Number.isFinite(n) ? '—'
     ? n.toExponential(3) : n.toFixed(places);
 const seconds = (ms?:number) => ms == null ? '—' : number(ms/1000, 2);
 const methods:Record<string,string> = {
-  'kkt-sqp':'KKT-SQP', kkt:'AL + GN', lm:'LM', 'global-lm':'Global LM',
+  slsqp:'SLSQP', 'kkt-sqp':'KKT-SQP', kkt:'AL + GN', lm:'LM', 'global-lm':'Global LM',
   'global-search':'Global Search', 'global-sqp':'SQP + Escape', 'global-al':'Global AL + GN', cd:'CD', 'shape-sqp':'KKT-SQP',
 };
 
@@ -18,6 +18,8 @@ function caption(report:RunReport, t:Label) {
   if (report.status === 'error') return t('エラー','Error');
   if (report.status === 'stopped') return t('停止','Stopped');
   if (report.reason === 'no-feasible-step') return t('制約未達','Limits unmet');
+  if (report.reason === 'converged') return t('収束','Converged');
+  if (report.reason === 'iteration-limit') return t('反復上限','Iteration limit');
   if (report.status === 'done') return t('完了','Done');
   if (report.phase.startsWith('jacobian')) return t('微分中','Differentiating');
   if (report.phase === 'evaluating') return t('評価中','Evaluating');
@@ -207,6 +209,8 @@ export function OptimizerDiagnosticsPane() {
     'window-closed':t('ウインドウを閉じました','Window closed'),
     'user-stop':t('手動停止','Stopped by user'),
     'iterationLimit':t('反復上限','Iteration limit'),
+    'iteration-limit':t('反復上限','Iteration limit'),
+    'converged':t('収束','Converged'),
     'objectiveTolerance':t('評価値が許容値以下','Objective tolerance reached'),
   };
   const save = (type:'csv'|'json') => {

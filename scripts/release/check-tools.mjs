@@ -24,7 +24,7 @@ if (win) {
 const cwd = join(folder, 'co-opt-cli-mcp');
 const runtime = join(cwd, 'runtime', win ? 'node.exe' : 'node');
 const entry = join(cwd, 'engine/ts/raytracing/main.mjs');
-for (const name of ['package.json', 'surface_origins.js', 'surface_origins_bg.wasm']) {
+for (const name of ['package.json', 'surface_origins.js', 'surface_origins_bg.wasm', 'LICENSE-SLSQP.txt']) {
   assert.ok(readFileSync('rust-wasm/pkg/' + name).equals(readFileSync(join(cwd, 'engine/pkg', name))), name);
 }
 const opts = { cwd, encoding: 'utf8', timeout: 120000, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] };

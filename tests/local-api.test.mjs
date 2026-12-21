@@ -250,6 +250,18 @@ test('stdio negotiates MCP and returns the same saved-model results as CLI', { t
   const fits=await call('optimize',{path:singlet,conditions:search});
   assert.ok(!fits.isError,fits.content[0].text.slice(0,250));
   const selected=output=>output.result.responses.find(row=>row.command==='optimize').result;
+  const slsqp={method:'slsqp',grid:32,maxIterations:12,includeModel:true,inequalityConstraints:true,autoDiff:false};
+  const sl=await call('optimize',{path:singlet,conditions:slsqp});
+  assert.ok(!sl.isError,sl.content[0].text.slice(0,250));
+  const slResult=selected(sl.structuredContent);
+  assert.equal(slResult.method,'slsqp');
+  assert.equal(slResult.slsqp.engine,'rust-wasm');
+  assert.equal(slResult.converged,true);
+  const local=JSON.parse(cli(['optimize','--model',singlet,'--conditions',JSON.stringify(slsqp)]));
+  assert.equal(selected(local).score,slResult.score);
+  const slRows=doc=>doc.optimizedModel.configurations.configurations[0].opticalSubsystems[0].rows;
+  assert.equal(slRows(local)[1].radius,slRows(sl.structuredContent)[1].radius);
+  assert.ok(Math.abs(Number(slRows(local)[1].radius)-50)>1e-4);
   const {method,rounds,winningRound}=selected(fits.structuredContent);
   assert.equal(method,'global-search');
   assert.equal(rounds.length,2);

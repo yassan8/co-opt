@@ -82,6 +82,10 @@
 <td>Use the Requirements table to adjust V variables in both the lens data and extended data editors. Choose this for multiple fields, wavelengths and focal length constraints.</td>
 </tr>
 <tr>
+<td><a href="#slsqp">SLSQP</a></td>
+<td>Constrained minimization with numerical derivatives, equalities, inequalities and bounds on continuous variables.</td>
+</tr>
+<tr>
 <td><a href="#coefficient-trial">KKT-SQP (coefficient trial)</a></td>
 <td>Mark coefficients with V in the extended data editor to enable this option. Test their effect under separate settings while keeping other lens data fixed. You can apply or discard the result.</td>
 </tr>
@@ -108,9 +112,15 @@
 </tbody>
 </table>
 </div>
+<h3 id="slsqp">Optimize continuous variables with SLSQP</h3>
+<p>Mark radii or thicknesses with V and distinguish objectives from required constraints in Requirements. Choose SLSQP under Optimize → Method, check Enforce constraints and click Run. The console equivalent is <code>OPT 10 METHOD SLSQP GRID 32</code>. The GUI runs without Python.</p>
+<p>For example, to aim for a 45 mm focal length subject to a minimum of 48 mm, set one EFL objective to = 45 and a required EFL row to ≥ 48. If the other conditions allow, the optimum is at 48 mm. An equality with zero tolerance is an exact equation. A positive tolerance gives a lower and an upper limit. Clearing Enforce constraints treats the rows as weighted objectives.</p>
+<p>SLSQP uses numerical differences to minimize the sum of squared, weighted residuals. A ray crossing an aperture edge can disrupt the derivative estimate. After repeated stalls with unsatisfied constraints, co-opt reduces the difference step once and measures the slopes again. Ray counts and constraint tolerances stay the same. The displayed score matches the total in the evaluation table. Choose KKT-SQP or AL + Gauss-Newton for variable catalog glass names or lists of allowed values.</p>
+<p>Iteration limit means that the requested number of iterations has been used. Final constraint corrections are measured on the actual lens. The best verified feasible point is retained. If none was found, the initial design is kept.</p>
+<p>The Rust solver is adapted from <a href="https://github.com/jacobwilliams/slsqp/tree/e28b14fc48189fd4fce5f359327164fca55b52be">Modern Fortran SLSQP 1.6.0</a>. The distribution includes the <a href="https://github.com/jacobwilliams/slsqp/blob/e28b14fc48189fd4fce5f359327164fca55b52be/LICENSE">upstream and original licenses</a>.</p>
 <h3>After changing a surface</h3>
 <p>Check the saved surface type in the lens data editor. A variable spherical radius carries its bounds to base curvature when a reciprocal interval exists. Toric X and Y radii can vary independently. Select additional variables in the extended editor. Fixed zero departures can give identical results for different surface families with the same base.</p>
-<p>For focal length or F-number limits, enable required constraints in KKT-SQP, Global Search, KKT-SQP with escape, AL + Gauss-Newton or Global AL. Review each field and wavelength. An annular spot operand keeps the ray count from its row regardless of the optimizer grid.</p>
+<p>For focal length or F-number limits, enable required constraints in KKT-SQP, SLSQP, Global Search, KKT-SQP with escape, AL + Gauss-Newton or Global AL. Review each field and wavelength. An annular spot operand keeps the ray count from its row regardless of the optimizer grid.</p>
 <p><code>AIM_FAILED</code> means the solver could not aim a ray at its requested stop coordinate. The optimizer can retry a projected start or a difference probe. If it stops, check the reported surface and ray, variable bounds, aperture and surface domain. Verify RMS improvement and constraint satisfaction separately. The iteration limit alone does not establish convergence.</p>
 <h3>Reading the iteration count and score</h3>
 <p>Global search counts completed iterations across rounds. Two rounds with a budget of 10 each have a total limit of 20. While a new round explores another solution, compare its current score with the best verified score from the previous rounds. The best score excludes the escape penalty.</p>

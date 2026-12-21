@@ -5,7 +5,8 @@
   "files": [
     "surface_origins_bg.wasm",
     "surface_origins.js",
-    "surface_origins.d.ts"
+    "surface_origins.d.ts",
+    "LICENSE-SLSQP.txt"
   ],
   "main": "surface_origins.js",
   "types": "surface_origins.d.ts",

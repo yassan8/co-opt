@@ -8,5 +8,11 @@ public/rust-wasm/pkg/package.json text eol=lf
 public/rust-wasm/pkg/surface_origins.js text eol=lf
 scripts/build-rust-wasm.sh text eol=lf
 
+# Keep upstream SLSQP text and the hashed WASM notices byte-identical on Windows.
+rust-wasm/src/slsqp/LICENSE text eol=lf
+rust-wasm/src/slsqp/NOTICE text eol=lf
+rust-wasm/pkg/LICENSE-SLSQP.txt text eol=lf
+public/rust-wasm/pkg/LICENSE-SLSQP.txt text eol=lf
+
 # Preserve the upstream license digest, including its trailing blank line.
 scripts/release/llvm-23.1.0-LICENSE.txt text eol=lf whitespace=-blank-at-eof

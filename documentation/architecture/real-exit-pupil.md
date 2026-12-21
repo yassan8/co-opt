@@ -42,7 +42,7 @@
 node --import tsx tools/cli/main.mjs wavefront-rms --model "Examples/Cooke Triplet Start.json" --conditions conditions.json --format csv
 ```
 
-JSON の `conditions.exitPupil` は `source`、`positionFromLastSurfaceMm`、`lastSurface` を持つ。半径は `conditions.referenceSphere.radiusMm`。実主光線モードでは絞り中心の残差と軸との残差も確認できる。`calculate` の `opd-map`、`opd-rms` では `objectIndex` は0起点、`wavelengthUm` は µm。CLI最適化の `kkt-sqp` と `kkt`（AL-GN）は保存設計のモードを使い、オフライン画面で実行される。
+JSON の `conditions.exitPupil` は `source`、`positionFromLastSurfaceMm`、`lastSurface` を持つ。半径は `conditions.referenceSphere.radiusMm`。実主光線モードでは絞り中心の残差と軸との残差も確認できる。`calculate` の `opd-map`、`opd-rms` では `objectIndex` は0起点、`wavelengthUm` は µm。CLI最適化の `kkt-sqp`、`kkt`（AL-GN）、`slsqp` は保存設計のモードを使い、オフライン画面で実行される。これらの計算法では、試行中の曲率や面間隔を反映して、物理絞りから主波長で入射瞳径を再計算する。OPD・ゼルニケ評価の一括計算と個別計算に同じ径を使う。採択した設計のプレビューと保存時にも同じ計算を行う。絞り径を固定しても、絞りより前の面の屈折力を変えると入射瞳径は変わる。
 
 - [数値試験](../../tests/real-exit-pupil.test.mjs) は一般モデルで別途求めた交点の明示指定、全瞳の欠測マスク、3波長、有限物体、像高入力、像面移動、平行光線、失敗時の挙動を確認する。
 - [画面試験](../../tests/real-exit-pupil.spec.ts) は同一条件でOPD、内訳、コマンド、再読込、最適化を照合する。最適化用のクックトリプレットは S1 の曲率半径のみを動かす。

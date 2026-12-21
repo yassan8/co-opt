@@ -289,7 +289,7 @@ model {
       description '初期表示は通常の計算。瞳の計算法を切り替えると、求積の通過面積率や制限面も確認できる。'
     }
     task solver '最適化' {
-      description '通常の8方式と監視表示を提供。目標は評価・制約、Vは各エディタ。面係数だけの試算も選択可能。'
+      description '通常の9方式と監視表示を提供。目標は評価・制約、Vは各エディタ。面係数だけの試算も選択可能。'
     }
     lens -> coefficients
     lens -> project
@@ -357,6 +357,10 @@ model {
     task multistart 'グローバルサーチ' {
       description 'シードと探索幅からRustで最大8個の開始点を作成。制約を補正し実測した有効な候補を最大3個比較。重複を除いた点からKKT-SQPを実行し、保存条件で最良設計を選ぶ。'
     }
+    task slsqp 'SLSQP・連続変数' {
+      technology 'Rust / WASM / Native'
+      description 'Modern Fortran版の倍精度経路を移植。上下限内の数値微分、等式と不等式の最小二乗部分問題、L1ラインサーチ、BFGS更新を共通化。採択した処方の評価値を表示し、終了理由と制約の適合を別々に確認する。'
+    }
     task standard '光学系全体を調整' {
       description 'KKT-SQPとAL-GNは脱出関数の有無にかかわらず必須制約を共有。Rustで各局所解のガウス型残差と勾配を計算し、保存した光線数で各周を再評価。LM系・座標降下法も対応するスポットを一括計算。座標降下法では同じ設計の基準評価を再利用。'
     }
@@ -382,6 +386,9 @@ model {
     variables -> panel
     objectives -> panel
     panel -> standard '局所・脱出関数'
+    panel -> slsqp '連続変数と評価表'
+    slsqp -> aperture '試行点ごとに光学評価'
+    slsqp -> proof '適合点を再検証'
     panel -> multistart '複数の開始点'
     multistart -> standard '候補ごとにKKT-SQP'
     panel -> monitor '有効時に進捗を送信'
@@ -1509,15 +1516,15 @@ views {
   }
   view optimizerWorkflow of optimizerStudy {
     title '02・05・06・08｜自由曲面の最適化と評価・制約'
-    description '通常の8方式は評価・制約の表と両エディタのVを使う。面係数の試算は専用の条件を使い、適用と破棄を選べる。'
+    description '通常の9方式は評価・制約の表と両エディタのVを使う。面係数の試算は専用の条件を使い、適用と破棄を選べる。'
     autoLayout TopBottom 34 25
     rank same { variables, objectives }
     rank same { panel, monitor }
-    rank same { standard, exchange, aperture, coefficients }
+    rank same { standard, slsqp, exchange, aperture, coefficients }
     rank same { bounds, trialLimits, spot, rayStep }
     rank same { proof, timed }
     include *
-    style variables, objectives, panel, multistart, standard, spot, rayStep, coefficients, monitor, proof, timed, exchange, aperture, bounds, trialLimits {
+    style variables, objectives, panel, multistart, standard, slsqp, spot, rayStep, coefficients, monitor, proof, timed, exchange, aperture, bounds, trialLimits {
       textSize lg
       padding sm
     }

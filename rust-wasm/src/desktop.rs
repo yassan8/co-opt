@@ -5,6 +5,7 @@ use super::{
     ghost::GhostAccumulator,
     image_analysis::DetectorConvolution,
     optimizer_loop::{EscapeSearch, OptimizerLoop},
+    slsqp::Slsqp,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -144,6 +145,7 @@ enum Job {
     Detector(DetectorConvolution),
     Ghost(GhostAccumulator),
     Optimizer(OptimizerLoop),
+    Slsqp(Slsqp),
     Escape(EscapeSearch),
 }
 
@@ -963,6 +965,16 @@ impl Session {
             "run_native_opd_psf_mtf_batch_wasm_json" => {
                 out.put(super::run_native_opd_psf_mtf_batch_wasm_json(r.string()?)?)?
             }
+            "Slsqp.new" => out.put(self.insert(Job::Slsqp(Slsqp::new(
+                &r.floats()?,
+                &r.floats()?,
+                &r.floats()?,
+                r.number()? as u32,
+                r.number()? as u32,
+                r.number()?,
+            )))?)?,
+            "Slsqp.advance" => out.put(job!(Slsqp).advance(&r.floats()?))?,
+            "Slsqp.refine" => out.put(job!(Slsqp).refine(&r.floats()?, &r.floats()?))?,
             "OptimizerLoop.new" => {
                 out.put(self.insert(Job::Optimizer(OptimizerLoop::new(r.number()? as u32)))?)?
             }
@@ -1418,6 +1430,52 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn slsqp_native_session_lifetime_and_bounds() {
+        fn array(dst: &mut Vec<u8>, xs: &[f64]) {
+            dst.extend_from_slice(&((xs.len() * 8) as u32).to_le_bytes());
+            for x in xs {
+                dst.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        let mut host = Session::default();
+        let mut args = vec![];
+        for data in [&[0.][..], &[0., 2.], &[1.]] {
+            array(&mut args, data);
+        }
+        for value in [0.0f64, 20., 1e-11] {
+            args.extend_from_slice(&value.to_le_bytes());
+        }
+        let created = host.run("Slsqp.new", &args).unwrap();
+        let id = &created[8..16];
+        let mut values = vec![9.];
+        let mut solved = false;
+        for _ in 0..60 {
+            let mut packet = id.to_vec();
+            array(&mut packet, &values);
+            let reply = host.run("Slsqp.advance", &packet).unwrap();
+            let mode = f64::from_le_bytes(reply[8..16].try_into().unwrap()) as i32;
+            let x = f64::from_le_bytes(reply[64..72].try_into().unwrap());
+            assert!((0.0..=2.0).contains(&x));
+            match mode {
+                -1 | 1 => values = vec![(x - 3.).powi(2)],
+                -2 => values.clear(),
+                0 => {
+                    assert!((x - 2.).abs() < 1e-9);
+                    solved = true;
+                    break;
+                }
+                _ => panic!("unexpected termination {mode}"),
+            }
+        }
+        assert!(solved);
+        host.run("release", id).unwrap();
+        let mut packet = id.to_vec();
+        array(&mut packet, &[]);
+        assert!(host.run("Slsqp.advance", &packet).is_err());
+        assert!(host.jobs.is_empty());
+    }
+
     #[test]
     fn reject_invalid_requests_and_raw_memory_calls() {
         let mut state = Session::default();

@@ -100,3 +100,18 @@ test('KKT-SQP updates a private copy and keeps linked radii', {timeout:120000},a
   assert.ok(Math.abs(Number(rows[1].radius)-50)>1e-4);
   close(Number(rows[2].radius),-Number(rows[1].radius),1e-6,'linked radii (mm)');
 });
+
+test('SLSQP uses the shared Rust solver on a singlet with linked radii', {timeout:120000},async()=>{
+  const run=await runLocal('optimize',file,{method:'slsqp',maxIterations:12,grid:32,includeModel:true});
+  verifyExecution('optimize',run.result);
+  const summary=run.result.responses.find(r=>r.command==='optimize').result;
+  assert.equal(summary.method,'slsqp');
+  assert.equal(summary.slsqp.engine,'rust-wasm');
+  assert.equal(summary.converged,true);
+  assert.ok(summary.iterations>0 && summary.iterations<=12);
+  const cfg=run.optimizedModel.configurations;
+  assert.equal(cfg.optimizationRules.runSettings.method,'slsqp');
+  const rows=cfg.configurations[0].opticalSubsystems[0].rows;
+  assert.ok(Math.abs(Number(rows[1].radius)-50)>1e-4);
+  close(Number(rows[2].radius),-Number(rows[1].radius),1e-6,'linked radii (mm)');
+});

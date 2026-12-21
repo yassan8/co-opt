@@ -1,0 +1,5 @@
+Upstream revision e28b14fc48189fd4fce5f359327164fca55b52be
+https://github.com/jacobwilliams/slsqp/tree/e28b14fc48189fd4fce5f359327164fca55b52be
+Default double-precision optimizer, including the Lawson-Hanson NNLS path.
+Original version copyright 1991: Dieter Kraft, FHM.
+Additional source notice from src/slsqp_core.f90. The upstream LICENSE follows.

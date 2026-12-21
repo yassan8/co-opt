@@ -37,6 +37,7 @@ else
     --out-name surface_origins
 fi
 
+node "$ROOT_DIR/scripts/slsqp-notice.mjs" "$PKG_DIR"
 mkdir -p "$PUBLIC_PKG_DIR"
 rm -rf "$PUBLIC_PKG_DIR"/*
 cp -R "$PKG_DIR"/* "$PUBLIC_PKG_DIR"/

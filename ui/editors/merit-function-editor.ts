@@ -3344,7 +3344,7 @@ class MeritFunctionEditor {
             const param5Raw = (operand.param5 !== undefined && operand.param5 !== null) ? String(operand.param5).trim() : '';
             const nollIndex = (param5Raw === '') ? 0 : Math.floor(Number(param5Raw));
 
-            const opdResp = await ipcMod.runNativeOpdMap(zernikeRequest(opticalSystemData, sourceRows, objectRows, objectIndex0, wavelengthUm, gridSize, wavefrontSystemData(operand.configId)));
+            const opdResp = await ipcMod.runNativeOpdMap(zernikeRequest(opticalSystemData, sourceRows, objectRows, objectIndex0, wavelengthUm, gridSize, operand.__trialWavefrontSystem ?? wavefrontSystemData(operand.configId)));
             this.executionOwner?.response('Wavefront (OPD)', opdResp);
             reportReference(report, opdResp);
 
@@ -3903,7 +3903,7 @@ class MeritFunctionEditor {
             const gridSize = (param3Raw === '') ? 32 : Math.max(8, Math.floor(Number(param3Raw)));
 
             const input=zernikeRequest(opticalSystemData,sourceRows,objectRows,objectIndex0,wavelengthUm,gridSize,
-                wavefrontSystemData(operand.configId));
+                operand.__trialWavefrontSystem ?? wavefrontSystemData(operand.configId));
             const opdResp=await ipcMod.runNativeOpdRmsWaves(input);
             this.executionOwner?.response('Wavefront (OPD)', opdResp);
             reportReference(report, opdResp);

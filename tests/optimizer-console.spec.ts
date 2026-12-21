@@ -10,6 +10,8 @@ test('OPT accepts an iteration cap and validates all options before starting', (
   expect(parse('opt 10  #最適化実施 最大反復回数 10回')).toEqual({action:'run',options:{maxIterations:10}});
   expect(parse('OPT')).toEqual({action:'run',options:{}});
   expect(parse('opt 4 grid 12 method sqp')).toEqual({action:'run',options:{method:'kkt-sqp',maxIterations:4,grid:12}});
+  expect(parse('opt 12 method slsqp')).toEqual({action:'run',options:{method:'slsqp',maxIterations:12}});
+  expect(()=>parse('opt 5 slsqp glass top5')).toThrow();
   expect(parse('opt 5 global-sqp rounds 2')).toEqual({action:'run',
     options:{method:'global-sqp',maxIterations:5,maxEscapeLoops:2}});
   expect(parse('opt 10 al')).toEqual({action:'run',options:{method:'kkt',maxIterations:10}});

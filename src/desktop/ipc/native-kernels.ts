@@ -207,6 +207,7 @@ export const nativeModule:Record<string,any>={
   default:async()=>undefined,
   DetectorConvolution:NativeDetector,
   GhostAccumulator:nativeClass('GhostAccumulator'),
+  Slsqp:nativeClass('Slsqp'),
   OptimizerLoop:nativeClass('OptimizerLoop'),
   EscapeSearch:nativeClass('EscapeSearch'),
 };

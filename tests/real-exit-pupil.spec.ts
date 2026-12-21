@@ -145,7 +145,7 @@ test('OPD · failed stop aim is visible and does not become a zero RMS',async({p
   await expect(info).toHaveCount(0);
 });
 
-for(const method of ['kkt-sqp','al-gn']){
+for(const method of ['kkt-sqp','al-gn','slsqp']){
   test('OPD · '+method+' tracks the real exit pupil and leaves a fixed image alone',async({page})=>{
     await open(page,'optimize');
     const before=(await read(page))[0].value;

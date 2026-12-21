@@ -20,7 +20,7 @@ const file = { name:text, base64:z.string().max(16777216) };
 const analyze = { name:analysis, options };
 const grid = options => z.union(options.map(n => z.literal(n)));
 const optimizer = {
-  method:z.enum(['kkt-sqp','kkt','lm','cd','global-search','global-sqp','global-al','global-lm']).optional(),
+  method:z.enum(['kkt-sqp','slsqp','kkt','lm','cd','global-search','global-sqp','global-al','global-lm']).optional(),
   maxIterations:z.int().min(1).max(100000).optional(), rounds:z.int().min(1).max(100000).optional(),
   searchSeed:z.int().min(0).max(4294967295).optional(), searchSpan:z.number().positive().max(100).optional(),
   grid:grid([4,8,16,32,64,128,256,512,1024]).optional(), autoDiff:z.boolean().optional(),
@@ -121,10 +121,11 @@ export function workspaceJob(op, input) {
     steps.push({ op,name:input.name,options:input.options,pick:input.pick });
   } else if (op === 'optimize') {
     if((input.searchSeed!==undefined || input.searchSpan!==undefined) && input.method!=='global-search') throw Error('searchSeed and searchSpan require global-search');
-    if(input.rankGlass!==undefined && ['lm','global-lm','cd'].includes(input.method))
+    if(input.method==='slsqp' && input.autoDiff===true) throw Error('SLSQP uses finite differences');
+    if(input.rankGlass!==undefined && (['lm','global-lm','cd'].includes(input.method) || (input.method==='slsqp' && input.rankGlass)))
       throw Error('rankGlass requires an SQP or AL method');
     const flags = { method:'method',maxIterations:'iterations',grid:'grid',rounds:'rounds',searchSeed:'seed',searchSpan:'span',autoDiff:'ad',inequalityConstraints:'constraints',rankGlass:'rank-glass' };
-    const controls = Object.entries(flags).filter(([key]) => input[key] !== undefined).map(([key,attribute]) =>
+    const controls = Object.entries(flags).filter(([key]) => input[key] !== undefined && !(input.method==='slsqp' && ['autoDiff','rankGlass'].includes(key))).map(([key,attribute]) =>
       ({ target:'[data-coopt-' + (key === 'autoDiff' ? '' : 'optimize-') + attribute + ']', value:input[key] }));
     steps.push({ op,options:[...controls,...(input.options ?? [])],pick:input.pick });
     if (input.includeModel) steps.push({ op:'save' });

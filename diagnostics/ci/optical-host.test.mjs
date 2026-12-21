@@ -251,7 +251,7 @@ test('Only stateless optimizer calls can retry on the WebView shared buffer',asy
   t.after(()=>{delete globalThis.window});
   let counted=0;
   for (const [key,schema] of Object.entries(nativeSignatures)) {
-    if (!key.startsWith('OptimizerLoop.') && !key.startsWith('EscapeSearch.')) continue;
+    if (!key.startsWith('Slsqp.') && !key.startsWith('OptimizerLoop.') && !key.startsWith('EscapeSearch.')) continue;
     const transferable=!key.endsWith('.new')&&!schema.startsWith('h');
     assert.equal(shortPacket(key,packet),transferable?packet:null,key);
     if(transferable) counted++;

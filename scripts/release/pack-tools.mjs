@@ -31,7 +31,7 @@ for (const output of Object.values(metafile.outputs)) {
   for (const external of output.imports) assert.ok(isBuiltin(external.path) || external.path==='playwright-core', external.path);
 }
 add('engine/ts/raytracing/main.mjs', outputFiles[0].contents);
-for (const name of ['package.json', 'surface_origins.js', 'surface_origins_bg.wasm']) {
+for (const name of ['package.json', 'surface_origins.js', 'surface_origins_bg.wasm', 'LICENSE-SLSQP.txt']) {
   add('engine/pkg/' + name, readFileSync('rust-wasm/pkg/' + name));
 }
 for (const name of ['model.json', 'conditions.json', 'wavefront.json']) {

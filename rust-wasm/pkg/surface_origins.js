@@ -809,6 +809,80 @@ export class OptimizerLoop {
 if (Symbol.dispose) OptimizerLoop.prototype[Symbol.dispose] = OptimizerLoop.prototype.free;
 
 /**
+ * Reverse communication protocol shared by Web and native Desktop.
+ * Feed [objective, equalities..., inequalities...] at the initial point,
+ * then at each requested point. Modes −1 and 1 request a derivative sample
+ * and a line search sample respectively. Empty input rejects an invalid
+ * trial. Mode −2 publishes an accepted point, acknowledged by empty input.
+ * Zero means convergence, other positive terminal modes are diagnostics.
+ */
+export class Slsqp {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        SlsqpFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_slsqp_free(ptr, 0);
+    }
+    /**
+     * @param {Float64Array} values
+     * @returns {Float64Array}
+     */
+    advance(values) {
+        const ptr0 = passArrayF64ToWasm0(values, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.slsqp_advance(this.__wbg_ptr, ptr0, len0);
+        var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v2;
+    }
+    /**
+     * @param {Float64Array} x
+     * @param {Float64Array} bounds
+     * @param {Float64Array} scale
+     * @param {number} eq
+     * @param {number} limit
+     * @param {number} accuracy
+     */
+    constructor(x, bounds, scale, eq, limit, accuracy) {
+        const ptr0 = passArrayF64ToWasm0(x, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(bounds, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArrayF64ToWasm0(scale, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ret = wasm.slsqp_new(ptr0, len0, ptr1, len1, ptr2, len2, eq, limit, accuracy);
+        this.__wbg_ptr = ret >>> 0;
+        SlsqpFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * co-opt post-check. A converged point may be a few ulps outside
+     * an editor interval. At the iteration limit a nonlinear equality
+     * can also retain a small residual. Propose a local minimum-norm
+     * correction using the last Jacobian. Keep the termination code and
+     * require another unmodified optical evaluation before committing.
+     * @param {Float64Array} point
+     * @param {Float64Array} values
+     * @returns {Float64Array}
+     */
+    refine(point, values) {
+        const ptr0 = passArrayF64ToWasm0(point, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(values, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.slsqp_refine(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v3;
+    }
+}
+if (Symbol.dispose) Slsqp.prototype[Symbol.dispose] = Slsqp.prototype.free;
+
+/**
  * Each group of columns is one wavelength/coherence mode, packed as
  * DC, signed fringe amplitude with pixel visibility, initial phase and step.
  * Integrate one column across all wavelengths in contiguous scratch memory.
@@ -3898,6 +3972,9 @@ const GhostAccumulatorFinalization = (typeof FinalizationRegistry === 'undefined
 const OptimizerLoopFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_optimizerloop_free(ptr >>> 0, 1));
+const SlsqpFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_slsqp_free(ptr >>> 0, 1));
 
 function addToExternrefTable0(obj) {
     const idx = wasm.__externref_table_alloc();

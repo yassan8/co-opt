@@ -16,7 +16,7 @@ const {values: args} = parseArgs({options: {
 }});
 if (!args.model || !args.out) throw Error('Specify --model <co-opt JSON> and --out <new directory>');
 const method = args.method ?? 'kkt-sqp';
-if (!['kkt-sqp','kkt','lm','cd','global-lm','global-al','global-sqp','global-search'].includes(method)) throw Error('Unknown method');
+if (!['kkt-sqp','slsqp','kkt','lm','cd','global-lm','global-al','global-sqp','global-search'].includes(method)) throw Error('Unknown method');
 const rounds = method.startsWith('global-') ? 2 : 1;
 const iterations = Number(args.iterations ?? 10 / rounds);
 const grid = Number(args.grid ?? 32);
@@ -31,10 +31,10 @@ const model = JSON.parse(input.toString('utf8').replace(/^\uFEFF/,''));
 const req = (model.project ?? model).systemRequirements;
 if (!Array.isArray(req) || !req.length) throw Error('Expected a model with evaluation rows');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const limits = ['kkt-sqp','kkt','global-al','global-sqp','global-search'].includes(method);
+const limits = ['kkt-sqp','slsqp','kkt','global-al','global-sqp','global-search'].includes(method);
 const settings = {
   method, maxIterations:iterations, escapeGlobalMaxRestarts:rounds, profile:true, profileConsole:false,
-  kktUseAutoDiff:limits && !args.fd, kktRequirementsAsConstraints:limits,
+  kktUseAutoDiff:method!=='slsqp' && limits && !args.fd, kktRequirementsAsConstraints:limits,
   kktStrictRayGridSize:grid, spotRayCountFast:grid*grid, kktStrictMtfSamplingSize:grid,
   mtfSamplingSizeFast:grid, kktUseWasmPilotOptimizer:true,
 };
@@ -78,7 +78,7 @@ async function optimize({req,settings}) {
       // The constrained solvers signal accept before finalizing the step.
       // Save the table at the actual decision, including rejected-probe cases
       // where the optimizer later stops before another acceptance.
-      const constrained=method==='kkt' || method==='kkt-sqp';
+      const constrained=method==='slsqp' || method==='kkt' || method==='kkt-sqp';
       const confirmed=phase==='start' || (phase==='iter' && accepted===true && constrained)
         || (phase==='accept' && (!constrained || kind==='categorical' || nativeStep));
       const measurements=confirmed && Number.isFinite(requirementScore)
@@ -92,7 +92,7 @@ async function optimize({req,settings}) {
   const elapsedMs = performance.now()-t0;
   await Promise.all(pending);
   const {ok,aborted,reason,termination,iterations,feasible,variables} = result;
-  return {elapsedMs,ok,aborted,reason,termination,iterations,feasible,variables,
+  return {elapsedMs,ok,aborted,reason,termination,iterations,feasible,variables,slsqp:result.slsqp,converged:result.converged,
     evaluations:count(),roundCounters:[...sets]};
 }
 

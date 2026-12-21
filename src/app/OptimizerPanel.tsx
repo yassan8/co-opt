@@ -47,7 +47,7 @@ function RunTime({ running, elapsed }: Pick<Props, 'running' | 'elapsed'>) {
 }
 
 const names: Record<string, string> = {
-  'kkt-sqp': 'KKT-SQP', kkt: 'AL + GN', 'global-sqp': 'SQP + Escape', 'global-al': 'Global AL',
+  slsqp: 'SLSQP', 'kkt-sqp': 'KKT-SQP', kkt: 'AL + GN', 'global-sqp': 'SQP + Escape', 'global-al': 'Global AL',
   'global-lm': 'Global LM', lm: 'LM', cd: 'CD',
 };
 
