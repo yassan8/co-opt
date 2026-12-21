@@ -67,11 +67,15 @@ test('touch lens table edits radii, thickness, air spacing and bounded catalog g
   await page.getByRole('button',{name:'変数の範囲',exact:true}).tap();
   const limits=page.locator('.lens-limit-touch');
   const range=async(key:string,min:string,max:string)=>{
-    const fields=limits.locator('fieldset').filter({hasText:key}).locator('input');
-    await fields.first().fill(min);
-    await fields.first().blur();
-    await fields.last().fill(max);
-    await fields.last().blur();
+    const fields=limits.locator('fieldset').filter({hasText:key});
+    const lower=fields.getByLabel('下限',{exact:true}),upper=fields.getByLabel('上限',{exact:true});
+    await lower.fill(min);
+    await lower.blur();
+    await upper.fill(max);
+    await upper.blur();
+    await expect(lower).toHaveValue(min);
+    await expect(upper).toHaveValue(max);
+    await expect(fields.getByLabel('許容値リスト',{exact:true})).toHaveValue('');
   };
   await range('S1　曲率半径','18','32');
   await range('S1　面間隔','2','8');

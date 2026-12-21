@@ -64,12 +64,12 @@ test('Afocal · use the same primary reference for angular and wavefront panels'
   await load(page);
   for(const kind of ['multi-field-psf','mtf','field-mtf','through-focus-mtf','opd','zernike']){
     const child=await analysis(page,kind);
-    const inputs=child.locator('.analysis-window-commandbar select');
-    if(kind==='opd')await inputs.nth(1).selectOption('multifield');
+    const field=(name:string)=>child.locator('.analysis-window-commandbar').getByRole('combobox',{name,exact:true});
+    if(kind==='opd')await field('グラフ形式').selectOption('multifield');
     if(kind==='zernike'){
-      await inputs.first().selectOption({value:'1'});
-      await expect(inputs.first()).toHaveValue('1');
-      await inputs.nth(1).selectOption('0.45');
+      await field('視野').selectOption({value:'1'});
+      await expect(field('視野')).toHaveValue('1');
+      await field('波長 (nm)').selectOption('0.45');
     }
     await run(child);
     const planes=child.locator('.af-plane div');
@@ -89,7 +89,7 @@ test('Afocal · use the same primary reference for angular and wavefront panels'
       const unit=kind==='mtf'?'cycles/mrad':kind==='field-mtf'?'°':'(D)';
       await expect(child.locator('.af-chart')).toHaveAttribute('aria-label',new RegExp(unit));
       if(kind==='mtf'){
-        await inputs.nth(2).selectOption('geometric');
+        await field('方式').selectOption('geometric');
         await run(child);
         await expect(child.locator('.af-chart')).toHaveAttribute('aria-label',/幾何/);
       }

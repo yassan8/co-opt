@@ -410,20 +410,29 @@ for(const kind of fullProfiles ? profilePresets : ['Aspheric even','Aspheric odd
     const {doc,row}=profileCase(kind);
     await sample(page,doc);await activate(page,'光学配置');
     const frame=(await (await page.locator('iframe[data-coopt-window="render"]').elementHandle())!.contentFrame())!;
-    const read=()=>firstGeometry(frame);
-    await expect.poll(async()=>{const d=await read();return d.parts.length>0||!!d.diagnostic;},{timeout:12000}).toBe(true);
+    // A partial mesh can be visible in the scene while the first draw is still tracing rays.
+    await expect(frame.locator('#threejs-canvas-container')).toHaveCSS('opacity','1',{timeout:12000});
     const frames=[];
     for(const [label,mode] of [['3D','3D'],['Y-Z','YZ'],['X-Z','XZ']]) {
       if(label!=='3D'){
-        await frame.evaluate(()=>{
-          (window as any).profileReady=false;
-          window.addEventListener('coopt:render-redraw-complete',()=>{(window as any).profileReady=true;},{once:true});
-        });
+        await frame.evaluate(axis=>{
+          const w=window as any;
+          w.profileReady=false;
+          function completed(){
+            if((w.scene??w.getScene?.())?.userData.renderSectionAxis!==axis)return;
+            window.removeEventListener('coopt:render-redraw-complete',completed);
+            w.profileReady=true;
+          }
+          window.addEventListener('coopt:render-redraw-complete',completed);
+        },mode);
         await frame.getByRole('button',{name:label,exact:true}).click();
         await frame.waitForFunction(()=>(window as any).profileReady,null,{timeout:12000});
       }
-      await expect.poll(async()=>(await read()).mode,{timeout:6000}).toBe(mode);
-      frames.push(await read());
+      await expect(frame.getByRole('button',{name:label,exact:true})).toHaveAttribute('aria-pressed','true');
+      // Transfer the vertex buffer only once and validate the very snapshot used below.
+      const snapshot=await firstGeometry(frame);
+      expect(snapshot.mode,kind+' '+label).toBe(mode);
+      frames.push(snapshot);
     }
     const kernel=await import('../rust-wasm/pkg/surface_origins.js');
     kernel.initSync({module:readFileSync('rust-wasm/pkg/surface_origins_bg.wasm')});
