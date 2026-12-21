@@ -57,6 +57,7 @@ mod aperture_scan;
 mod distortion_fan;
 mod fan_aperture;
 mod pupil_geometry;
+mod real_exit_pupil;
 pub use fan_aperture::trace_fan_bounds_with_meta;
 mod image_analysis;
 
@@ -2052,6 +2053,8 @@ struct NativeOpdMapWasmResponseForScalar {
     reference_sphere_direction: Option<[f64; 3]>,
     #[serde(default)]
     exit_pupil_center: Option<[f64; 3]>,
+    #[serde(default)]
+    exit_pupil: Option<Value>,
     #[serde(default)]
     reference_sphere_opd_grid: Option<Vec<Vec<Option<f64>>>>,
     #[serde(default)]
@@ -7772,6 +7775,7 @@ enum ChiefAim {
     Trace,
     Validate,
     Fan,
+    Pupil,
 }
 
 fn solve_ray_origin_to_stop_point_fast_native(
@@ -7817,6 +7821,7 @@ fn solve_stop_origin(
         ChiefAim::Validate => 1e-3,
         ChiefAim::Fan => 1e-8,
         ChiefAim::Trace => 1e-9,
+        ChiefAim::Pupil => 1e-10,
     };
     if aim == ChiefAim::Validate && base_dir[2].abs() > 1e-12 {
         let dz = stop_target[2] - origin[2];
@@ -8223,6 +8228,7 @@ fn solve_stop_direction(
     let (tol_mm, eps, max_newton_step, iterations) = match aim {
         ChiefAim::Trace => (1e-3, 1e-4, 0.5_f64.max((0.25 * max_slope).min(2.0)), 14),
         ChiefAim::Validate => (1e-4, 1e-5, 0.05, 20),
+        ChiefAim::Pupil => (1e-10, 1e-6, 0.5, 24),
         ChiefAim::Fan => return None, // Fan mode solves the origin at infinity only.
     };
     let mut best_dir = build_dir_from_slopes(u, v);
@@ -10144,13 +10150,22 @@ fn run_native_opd_map_value_with_rows(
     if reference_mode == "reference-sphere" {
         reference_mode = "exit-pupil".to_string();
     }
+    let real_pupil = reference_mode == "real-exit-pupil";
+    if real_pupil && (!req["referenceSphereGeometry"].is_null()
+        || !req["exitPupilPositionFromLastSurfaceMm"].is_null()
+        || !req["afocalReferencePlane"].is_null())
+    {
+        return Err("EXIT_PUPIL_CONFLICT / Real exit pupil cannot use an explicit sphere or plane".into());
+    }
     let exit_pupil_reference_point_mode = req_obj
         .get("exitPupilReferencePointMode")
         .and_then(value_to_string)
         .map(|value| value.trim().to_ascii_lowercase())
         .filter(|value| value == "exit-pupil-center")
         .unwrap_or_else(|| "chief-ray-intersection".to_string());
-    let reference_sphere_options = req_obj.get("referenceSphereOptions");
+    // The real pupil uses the fixed image hit at the traced wavelength.
+    // Legacy best-focus settings and primary-wavelength scaling cannot shift it.
+    let reference_sphere_options = if real_pupil { None } else { req_obj.get("referenceSphereOptions") };
     let reference_option = |name: &str, default_value: &str| -> String {
         reference_sphere_options
             .and_then(|value| value.get(name))
@@ -10162,7 +10177,7 @@ fn run_native_opd_map_value_with_rows(
     let exit_pupil_position_sign = reference_option("exitPupilPositionSign", "as-is");
     let exit_pupil_plane_definition = reference_option("exitPupilPlaneDefinition", "global-z");
     let reference_sphere_wavelength_mode =
-        reference_option("referenceSphereWavelengthMode", "primary-wavelength");
+        reference_option("referenceSphereWavelengthMode", if real_pupil { "per-wavelength" } else { "primary-wavelength" });
     let primary_reference_wavelength =
         get_primary_wavelength_um_native(&source_rows_for_metrics, wavelength_um);
     let reference_sphere_wavelength_used = if reference_sphere_wavelength_mode == "per-wavelength" {
@@ -10183,7 +10198,7 @@ fn run_native_opd_map_value_with_rows(
     let requested_sphere_intersection = reference_option("sphereIntersection", "exit-pupil-side");
     // The requested hemisphere can lie behind both the image hit and the
     // final vertex. Keep the signed ray parameter for a virtual exit pupil.
-    let sphere_intersection = if optalix_reference || reference_mode == "exit-pupil" {
+    let sphere_intersection = if real_pupil || optalix_reference || reference_mode == "exit-pupil" {
         format!("{requested_sphere_intersection}-signed")
     } else {
         requested_sphere_intersection
@@ -10280,6 +10295,12 @@ fn run_native_opd_map_value_with_rows(
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
+    if real_pupil && (requested_chief_ray_mode == "transmitted-pupil-center"
+        || reference_ray_pupil_coordinate.iter().any(|v| v.abs() > 1e-12)
+        || aim_pupil_samples_at_reference_wavelength)
+    {
+        return Err("CHIEF_STOP_REQUIRED / Use the physical stop center at the traced wavelength".into());
+    }
     let stop_surface_index = req_obj
         .get("stopSurfaceIndex")
         .and_then(value_to_f64)
@@ -10292,6 +10313,14 @@ fn run_native_opd_map_value_with_rows(
         .map(|v| v.max(0.0) as usize)
         .unwrap_or_else(|| find_eval_surface_index(&rows))
         .min(rows.len().saturating_sub(1));
+    if real_pupil {
+        if target_surface_index == 0 || !is_image_surface_json(&rows[target_surface_index]) {
+            return Err("CHIEF_IMAGE_REQUIRED / A fixed image surface is required".into());
+        }
+        if stop_surface_index >= target_surface_index || !is_stop_surface_json(&rows[stop_surface_index]) {
+            return Err("CHIEF_STOP_REQUIRED / Define a physical stop before the image".into());
+        }
+    }
     let stop_clear_radius = rows
         .get(stop_surface_index)
         .and_then(|row| get_field(row, "semidia"))
@@ -10381,6 +10410,9 @@ fn run_native_opd_map_value_with_rows(
         .map(|v| v.max(0.0) as usize)
         .unwrap_or(0);
     let used_object_index = requested_object_index.min(object_rows.len().saturating_sub(1));
+    if real_pupil && used_object_index != requested_object_index {
+        return Err("CHIEF_FIELD_MISSING / Requested field does not exist".into());
+    }
     let selected_object_map = object_rows
         .get(used_object_index)
         .and_then(|v| v.as_object())
@@ -11073,7 +11105,11 @@ fn run_native_opd_map_value_with_rows(
         sampling_radius,
         effective_emission_origin,
     )
-    .ok_or_else(|| str::to_owned("run_native_opd_map_wasm_json: chief ray not found"))?;
+    .ok_or_else(|| if real_pupil {
+        "CHIEF_STOP_TRACE / Cannot launch the chief ray".to_string()
+    } else {
+        "run_native_opd_map_wasm_json: chief ray not found".to_string()
+    })?;
     let mut chief_reference_mode = if use_real_entrance_pupil_chief {
         "entrance-pupil-center-chief".to_string()
     } else {
@@ -11241,7 +11277,7 @@ fn run_native_opd_map_value_with_rows(
         }
     }
 
-    if (chief_target_hit[0] - 1.0).abs() > f64::EPSILON {
+    if (chief_target_hit[0] - 1.0).abs() > f64::EPSILON && !real_pupil {
         return Err(str::to_owned(
             "run_native_opd_map_wasm_json: chief ray did not reach target surface",
         ));
@@ -11549,6 +11585,29 @@ fn run_native_opd_map_value_with_rows(
         chief_reference_mode.push_str("-reference-ray");
     }
 
+    let mut chief_stop_miss_mm = None;
+    if real_pupil {
+        // The legacy path can use a rendered or transmitted-pupil ray.
+        // Re-aim and verify the physical stop before using any intersection.
+        let (ray, miss) = real_exit_pupil::through_stop(
+            chief_start_dir, use_infinite_mode.then_some(infinite_direction),
+            stop_center, stop_surface_index, packed_stop, object_space_n,
+        )?;
+        chief_start_dir = ray;
+        chief_stop_miss_mm = Some(miss);
+        chief_reference_mode = "physical-stop-center".into();
+        if use_infinite_mode {
+            effective_emission_origin = [ray[0], ray[1], ray[2]];
+        }
+        chief_target_hit = trace_single_ray_hit_point_with_meta_core(
+            &ray, target_surface_index, object_space_n, &packed_target.row_meta,
+            &packed_target.row_params, &packed_target.row_origins, &packed_target.row_inv_rots,
+            &packed_target.row_rots, packed_target.row_count,
+        );
+        if chief_target_hit[0] != 1. || !chief_target_hit[1..5].iter().all(|v| v.is_finite()) {
+            return Err(format!("CHIEF_IMAGE_TRACE / Chief ray did not reach S{target_surface_index}"));
+        }
+    }
     let chief_stop_state = trace_single_ray_hit_state_with_meta_core(
         &chief_start_dir,
         stop_surface_index,
@@ -12061,12 +12120,23 @@ fn run_native_opd_map_value_with_rows(
         1.0
     };
     let reference_image_space_n = image_space_n;
+    let last_vertex_z = target_surface_index.checked_sub(1)
+        .and_then(|i| packed_target.row_origins.get(i*3+2)).copied();
+    let real_crossing = if real_pupil {
+        let state = chief_prev_state.ok_or("CHIEF_TRACE / No image-space segment")?;
+        let last_z = last_vertex_z.ok_or("CHIEF_TRACE / Missing last vertex")?;
+        Some(real_exit_pupil::crossing(
+            [state[2],state[3],state[4]], [state[5],state[6],state[7]],
+            used_object_x.abs() <= 1e-12 && used_object_y.abs() <= 1e-12, last_z,
+            || pupil_geometry::from_vertex(rows,stop_surface_index,target_surface_index,wavelength_um),
+        )?)
+    } else { None };
     let configured_exit_pupil_position = req_obj
         .get("exitPupilPositionFromLastSurfaceMm")
         .and_then(value_to_f64)
         .filter(|position| position.is_finite());
     let derived_exit_pupil_position = configured_exit_pupil_position.or_else(|| {
-        if afocal_image { return None; }
+        if real_pupil || afocal_image { return None; }
         if reference_mode == "exit-pupil" {
             // EXPP is relative to paraxial focus. This plane, however, is
             // translated from the last vertex. An explicit position wins.
@@ -12217,6 +12287,23 @@ fn run_native_opd_map_value_with_rows(
             exit_pupil_point,
         ))
     });
+    let exit_pupil_reference = if let Some(crossing) = &real_crossing {
+        let (center,radius,d) = reference_sphere_geometry_from_chief(chief_image_point,crossing.point)
+            .ok_or("EXIT_PUPIL_ZERO_RADIUS / Degenerate reference sphere")?;
+        Some((center,radius,normalize3(d[0],d[1],d[2]),crossing.point))
+    } else { exit_pupil_reference };
+    let exit_pupil = if real_pupil || reference_mode == "exit-pupil" {
+        exit_pupil_reference.zip(last_vertex_z).map(|((_,_,_,point), last_z)| {
+            serde_json::json!({
+                "source":real_crossing.as_ref().map(|c|c.source).unwrap_or(
+                    if configured_exit_pupil_position.is_some() { "explicit" } else { "paraxial" }),
+                "positionFromLastSurfaceMm":point[2]-last_z,
+                "lastSurface":target_surface_index-1,
+                "stopCenterMissMm":chief_stop_miss_mm,
+                "axisMissMm":real_crossing.as_ref().map(|c|c.miss)
+            })
+        })
+    } else { None };
     let reference_sphere_geometry =
         exit_pupil_reference
             .as_ref()
@@ -12374,7 +12461,7 @@ fn run_native_opd_map_value_with_rows(
     } else {
         None
     };
-    let axis_reference_geometry = if !afocal_image && req_obj.get("referenceSphereGeometry").is_none()
+    let axis_reference_geometry = if !real_pupil && !afocal_image && req_obj.get("referenceSphereGeometry").is_none()
         && req_obj
             .get("__cooptReferenceGeometryOnly")
             .and_then(|value| value.as_bool())
@@ -12501,7 +12588,7 @@ fn run_native_opd_map_value_with_rows(
         axis_image_reference_geometry
     } else if reference_mode == "reference-sphere" {
         reference_sphere_geometry
-    } else if reference_mode == "exit-pupil" {
+    } else if real_pupil || reference_mode == "exit-pupil" {
         exit_pupil_reference
             .as_ref()
             .map(|(center, radius, direction, _)| (*center, *radius, *direction))
@@ -12594,6 +12681,9 @@ fn run_native_opd_map_value_with_rows(
             }
             _ => None,
         };
+    if real_pupil && chief_reference_sphere_opl.is_none() {
+        return Err("EXIT_PUPIL_SPHERE_MISS / Chief ray missed its reference sphere".into());
+    }
     let alternate_sphere_intersection = match (sphere_intersection.starts_with("opposite-side"), optalix_reference) {
         (true, true) => "exit-pupil-side-signed",
         (false, true) => "opposite-side-signed",
@@ -13156,6 +13246,9 @@ fn run_native_opd_map_value_with_rows(
                 _ => None,
             };
             let has_reference_sphere_opd = corrected_opl_pair.is_some();
+            if real_pupil && !has_reference_sphere_opd {
+                return Err(format!("EXIT_PUPIL_SPHERE_MISS / Ray ({x},{y}) missed the reference sphere"));
+            }
             if has_reference_sphere_opd {
                 reference_corrected_sample_count += 1;
             }
@@ -13551,6 +13644,9 @@ fn run_native_opd_map_value_with_rows(
     } else {
         0.0
     };
+    if real_pupil && (hit_count == 0 || reference_corrected_sample_count != hit_count) {
+        return Err("EXIT_PUPIL_EMPTY / No complete set of corrected rays".into());
+    }
     if afocal_image && hit_count == 0 { return Err("No transmitted rays reach the afocal plane".into()); }
     let mut sparse_entrance_warning: Option<String> = None;
     if use_infinite_mode && effective_pupil_sampling_mode == "entrance" && hit_rate < 0.35 {
@@ -13588,6 +13684,7 @@ fn run_native_opd_map_value_with_rows(
             "usedObjectX": used_object_x,
             "usedObjectY": used_object_y,
             "chiefReferenceMode": chief_reference_mode,
+            "exitPupil": exit_pupil,
             "referenceSphereRadiusMm": selected_reference_geometry.as_ref().map(|(_, r, _)| *r),
             "referenceSphereCenter": selected_reference_geometry.as_ref().map(|(p, _, _)| *p),
             "pupilSamplingMode": effective_pupil_sampling_mode,
@@ -13766,6 +13863,7 @@ fn run_native_opd_map_value_with_rows(
         "pupilSamplingMode": effective_pupil_sampling_mode,
         "chiefRayMode": requested_chief_ray_mode,
         "pupilNormalizationMode": pupil_normalization_mode,
+        "exitPupil": exit_pupil,
         "exitPupilReferencePointMode": exit_pupil_reference_point_mode,
         "referenceMode": reference_mode,
         "afocalPlane": afocal_plane,
@@ -13939,6 +14037,7 @@ pub fn run_native_opd_rms_waves_wasm_json(req_json: String) -> Result<KernelValu
         "referenceSphereCenter": map_response.reference_sphere_center,
         "referenceSphereRadiusMm": map_response.reference_sphere_radius_mm,
         "referenceSphereDirection": map_response.reference_sphere_direction,
+        "exitPupil": map_response.exit_pupil,
         "exitPupilCenter": map_response.exit_pupil_center,
         "rmsWaves": rms_waves,
         "message": format!("{} [native scalar RMS]", map_response.message),

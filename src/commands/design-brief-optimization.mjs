@@ -5,10 +5,11 @@ import { prescriptionRowOwner } from '../../optimization/design-variables';
 import { minimizeLensResiduals, variableScale } from '../../optimization/lens-variables';
 import { preloadOptimizerWasmBridge } from '../../rust-wasm/ts/optimization/optimizer-wasm-bridge';
 import { runNativeOpdRmsWaves, runNativeParaxialMetrics } from '../desktop/ipc/client';
+import { imageSpaceRequest } from '../analysis/image-space.mjs';
 import { refreshConfigurationList } from '../../ui/configuration-handlers';
 
 const fields = ['coef1','coef2'];
-const wavefront = {
+const legacyWavefront = {
   gridSize:33, referenceMode:'exit-pupil', opdDisplayMode:'pistonRemoved', pupilSamplingMode:'stop', chiefRayMode:'stop-center',
   referenceSphereOptions:{
     referenceSphereWavelengthMode:'per-wavelength', opdDisplayMode:'pistonRemoved', exitPupilPositionSign:'as-is',
@@ -46,6 +47,9 @@ export async function optimizeDesignBrief(requirements, signal) {
   if (!objectRows?.[objectIndex]) throw Error('指定したFieldが構成にありません。');
   const wavelengthUm = requirements.wavelengthNm/1000;
   const sourceRows = [{id:1,wavelength:wavelengthUm,primary:true,weight:1}];
+  const wavefront = source.systemData?.opdReferenceMode && source.systemData.imageSpace !== 'afocal'
+    ? imageSpaceRequest(source.systemData,'opd-rms',{gridSize:33,wavelengthUm}).request
+    : legacyWavefront;
   const parameters = {...wavefront, wavelengthUm, objectIndex, sourceRows, objectRows};
   const template = structuredClone(source);
   const row = template.opticalSubsystems[0].rows[index];
@@ -80,7 +84,8 @@ export async function optimizeDesignBrief(requirements, signal) {
     const samples = grid.filter(Number.isFinite);
     if (samples.length < 3) throw Error('波面評価に必要な瞳サンプルがありません。');
     evaluations++;
-    return {samples, mask:grid.map(Number.isFinite).join(','), wavefrontRmsWaves:opd.rmsWaves, effectiveFocalLengthMm};
+    return {samples, mask:grid.map(Number.isFinite).join(','), wavefrontRmsWaves:opd.rmsWaves, effectiveFocalLengthMm,
+      reference:opd.exitPupil ? {referenceMode:opd.referenceMode,exitPupil:opd.exitPupil,referenceSphereRadiusMm:opd.referenceSphereRadiusMm} : undefined};
   }
 
   const baseline = await measure(source);
@@ -99,7 +104,8 @@ export async function optimizeDesignBrief(requirements, signal) {
     return trial.samples.map(v => v/norm);
   }, 1e-4, signal);
 
-  const metrics = (values,result) => ({coefficients:axes(values),wavefrontRmsWaves:result.wavefrontRmsWaves,effectiveFocalLengthMm:result.effectiveFocalLengthMm});
+  const metrics = (values,result) => ({coefficients:axes(values),wavefrontRmsWaves:result.wavefrontRmsWaves,
+    effectiveFocalLengthMm:result.effectiveFocalLengthMm, ...(result.reference && {reference:result.reference})});
   const before = metrics(initial,baseline);
   const after = metrics(bestValues,best);
   const deltaRms = after.wavefrontRmsWaves-before.wavefrontRmsWaves;

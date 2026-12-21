@@ -1,4 +1,6 @@
 import { LensConstraints } from './LensConstraints';
+import { opdSourceName } from '../../app/OpdReference';
+import { useLabel } from './SurfaceControls';
 import {isZoneMetric,isAnnulus} from '../../../data/zone-operands';
 import { zernikeOptions } from '../../analysis/zernike-terms';
 import { ParaxialEstimate, usesVertexPower } from './ParaxialEstimate';
@@ -42,6 +44,7 @@ const formatValue = (value: any, operand?: any): string => {
 };
 
 function obstruction(cell?: ConditionValue) {
+  if (cell?.failure) return cell.failure;
   if (!cell?.blockedAt) return;
   const {blockedAt,field,wave} = cell;
   return getUiLanguage()==='ja'
@@ -191,7 +194,7 @@ const getOperandDefaults = (operand: string, row: RequirementRow): RequirementRo
   if (isZoneMetric(operand)) return {param1:'',param2:'surface',param3:'1',param4:'0',param5:'',wavelengthScope:'PRIMARY'};
   if (isDiagramMetric(operand)) return {param1:'',param2:'',param3:'0.5',param4:'',param5:''};
   if (operand === 'TA_RMS_UM') return { param1: '', param2: '1', param3: '', param4: '' };
-  if (operand === 'OPD_RMS_WAVES') return { param1: '', param2: '1', param3: '', param4: '' };
+  if (operand === 'OPD_RMS_WAVES' || operand === 'OPD_RMS_UM') return { param1: '', param2: '1', param3: '', param4: '' };
   if (operand === 'ZERN_COEFF') return { param1: '', param2: '1', param3: '', param4: '', param5: '0' };
   if (operand === 'REAY') return {param1:'1',param2:'0',param3:'1',param4:'1',param5:'',fieldScope:'1',wavelengthScope:'PRIMARY'};
   if (operand === 'CRA_DEG') return { param1: '1', param2: '', param3: '', param4: '', param5: '' };
@@ -548,6 +551,16 @@ export default function RequirementsSection() {
   </>;
 }
 
+function SphereReading({opd}: {opd:NonNullable<ConditionValue['opd']>}) {
+  const t=useLabel();
+  const {exitPupil:ref,radiusMm,referenceMode}=opd;
+  return <small style={{display:'block',fontWeight:'normal'}} data-reference={referenceMode}
+    data-radius={radiusMm} data-exit-pupil-z={ref.positionFromLastSurfaceMm}>
+    {opdSourceName(ref.source,t)} · S{ref.lastSurface} {t('頂点基準','vertex')}<br/>
+    z = {ref.positionFromLastSurfaceMm.toFixed(9)} mm<br/>R = {radiusMm.toFixed(9)} mm
+  </small>;
+}
+
 function EvaluationMatrix({ row, result, fields, waves, recalculate }: {
   row: RequirementRow; result?: ConditionResult; fields: SelectOption[]; waves: SelectOption[]; recalculate: () => void;
 }) {
@@ -570,7 +583,7 @@ function EvaluationMatrix({ row, result, fields, waves, recalculate }: {
       <strong>{row.id} · {operandLabel(row.operand)}</strong>
       {rms && <span>RMS {formatValue(row.current, row.operand)}</span>}
       <span>{uiText(rms ? 'Peak value' : 'Worst condition')} {formatValue(worst.current, row.operand)}</span>
-      {worst.blockedAt && <span role="status">{obstruction(worst)}</span>}
+      {obstruction(worst) && <span role="status">{obstruction(worst)}</span>}
     </div>
     <div className="requirement-matrix-scroll">
       <table aria-label={uiText('Condition breakdown')}>
@@ -586,6 +599,7 @@ function EvaluationMatrix({ row, result, fields, waves, recalculate }: {
             return <td key={w} className={failed ? 'is-failed' : c.field === worst.field && c.wave === worst.wave ? 'is-peak' : ''}
               title={failed ? obstruction(c) ?? statusLabel('NG') : c === worst ? uiText('Worst condition') : ''}>
               {failed && <span aria-hidden="true">! </span>}{formatValue(c.current, row.operand)}
+              {c.opd && <SphereReading opd={c.opd}/>}
             </td>;
           })}
         </tr>)}</tbody>

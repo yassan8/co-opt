@@ -41,6 +41,7 @@ export const operandNamesJa: Record<string,string> = {
   "LCA_RMS_UM": "倍率色収差RMS",
   "CRA_DEG": "像面での主光線角（度）",
   "OPD_RMS_WAVES": "波面RMS（波長単位）",
+  "OPD_RMS_UM": "波面RMS（µm）",
   "ZERN_COEFF": "ゼルニケ係数（Noll順）",
   "REAY": "実光線のY座標（mm）",
   "RSCE": "光線の面間距離",

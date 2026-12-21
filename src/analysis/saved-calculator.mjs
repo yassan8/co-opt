@@ -1,4 +1,4 @@
-import { imageSpaceInput } from './image-space.mjs';
+import { imageSpaceRequest } from './image-space.mjs';
 import { primaryTraceRows } from '../../data/optical-subsystems.ts';
 import { preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { captureValue } from '../commands/workflow-capture.mjs';
@@ -19,8 +19,8 @@ export async function runSavedCalculator(model, conditions, identity, signal) {
   const client=await import('../desktop/ipc/client.ts');
   await preloadRustRayTracingWasm();
   signal?.throwIfAborted();
-  const parameters=imageSpaceInput(config.systemData,input.name,input.parameters);
-  const request={...parameters,opticalSystemRows,objectRows:config.object,sourceRows:config.source};
+  const {parameters,request:options}=imageSpaceRequest(config.systemData,input.name,input.parameters);
+  const request={...options,opticalSystemRows,objectRows:config.object,sourceRows:config.source};
   if (input.name==='spot') {
     const { prepareSpotSeries }=await import('../../evaluation/spot-input.ts');
     request.raySeries=await prepareSpotSeries(request);

@@ -1,3 +1,4 @@
+import type { OpdExitPupil, OpdReferenceMode } from '../../src/shared/contracts/optics';
 import { limitCode, requirementWasm, usedRequirementKernel } from '../../rust-wasm/ts/requirement-kernels.ts';
 import { OPERAND_DEFINITIONS } from './merit-function-inspector.ts';
 
@@ -50,7 +51,11 @@ export function expandConditions(row: Row, base: Row, fieldCount: number, waveCo
   return result;
 }
 
-export type ConditionValue = { field: string; wave: string; current: number | string; violation: number | null; blockedAt?: string };
+export type OpdCondition = { exitPupil: OpdExitPupil; radiusMm: number; referenceMode?: OpdReferenceMode };
+export type ConditionValue = {
+  field: string; wave: string; current: number | string; violation: number | null;
+  blockedAt?: string; opd?: OpdCondition; failure?: string;
+};
 export type ConditionResult = { cells: ConditionValue[]; rms: boolean; worst: ConditionValue; rmsValue?: number };
 
 export function conditionResult(cells: ConditionValue[], op: string, rms: boolean): ConditionResult {

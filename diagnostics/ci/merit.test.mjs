@@ -12,8 +12,10 @@ test('the reference check fails closed on missing, nonfinite, wrong-unit or stal
   const sample = {out: {...reference}, angles:data.angles,
     spherical:{1:data.spherical[0], 2:data.spherical[1], 3:data.spherical[2]},
     penalties:data.penalties,finiteObject:data.finiteObject};
-  sample.wavefront = Array.from({length:2},()=>({radius:data.wavefront.pupilRadiusMm,reference:data.wavefront.sphereRadiusMm}));
-  assert.equal(compareMerit(sample).comparisons,80);
+  sample.wavefront = Array.from({length:3},()=>({radius:data.wavefront.pupilRadiusMm,reference:data.wavefront.sphereRadiusMm}));
+  assert.equal(compareMerit(sample).comparisons,81);
+  assert.throws(() => compareMerit({...sample,out:{...reference,OPD_RMS_UM:reference.OPD_RMS_WAVES}}), /OPD_RMS_UM/);
+  assert.throws(() => compareMerit({...sample,wavefront:sample.wavefront.slice(0,2)}), /inconsistent pupil/);
   assert.throws(() => compareMerit({...sample,wavefront:[]}), /inconsistent pupil/);
   assert.throws(() => compareMerit(sample,{...data,wavefront:{...data.wavefront,sphereRadiusMm:85.3}}), /inconsistent pupil/);
   assert.equal(compareMerit(sample).operands,61);

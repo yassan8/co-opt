@@ -10,12 +10,13 @@ export const waveCondition = z.strictObject({
   wavelengthNm: positive,
   gridSize: grid.optional(),
   pupilRadiusMm: positive.optional(),
-  referenceMode: z.enum(['exit-pupil', 'image-sphere', 'optalix-direct', 'afocal-image-space']).optional(),
+  referenceMode: z.enum(['exit-pupil', 'real-exit-pupil', 'image-sphere', 'optalix-direct', 'afocal-image-space']).optional(),
+  opdDisplayMode:z.enum(['raw','pistonTiltRemoved']).optional(),
   afocalReferencePlane:z.enum(['exit-pupil','image-plane']).optional(),
   exitPupilPositionFromLastSurfaceMm:z.number().optional(),
   referenceSphereRadiusMm: positive.optional(),
 });
-export const waveConditions = z.array(waveCondition).min(1).max(24);
+export const waveConditions = z.array(waveCondition).min(1).max(64);
 export const mtfConditions = z.strictObject({
   configurations: z.array(z.strictObject({ id, focalLengthMm: positive })).min(1),
   frequenciesLpMm: z.array(z.number().nonnegative()).min(1),
@@ -124,7 +125,7 @@ export const savedOperations = Object.freeze({
   'wavefront-rms': {
     label: '波面RMS', tool: 'coopt_wavefront_rms', conditions: waveConditions,
     example: { conditions: [{ configurationId: 1, field: 1, wavelengthNm: 550, gridSize: 33, referenceMode: 'exit-pupil' }] },
-    description: 'Calculate wavefront RMS in waves and micrometres on the saved image surface or an afocal plane normal to the primary chief. Supply wavelength-specific radii explicitly if required.',
+    description: 'Calculate wavefront RMS in waves and micrometres. real-exit-pupil uses the stop-centered chief at each field and wavelength on a fixed image with piston and tilt removed by default. exit-pupil keeps the paraxial option. Use afocal-image-space for a reference plane.',
   },
   mtf: {
     label: '変調伝達関数', tool: 'coopt_mtf', conditions: mtfConditions,

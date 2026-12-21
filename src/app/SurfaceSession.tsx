@@ -1,6 +1,6 @@
 import {createContext, useContext, lazy, Suspense, useEffect, useState, type ReactNode} from 'react';
 import {setCellControl} from '../../data/lens-cell-controls';
-import {getActiveConfiguration} from '../../data/table-configuration';
+import {getActiveConfiguration,type Configuration} from '../../data/table-configuration';
 import {opticalSubsystems} from '../../data/optical-subsystems';
 import {commitSubsystemChange} from './configuration-lens-session';
 import {commitDraft} from '../analysis/surface-edit.mjs';
@@ -31,17 +31,20 @@ function commit(configId:unknown, initial:Data, draft:SurfaceDraft, restore:bool
     });
   },title);
 }
-function editSpace(id:unknown, enabled:boolean, plane:'exit-pupil'|'image-plane', title:string) {
+function editReference(id:unknown, data:Pick<Configuration['systemData'],'imageSpace'|'afocalReferencePlane'|'opdReferenceMode'>, title:string) {
   commitSubsystemChange(project=>{
     const c=project.configurations.find(cfg=>String(cfg.id)===String(project.activeConfigId));
     if (!c || c.id!==id) throw Error('The active configuration changed. / 構成が変更されました。');
     if (c.metadata?.locked) throw Error('Locked configuration / 読取専用の構成です。');
-    c.systemData = {...c.systemData, imageSpace:enabled?'afocal':'focal',afocalReferencePlane:plane};
+    c.systemData = {...c.systemData,...data};
   },title);
 }
-const session={active:getActiveConfiguration,commit,editSpace};
-export function changeImageSpace(...args: Parameters<typeof editSpace>) {
-  connect().editSpace(...args);
+const session={active:getActiveConfiguration,commit,editReference};
+export function changeImageSpace(id:unknown,enabled:boolean,plane:'exit-pupil'|'image-plane',title:string) {
+  connect().editReference(id,{imageSpace:enabled?'afocal':'focal',afocalReferencePlane:plane},title);
+}
+export function changeOpdReference(id:unknown,mode:'exit-pupil'|'real-exit-pupil'|undefined,title:string) {
+  connect().editReference(id,{opdReferenceMode:mode},title);
 }
 type Workspace=Window&{__cooptSurfaceSession?:typeof session};
 export function installSurfaceSession(){
@@ -126,7 +129,10 @@ export function SurfaceSession({view,children}:{view:Exclude<SurfaceView,'shape'
   const {context,selected:quadrature,choose}=useSurfaceContext();
   if (!context) return view==='pupil'?<p>{t('逐次光学系を開いてください。','Open a sequential prescription.')}</p>:children;
   const {config,group,special,configured,revision}=context;
-  if(view==='opd' && config.systemData?.imageSpace==='afocal')return children;
+  // Gaussian shape diagnostics use their own reference and do not implement
+  // the real-chief sphere. Keep the OPD chart on the shared ray kernel here.
+  if(view==='opd' && (config.systemData?.imageSpace==='afocal' ||
+    config.systemData?.opdReferenceMode==='real-exit-pupil')) return children;
   if(view!=='pupil'&&!special&&!configured)return children;
   const panel=<SurfaceEditor key={revision} view={view} config={config} group={group} start={1}/>;
   if(view==='pupil')return panel;

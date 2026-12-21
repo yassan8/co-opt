@@ -1087,7 +1087,7 @@ class SystemRequirementsEditor {
           row.param2 = '1';  // Object: first row
           row.param3 = '';   // Component: total
           row.param4 = '';   // Raynum: default(51)
-        } else if (row.operand === 'OPD_RMS_WAVES') {
+        } else if (row.operand === 'OPD_RMS_WAVES' || row.operand === 'OPD_RMS_UM') {
           row.param1 = '';   // Source: Primary wavelength
           row.param2 = '1';  // Object: first row
           row.param3 = '';   // Sampling: default(32)
@@ -3909,16 +3909,23 @@ class SystemRequirementsEditor {
           const n = rows.findIndex((row:any, j:number) => row && surfaceKey(row,j) === issue.surfaceId);
           blocked.set(i, n > 0 ? 'S'+n : String(issue.surfaceId));
         };
+        const wavefront = ['OPD_RMS_WAVES','OPD_RMS_UM','ZERN_COEFF'].includes(operand);
         const parallel = await editor.parallelSurfaceConditions?.(scopedOperands, capture);
         if (!parallel) blocked.clear();
         for (const scoped of scopedOperands) {
           if (revision !== this._projectRevision) break rows;
           let candidate: unknown;
+          let opd: ConditionValue['opd'];
+          let failure: string | undefined;
           try {
             candidate = parallel ? parallel[cells.length] : typeof editor.calculateOperandValueAsync === 'function'
-              ? await editor.calculateOperandValueAsync(scoped)
+              ? await editor.calculateOperandValueAsync(scoped, wavefront ? (meta: ConditionValue['opd']) => { opd = meta; } : undefined)
               : editor.calculateOperandValue(scoped);
-          } catch (error) { capture(cells.length,error); candidate = 'FAIL'; }
+          } catch (error) {
+            capture(cells.length,error);
+            if (wavefront) failure = error instanceof Error ? error.message : String(error);
+            candidate = 'FAIL';
+          }
           if (yieldEvery > 0 && cells.length && cells.length % 8 === 0) await this._yieldToUI();
           const value = sanitizeRequirementCurrent(candidate);
           cells.push({
@@ -3927,6 +3934,7 @@ class SystemRequirementsEditor {
             current: value.current,
             violation: value.ok ? 0 : null,
             blockedAt: value.ok ? undefined : blocked.get(cells.length),
+            ...(opd && {opd}), ...(failure && {failure}),
           });
         }
         const batch = rustLimits(Float64Array.from(cells, cell => cell.violation === null ? NaN : Number(cell.current)), op, target, tol, wEff);

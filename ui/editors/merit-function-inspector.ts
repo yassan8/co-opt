@@ -27,6 +27,16 @@ function tryLoadSystemConfigurations(): any {
 // Operand definitions in JSON format
 // Order: 1. Paraxial (近軸) → 2. 3rd Order Aberrations → 3. Analysis
 import { connectedOperandDefinitions } from '../../data/connected-operand-definitions';
+const wavefrontRms = (microns: boolean) => ({
+    name: microns ? "Wavefront RMS OPD (µm)" : "Wavefront RMS OPD (waves)",
+    description: microns ? "RMS wavefront aberration in µm" : "RMS wavefront aberration in waves",
+    parameters: [
+      { key: "param1", label: "λ idx", description: "Source row (1-based, blank=Primary)" },
+      { key: "param2", label: "Object idx", description: "Object row (1-based, default 1)" },
+      { key: "param3", label: "Sampling", description: "OPD sampling grid (default 32)" }
+    ],
+    notes: (microns ? "選択波長で波面RMSをµmに換算します。" : "波面RMSを波長単位で求めます。") + "OPDと同じ参照球を使い、ピストンとチルトを除去し、デフォーカスを残します。\n\n［設定］の［波面・OPD］または［OPD］から、構成ごとに近軸射出瞳か実主光線を選択します。実主光線では視野・波長ごとに絞り中心を通る主光線を追跡し、固定像面での主光線位置から光軸との交点までを半径とします。軸上は近軸極限を使います。軸外で交点がなければ計算は失敗します。\n\nサンプリングは瞳の格子数です（32、64、128、256、512など）。"
+});
 export const OPERAND_DEFINITIONS: Record<string, any> = {
   ...connectedOperandDefinitions,
   // ===== Paraxial (近軸関連) =====
@@ -378,16 +388,8 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     ],
     notes: "実光線追跡で、絞り中心を通る主光線を求めて像面まで追跡します。\n\n返り値:\n- 像面到達時の主光線方向と光軸 Z のなす角の絶対値（Chief@Image）\n- Object の Field角とは別の量\n- 単位: deg\n\nparam1 は評価対象の Object 行です。数値 index に加えて object id 文字列も受け付けます。\nparam2 は任意の波長指定です。空欄なら Primary wavelength を使います。"
   },
-  "OPD_RMS_WAVES": {
-    name: "Wavefront RMS OPD (waves)",
-    description: "RMS wavefront aberration based on OPD",
-    parameters: [
-      { key: "param1", label: "λ idx", description: "Source row (1-based, blank=Primary)" },
-      { key: "param2", label: "Object idx", description: "Object row (1-based, default 1)" },
-      { key: "param3", label: "Sampling", description: "OPD sampling grid (default 32)" }
-    ],
-    notes: "Rust/WASM OPDマップ（runNativeOpdMap）を優先して使用し、波面収差のRMSを返します。\n\n定義:\n- OPDサンプル: 瞳内の有限値のみ\n- RMS(OPD): sqrt(mean((OPD - mean(OPD))^2))\n- 単位: waves（波長単位）\n\nSamplingはOPDサンプリングのグリッドサイズ（32, 64, 128, 256, 512）。"
-  },
+  "OPD_RMS_WAVES": wavefrontRms(false),
+  "OPD_RMS_UM": wavefrontRms(true),
   "ZERN_COEFF": {
     name: "Zernike Coefficient",
     description: "Zernike fit in waves or µm. Use N4 for Noll defocus, or 0 for the coefficient RMS without piston and tilt.",
@@ -766,7 +768,7 @@ export const OPERAND_GROUPS: {ja:string; en:string; keys:string[]}[] = [
   {ja:'曲率・厚さ・間隔', en:'Curvature, thickness and spacing', keys:[
     'RADI','RADI_ALL','CTCT','THIC','EDGE','ALL_EDGE_ELEMENT','SDIST','GAP','EDGE_AIR','ALL_EDGE_AIR']},
   {ja:'スポット・波面・MTF', en:'Spot, wavefront and MTF', keys:[
-    'SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT','OPD_RMS_WAVES','ZERN_COEFF','MTFT','MTFS','MTFA']},
+    'SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT','OPD_RMS_WAVES','OPD_RMS_UM','ZERN_COEFF','MTFT','MTFS','MTFA']},
   {ja:'収差・主光線', en:'Aberrations and chief ray', keys:[
     'LA_RMS_UM','SA','TA_RMS_UM','LCA_RMS_UM','DIST','CRA_DEG',...diagramMetrics]},
   {ja:'三次収差・色収差', en:'Third-order and chromatic aberrations', keys:[

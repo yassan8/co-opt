@@ -231,6 +231,7 @@ function sanitizeOpdReferenceMode(value: unknown): OpdReferenceMode {
   const mode = typeof value === "string" ? value.trim().toLowerCase() : "";
   switch (mode) {
     case "exit-pupil":
+    case "real-exit-pupil":
     case "image-sphere":
     case "optalix-direct":
     case "image-plane":
@@ -3234,87 +3235,6 @@ function computeFiniteGridRmsNativeLike(grid: any): number {
   if (directCount === 0) return Number.NaN;
   return Math.sqrt(Math.max(0, directSumSq / directCount));
 
-  /* istanbul ignore next: retained below only for historical fallback reference. */
-  const height = grid.length;
-  const width = grid.reduce((max: number, row: any) => Array.isArray(row) ? Math.max(max, row.length) : max, 0);
-  if (width === 0) return Number.NaN;
-  let count = 0;
-  let sumX = 0;
-  let sumY = 0;
-  let sumXX = 0;
-  let sumXY = 0;
-  let sumYY = 0;
-  let sumZ = 0;
-  let sumXZ = 0;
-  let sumYZ = 0;
-  let fallbackSum = 0;
-  let fallbackSumSq = 0;
-  const coordinate = (index: number, length: number) => length <= 1 ? 0 : -1 + (2 * index) / (length - 1);
-
-  for (let iy = 0; iy < height; iy += 1) {
-    const row = grid[iy];
-    if (!Array.isArray(row)) continue;
-    const y = coordinate(iy, height);
-    for (let ix = 0; ix < row.length; ix += 1) {
-      const value = Number(row[ix]);
-      if (!Number.isFinite(value)) continue;
-      const x = coordinate(ix, width);
-      count += 1;
-      sumX += x;
-      sumY += y;
-      sumXX += x * x;
-      sumXY += x * y;
-      sumYY += y * y;
-      sumZ += value;
-      sumXZ += x * value;
-      sumYZ += y * value;
-      fallbackSum += value;
-      fallbackSumSq += value * value;
-    }
-  }
-  if (count === 0) return Number.NaN;
-
-  const matrix = [
-    [count, sumX, sumY, sumZ],
-    [sumX, sumXX, sumXY, sumXZ],
-    [sumY, sumXY, sumYY, sumYZ],
-  ];
-  for (let column = 0; column < 3; column += 1) {
-    let pivot = column;
-    for (let row = column + 1; row < 3; row += 1) {
-      if (Math.abs(matrix[row][column]) > Math.abs(matrix[pivot][column])) pivot = row;
-    }
-    if (Math.abs(matrix[pivot][column]) < 1e-18) {
-      const mean = fallbackSum / count;
-      return Math.sqrt(Math.max(0, fallbackSumSq / count - mean * mean));
-    }
-    if (pivot !== column) [matrix[column], matrix[pivot]] = [matrix[pivot], matrix[column]];
-    const divisor = matrix[column][column];
-    for (let index = column; index < 4; index += 1) matrix[column][index] /= divisor;
-    for (let row = 0; row < 3; row += 1) {
-      if (row === column) continue;
-      const factor = matrix[row][column];
-      for (let index = column; index < 4; index += 1) matrix[row][index] -= factor * matrix[column][index];
-    }
-  }
-
-  const piston = matrix[0][3];
-  const tiltX = matrix[1][3];
-  const tiltY = matrix[2][3];
-  let residualSumSq = 0;
-  for (let iy = 0; iy < height; iy += 1) {
-    const row = grid[iy];
-    if (!Array.isArray(row)) continue;
-    const y = coordinate(iy, height);
-    for (let ix = 0; ix < row.length; ix += 1) {
-      const value = Number(row[ix]);
-      if (!Number.isFinite(value)) continue;
-      const x = coordinate(ix, width);
-      const residual = value - (piston + tiltX * x + tiltY * y);
-      residualSumSq += residual * residual;
-    }
-  }
-  return Math.sqrt(Math.max(0, residualSumSq / count));
 }
 
 function getThinLensFocalPairNativeLike(row: any): { fx: number; fy: number } {
@@ -3428,7 +3348,7 @@ function clampIdealParaxialNativeOpdResponse(
   opticalSystemRows: any[] = [],
   response: NativeOpdMapResponse,
 ): NativeOpdMapResponse {
-  if (response?.referenceMode === "afocal-image-space") return response;
+  if (response?.referenceMode === "real-exit-pupil" || response?.referenceMode === "afocal-image-space") return response;
   if (!isIdealParaxialOnlyNativeOpdSystem(opticalSystemRows) || !response || typeof response !== "object") {
     return response;
   }
@@ -3494,13 +3414,25 @@ export async function prepareOpdInput(payload: NativeOpdMapRequest, spectralPsf 
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const requestedPupilSamplingMode = (payload?.pupilSamplingMode === "stop" || payload?.pupilSamplingMode === "entrance")
     ? payload.pupilSamplingMode
-    : payload.referenceMode === "afocal-image-space" ? "entrance" : "stop";
+    : (payload.referenceMode === "afocal-image-space" || payload.referenceMode === "real-exit-pupil") ? "entrance" : "stop";
   const requestedChiefRayMode = sanitizeOpdChiefRayMode(payload?.chiefRayMode);
   const pupilNormalizationMode = sanitizeOpdPupilNormalizationMode(payload?.pupilNormalizationMode);
   const requestedExitPupilReferencePointMode = sanitizeOpdExitPupilReferencePointMode(
     payload?.exitPupilReferencePointMode,
   );
-  const referenceSphereOptions = payload.referenceMode === "afocal-image-space" ? undefined :
+  const realPupil = payload.referenceMode === "real-exit-pupil";
+  if (realPupil && payload.chiefRayMode && payload.chiefRayMode !== "stop-center") {
+    throw Error("CHIEF_STOP_REQUIRED / The real chief ray must pass through the physical stop center.");
+  }
+  if (realPupil && payload.objectIndex != null && (!Number.isInteger(payload.objectIndex) || payload.objectIndex < 0)) {
+    throw Error("CHIEF_FIELD_REQUIRED / Invalid field index.");
+  }
+  if (realPupil && (payload.afocalReferencePlane != null || payload.referenceSphereGeometry != null ||
+    payload.exitPupilPositionFromLastSurfaceMm != null)) {
+    throw Error("real-exit-pupil computes a sphere from the chief ray. Remove explicit reference settings.");
+  }
+  const referenceSphereOptions = realPupil ? {referenceSphereWavelengthMode:"per-wavelength" as const} :
+    payload.referenceMode === "afocal-image-space" ? undefined :
     payload?.referenceSphereOptions || readConfiguredOpdReferenceSphereOptions();
   if (opticalSystemRows.length === 0) throw new Error("runNativeOpdMap(web): opticalSystemRows is empty");
 
@@ -3539,10 +3471,10 @@ export async function prepareOpdInput(payload: NativeOpdMapRequest, spectralPsf 
   // Keep the same object for all wavelengths when the reference is primary.
   // An inverse solve seeded from the previously visited edge of a field can
   // select a different branch, even when the two spectra are otherwise equal.
-  const fieldRows = spectralPsf || afocal ? (referenceRows ?? traceRows) : opticalSystemRows;
+  const fieldRows = spectralPsf || afocal || realPupil ? (referenceRows ?? traceRows) : opticalSystemRows;
   objectRows = await normalizeTransverseObjectRowsForImageHeight(
-    fieldRows, sourceRows, inputObjectRows, spectralPsf || afocal ? referenceWavelength : wavelengthUm,
-    { preferParaxialImageHeight: false, independentField: spectralPsf || afocal, executionOwner },
+    fieldRows, sourceRows, inputObjectRows, spectralPsf || afocal || realPupil ? referenceWavelength : wavelengthUm,
+    { preferParaxialImageHeight: false, independentField: spectralPsf || afocal || realPupil, executionOwner },
   );
   const selectedObject = (objectRows[objectIndex] || objectRows[0] || {}) as Record<string, unknown> & {
     __cooptImageHeightTarget?: { x: number; y: number };
@@ -3608,10 +3540,10 @@ export async function prepareOpdInput(payload: NativeOpdMapRequest, spectralPsf 
     surfaceIndex: targetSurface,
     gridSize,
     wavelengthUm,
-    opdReferenceWavelengthUm: Number.isFinite(Number(payload?.opdReferenceWavelengthUm))
+    opdReferenceWavelengthUm: realPupil ? wavelengthUm : Number.isFinite(Number(payload?.opdReferenceWavelengthUm))
       ? Number(payload.opdReferenceWavelengthUm)
       : undefined,
-    opdWaveNormalization: payload?.opdWaveNormalization,
+    opdWaveNormalization: realPupil ? 'trace' as const : payload?.opdWaveNormalization,
     pupilRadiusMm: Number.isFinite(Number(payload?.pupilRadiusMm)) && Number(payload.pupilRadiusMm) > 0
       ? Number(payload.pupilRadiusMm)
       : undefined,
@@ -3701,7 +3633,7 @@ export async function runNativeOpdMap(
 ): Promise<NativeOpdMapResponse> {
   await prepareVersionedTrace(payload);
   const scaleToReferenceWavelength = (response: NativeOpdMapResponse): NativeOpdMapResponse => {
-    if ((payload as any)?.opdWaveNormalization === "trace") {
+    if (payload.referenceMode === "real-exit-pupil" || payload.opdWaveNormalization === "trace") {
       return response;
     }
     const traceWavelengthUm = Number(response?.wavelengthUm ?? payload?.wavelengthUm);
@@ -3759,6 +3691,10 @@ export async function runNativeOpdMap(
     const wasmOutRaw = runNativeWasm(JSON.stringify(request));
     const wasmOut = (typeof wasmOutRaw === "string") ? JSON.parse(wasmOutRaw) : wasmOutRaw;
     if (referenceMode === "afocal-image-space" && !wasmOut?.afocalPlane) throw new Error("Afocal reference plane unavailable. Check the calculation engine version.");
+    if (referenceMode === "real-exit-pupil" &&
+        (wasmOut?.referenceMode !== referenceMode || !Number.isFinite(wasmOut?.exitPupil?.positionFromLastSurfaceMm)
+          || !(wasmOut?.referenceSphereRadiusMm > 0) || !["real-chief-ray","paraxial-limit"].includes(wasmOut?.exitPupil?.source)))
+      throw Error("EXIT_PUPIL_UNAVAILABLE / 実射出瞳を計算できません。計算エンジンの版を確認してください。");
     const rawOpdGrid = Array.isArray(wasmOut?.rawOpdGrid) ? wasmOut.rawOpdGrid : null;
     const displayOpdGrid = Array.isArray(wasmOut?.displayOpdGrid) ? wasmOut.displayOpdGrid : rawOpdGrid;
     const referenceSphereOpdGrid = Array.isArray(wasmOut?.referenceSphereOpdGrid)
@@ -4011,9 +3947,10 @@ export async function runNativeOpdMap(
         wasmOut?.exitPupilReferencePointMode || requestedExitPupilReferencePointMode,
       ),
       referenceMode: sanitizeOpdReferenceMode(wasmOut?.referenceMode || referenceMode),
+      exitPupil: wasmOut?.exitPupil ?? undefined,
       rawOpdGrid,
       rawWasmRmsWaves: computeFiniteGridRmsNativeLike(rawOpdGrid),
-      rawWasmOpdWaveNormalization: String(payload?.opdWaveNormalization || "primary"),
+      rawWasmOpdWaveNormalization: String(request.opdWaveNormalization || "primary"),
       unreferencedOpdGrid: Array.isArray(wasmOut?.unreferencedOpdGrid)
         ? wasmOut.unreferencedOpdGrid
         : undefined,
@@ -4043,12 +3980,12 @@ export async function runNativeOpdRmsWaves(
       : pickImageSurfaceIndexNativeLike(Array.isArray((payload as any)?.opticalSystemRows) ? (payload as any).opticalSystemRows : []),
   } as NativeOpdRmsWavesRequest;
   payload = normalizedPayload;
-  if (normalizedPayload.referenceMode === "exit-pupil" || normalizedPayload.referenceMode === "afocal-image-space") {
+  if (normalizedPayload.referenceMode === "real-exit-pupil" || normalizedPayload.referenceMode === "exit-pupil" || normalizedPayload.referenceMode === "afocal-image-space") {
     const mapResponse = await runNativeOpdMap(normalizedPayload as NativeOpdMapRequest);
     const displayGrid = Array.isArray(mapResponse.displayOpdGrid)
       ? mapResponse.displayOpdGrid
       : mapResponse.rawOpdGrid;
-    const rmsGrid = String(normalizedPayload.opdDisplayMode || (mapResponse.afocalPlane ? "pistonTiltRemoved" : "raw")).trim().toLowerCase() === "raw"
+    const rmsGrid = String(normalizedPayload.opdDisplayMode || (mapResponse.afocalPlane || normalizedPayload.referenceMode === "real-exit-pupil" ? "pistonTiltRemoved" : "raw")).trim().toLowerCase() === "raw"
       ? mapResponse.rawOpdGrid
       : displayGrid;
     const rmsWaves = computeFiniteGridRmsNativeLike(rmsGrid);
@@ -4096,7 +4033,7 @@ export async function runNativeOpdRmsWaves(
       displayOpdGrid: mapResponse.displayOpdGrid,
       unreferencedOpdGrid: mapResponse.unreferencedOpdGrid,
       opdTermSamples: mapResponse.opdTermSamples,
-      sampleCount: mapResponse.afocalPlane ? mapResponse.sampleCount : sampleCount,
+      sampleCount: mapResponse.afocalPlane || normalizedPayload.referenceMode === "real-exit-pupil" ? mapResponse.sampleCount : sampleCount,
       hitCount: mapResponse.hitCount,
       referenceCorrectedSampleCount: mapResponse.referenceCorrectedSampleCount,
       referenceOpdRmsUm: mapResponse.referenceOpdRmsUm,
@@ -4129,6 +4066,7 @@ export async function runNativeOpdRmsWaves(
       selectedImagePoint: mapResponse.selectedImagePoint,
       selectedImagePointMode: mapResponse.selectedImagePointMode,
       exitPupilCenter: mapResponse.exitPupilCenter,
+      exitPupil: mapResponse.exitPupil,
       displayFit: mapResponse.displayFit,
       wavefrontFit: mapResponse.wavefrontFit,
       referenceSphereOpdGrid: mapResponse.referenceSphereOpdGrid,

@@ -29,7 +29,7 @@ export function compareMerit(measured, reference = pinned) {
       Object.keys(pinned.out).some(key => !Object.hasOwn(reference.out, key))) {
     throw Error('Unexpected Optiland conditions or operand set');
   }
-  if (measured.wavefront?.length!==2 || measured.wavefront.some(p=>
+  if (measured.wavefront?.length!==3 || measured.wavefront.some(p=>
       !Number.isFinite(p.radius) || !Number.isFinite(p.reference) ||
       !Number.isFinite(reference.wavefront.pupilRadiusMm) || !Number.isFinite(reference.wavefront.sphereRadiusMm) ||
       Math.abs(p.radius-reference.wavefront.pupilRadiusMm)>1e-10 ||
@@ -54,6 +54,9 @@ export function compareMerit(measured, reference = pinned) {
   for (const [key, value] of Object.entries(reference.out)) {
     compare(key, measured.out[key], value, tolerance[key]);
   }
+  // Optiland reports RMS in waves. Compare the same measurement in µm without changing the oracle.
+  compare('OPD_RMS_UM', measured.out.OPD_RMS_UM, reference.out.OPD_RMS_WAVES * reference.wavefront.wavelengthUm,
+    tolerance.OPD_RMS_WAVES * reference.wavefront.wavelengthUm);
   for (const [key,value] of Object.entries(reference.finiteObject)) {
     compare('finite '+key,measured.finiteObject?.[key],value);
   }

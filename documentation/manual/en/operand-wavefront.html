@@ -198,6 +198,7 @@ param2 is an arbitrary wavelength specification. If empty, the Primary wavelengt
 </table>
 </div>
 <p>The Rust OPD map uses finite pupil samples. Fit piston and tilt (a + b x + c y) and take the RMS of the residual. OPD_RMS_WAVES uses waves. OPD_RMS_UM multiplies by the tracing wavelength in µm. The <a href="wavefront.html#afocal">afocal reference plane</a> also applies to ZERN_COEFF.</p>
+<p>Choose a <a href="wavefront.html#exit-pupil">reference sphere</a> in Settings. In real chief ray mode each trial uses its own prescription. Open the condition breakdown to see pupil positions and reference radii by field and wavelength.</p>
 <p><span class="math display">\[\mathrm{RMS} = \sqrt{\frac{1}{N}\sum_{i=1}^N(W_i-a-bx_i-cy_i)^2}\]</span></p>
 <h2 id="s7-27">Operands: ZERN_COEFF and EDGE</h2>
 <h3>ZERN_COEFF Zernike Coefficient (Noll)</h3>

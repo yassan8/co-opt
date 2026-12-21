@@ -27,6 +27,17 @@ export function primaryOnlySourceRows(sourceRows: any[], wavelengthUm: number): 
     return rows;
 }
 
+export type FocalReference = NonNullable<Configuration['systemData']['opdReferenceMode']>;
+
+// An OPD map, its fitted coefficients and a trial operand must all trace
+// the selected wavelength, including the chief used for the reference.
+export function focalOpdReference(referenceMode: FocalReference, wavelengthUm: number, pupilRadiusMm?: number) {
+  return {referenceMode, pupilRadiusMm,
+    opdReferenceWavelengthUm:wavelengthUm, opdWaveNormalization:'trace' as const,
+    pupilNormalizationMode:'fixed-entrance-pupil' as const,
+    referenceSphereOptions:{referenceSphereWavelengthMode:'per-wavelength' as const}};
+}
+
 // Keep analysis and optimization on exactly the same rays, unit and OPD reference.
 export function zernikeRequest(opticalSystemRows:any[],sourceRows:any[],objectRows:any[],
     objectIndex:number,wavelengthUm:number,gridSize:number,system?:Configuration['systemData']) {
@@ -41,6 +52,7 @@ export function zernikeRequest(opticalSystemRows:any[],sourceRows:any[],objectRo
   const pupil=Number(system?.entrancePupilDiameterMm)/2;
   return {opticalSystemRows,sourceRows:afocal?sourceRows:primaryOnlySourceRows(sourceRows,wavelengthUm),objectRows,objectIndex,
     ...(afocal?{referenceMode:'afocal-image-space' as const,afocalReferencePlane:system.afocalReferencePlane??'exit-pupil',
-      pupilRadiusMm:pupil>0?pupil:undefined}:{}),
+      pupilRadiusMm:pupil>0?pupil:undefined}
+      :system?.opdReferenceMode?focalOpdReference(system.opdReferenceMode,wavelengthUm,pupil>0?pupil:undefined):{}),
     surfaceIndex,gridSize,wavelengthUm,pupilSamplingMode:'entrance' as const,opdDisplayMode:'pistonTiltRemoved' as const};
 }

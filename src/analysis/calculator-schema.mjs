@@ -41,8 +41,8 @@ const wave = z.strictObject({
   ...optional({...surface,...field,pupilRadiusMm:positive,chiefRayMode:chief,pupilSamplingMode:sampling,
     pupilNormalizationMode:z.enum(['fixed-entrance-pupil','effective-transmitted-pupil']),
     aimPupilSamplesToStop:z.boolean()}),
-  referenceMode:z.enum(['exit-pupil','image-sphere','image-plane','absolute','absolute2','afocal-image-space']).optional(),
-  opdDisplayMode:display.default('raw'), gridSize:z.int().min(17).max(2049).default(33), wavelengthUm:um,
+  referenceMode:z.enum(['exit-pupil','real-exit-pupil','image-sphere','image-plane','absolute','absolute2','afocal-image-space']).optional(),
+  opdDisplayMode:display.optional(), gridSize:z.int().min(17).max(2049).default(33), wavelengthUm:um,
 });
 const method=z.enum(['legacy-otf-axis','hopkins-tcc','malacara-wasm-required']);
 const scan={...field,steps:z.int().min(2).max(2049),samplingSize:z.int().min(8).max(2049),

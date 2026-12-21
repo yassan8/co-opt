@@ -392,6 +392,7 @@ export type OpdReferenceMode =
   | "image-sphere"
   | "optalix-direct"
   | "exit-pupil"
+  | "real-exit-pupil"
   | "image-plane"
   | "absolute"
   | "absolute2"
@@ -524,7 +525,16 @@ export interface NativeOpdMapRequest {
   opdDisplayMode?: "raw" | "pistonRemoved" | "pistonTiltRemoved" | "pistonDefocusRemoved" | "pistonTiltDefocusRemoved";
 }
 
+export interface OpdExitPupil {
+  source: 'paraxial' | 'explicit' | 'real-chief-ray' | 'paraxial-limit';
+  positionFromLastSurfaceMm: number;
+  lastSurface: number;
+  stopCenterMissMm?: number | null;
+  axisMissMm?: number | null;
+}
+
 export interface NativeOpdMapResponse extends KernelWorkers {
+  exitPupil?: OpdExitPupil;
   afocalPlane?: AfocalPlane;
   imageSpaceIndex?: number;
   backend: string;
@@ -684,6 +694,7 @@ export interface NativeOpdRmsWavesRequest extends Omit<NativeOpdMapRequest, 'opd
 }
 
 export interface NativeOpdRmsWavesResponse extends KernelWorkers {
+  exitPupil?: OpdExitPupil;
   chiefSurfaceTrace?: NativeOpdMapResponse['chiefSurfaceTrace'];
   effectivePupilRadiusMm?: number;
   afocalPlane?: AfocalPlane;

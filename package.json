@@ -7,7 +7,7 @@
     "co-opt": "node --import tsx tools/cli/main.mjs",
     "mcp": "node --import tsx tools/cli/main.mjs mcp",
     "verify:local-api": "node --test tests/local-api.test.mjs",
-    "verify:workspace-api": "node --import tsx --test tests/workspace-commands.test.mjs tests/afocal.test.mjs",
+    "verify:workspace-api": "node --import tsx --test tests/workspace-commands.test.mjs tests/afocal.test.mjs tests/real-exit-pupil.test.mjs",
     "verify:types": "node diagnostics/ci/typecheck.mjs",
     "verify:ci-tests": "node --test diagnostics/ci/*.test.mjs diagnostics/software-validation/result-policy.test.mjs",
     "verify:cross-tool": "node --import tsx diagnostics/cross-tool/compare.mjs",

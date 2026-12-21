@@ -31,6 +31,14 @@ ANALYSIS opd</code></pre>
 <h3>Try different calculation conditions to verify the results.</h3>
 <p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
 <p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>
+<h3 id="exit-pupil">Find the exit pupil for each field</h3>
+<p>Select <b>OPD reference sphere</b> in Settings or the OPD analysis. The choice belongs to the current configuration and also applies to requirements and optimization. An existing design without a saved choice opens with Shared settings (legacy).</p>
+<ul>
+<li>Paraxial exit pupil uses the paraxial pupil plane.</li>
+<li>Real chief ray / axis intersection traces the chief ray through the physical stop center at each field and wavelength. The line in the final medium can extend backwards to meet the optical axis. An axial ray uses the paraxial limit.</li>
+</ul>
+<p>The ray hit on the fixed image plane is the center. The signed position <i>z</i> starts at the vertex of the surface before the image. The radius <i>R</i> is the distance from the center to the axial intersection, including image height. Both are in mm. The calculation leaves focus unchanged. A missed stop or a ray with no finite axial intersection produces a diagnostic.</p>
+<p>To compare with Requirements, use the same field, wavelength and grid. Leave Remove P/T/D off to retain defocus. Check the reference values for each field and wavelength in the condition breakdown.</p>
 <h3 id="afocal">Afocal image space</h3>
 <p>In Settings → Wavefront / OPD, choose Afocal image space. Start with Exit pupil. Select Image surface for a specific observation surface or if there is no finite exit pupil. At either location, all wavelengths in a field use a plane normal to the primary outgoing chief ray. Expand the reference line to see each origin P in mm and the unit normal.</p>
 <p>Open Afocal Telescope and compare the normals at 0° and 2° in Multi-field Comparison. The OPD display removes piston and tilt. To compare with <a href="zernike.html#compare">Zernike fitting</a>, keep defocus and match the field, wavelength and sampling.</p>
@@ -57,9 +65,9 @@ ANALYSIS opd</code></pre>
 </table>
 </div>
 <p><span class="math display">\[W_{i}\text{ (waves)} = \frac{\text{OPD}_{i}\text{ (µm)}}{\lambda\text{ (µm)}}\]</span></p>
-<p><span class="math display">\[\text{RMS}_{W} = \sqrt{\text{mean}\left( \left( W - \text{mean}(W) \right)^{2} \right)}\]</span></p>
+<p><span class="math display">\[e_i=W_i-(a+b x_i+c y_i),\quad \mathrm{RMS}=\sqrt{\frac{1}{N}\sum_{i=1}^N e_i^2}\]</span></p>
 <p><span class="math display">\[\text{PV} = \text{max}(W) - \text{min}(W)\]</span></p>
-<p>OPD_RMS_WAVES uses finite OPD samples within the pupil to return the root mean square value after removing the average. Removing the average corresponds to removing piston effects, but it does not necessarily mean removing tilt and defocus effects as well. Align the removal settings on the screen with the definition of the operand.</p>
+<p>Fit <i>a, b, c</i> by least squares on valid pupil samples. OPD_RMS_WAVES gives the RMS of the residual after removing piston and tilt in waves. OPD_RMS_UM multiplies this by the tracing wavelength in µm. Both retain defocus.</p>
 <h3>OPD Fan and OPD Map</h3>
 <p>OPD Fan evaluates the cross-section of the pupil, while OPD Map evaluates the entire pupil. Even if the cross-section is good, significant aberrations may still remain outside the cross-section. The Map starts with a coarse grid for initial inspection, and the density is increased during the stage where higher-order aberrations and changes at the apertures are identified.</p>
 <p>Failed rays, points outside the pupil, and occluded points must be distinguished from valid wavefront samples. The values set to zero and the points where the physical OPD is 0 are not the same. If the principal ray or reference ray cannot be tracked, first check whether the reference sphere is properly defined.</p>

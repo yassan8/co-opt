@@ -85,6 +85,12 @@ function wavefrontSystemData(id:unknown): Configuration['systemData'] | undefine
     return state?.configurations?.find((cfg:Configuration)=>String(cfg.id)===String(target))?.systemData;
 }
 
+// These references cannot be evaluated by the old synchronous paraxial calculator.
+function needsWavefrontKernel(id:unknown): boolean {
+    const system=wavefrontSystemData(id);
+    return system?.imageSpace==='afocal' || system?.opdReferenceMode != null;
+}
+
 function isPlainObject(value: any): boolean {
     return (
         typeof value === 'object' &&
@@ -1135,6 +1141,16 @@ function optimizerSpotField(row: any, configId: unknown) {
 }
 
 import { primaryOnlySourceRows as __cooptBuildPrimaryOnlySourceRows, zernikeRequest } from '../../src/analysis/zernike-request';
+import type { OpdCondition } from './requirement-scope';
+import type { NativeOpdMapResponse } from '../../src/shared/contracts/optics';
+
+type ReportOpd = (reference: OpdCondition) => void;
+function reportReference(report: ReportOpd | undefined,
+    {exitPupil, referenceSphereRadiusMm, referenceMode}: Pick<NativeOpdMapResponse, 'exitPupil' | 'referenceSphereRadiusMm' | 'referenceMode'>) {
+    if (report && exitPupil && referenceSphereRadiusMm != null && Number.isFinite(referenceSphereRadiusMm)) {
+        report({exitPupil, radiusMm:referenceSphereRadiusMm, referenceMode});
+    }
+}
 
 function fieldSettingCacheKey(fieldSetting: any): string {
     try {
@@ -1960,10 +1976,8 @@ class MeritFunctionEditor {
             const {object, source} = this.getConfigTablesByConfigId(operand.configId, {preferConfigTables:true});
             return maximumHalfField(object, opticalSystemData, this.getPrimaryWavelengthFromSourceRows(source), operand.configId);
         }
-        // The legacy synchronous OPD calculator has no chief-normal reference.
-        // In afocal mode keep failed rays invalid. The async evaluator handles these three operands.
         if (['ZERN_COEFF','OPD_RMS_WAVES','OPD_RMS_UM'].includes(operandType)
-            && wavefrontSystemData(operand.configId)?.imageSpace==='afocal') return NaN;
+            && needsWavefrontKernel(operand.configId)) return NaN;
         if (isZoneMetric(operandType)) return this.powerOperand(operand,opticalSystemData).value;
         const usesWeightedAllWavelengths = [
             'FL', 'EFL', 'EFFL', 'PP1', 'PP2', 'BFL',
@@ -2099,8 +2113,14 @@ class MeritFunctionEditor {
                 return withRequirementRustRayTracing(() => this.calculateTransverseAberrationRmsUm(operand, opticalSystemData));
 
             case 'OPD_RMS_WAVES':
-            case 'OPD_RMS_UM':
-                return withRequirementRustRayTracing(() => this.calculateOpdRmsWaves(operand, opticalSystemData));
+            case 'OPD_RMS_UM': {
+                const rms = withRequirementRustRayTracing(() => this.calculateOpdRmsWaves(operand, opticalSystemData));
+                if (operandType === 'OPD_RMS_WAVES') return rms;
+                const {source} = this.getConfigTablesByConfigId(operand.configId);
+                const wavelength = String(operand.param1 ?? '').trim() === '' ? this.getPrimaryWavelengthFromSourceRows(source)
+                    : this.getSystemWavelengthFromOperandOrPrimary(operand, source);
+                return rms * wavelength;
+            }
 
             case 'CTCT': {
                 // Center Thickness: Evaluate thickness of specified surface
@@ -2773,7 +2793,7 @@ class MeritFunctionEditor {
         return diagramResult({key,samples:await samples,wavelength,coordinate});
     }
 
-    async calculateOperandValueAsync(operand: any): Promise<number> {
+    async calculateOperandValueAsync(operand: any, report?: ReportOpd): Promise<number> {
         if (!requirementWasm() && !(globalThis as any).__cooptDisableRequirementRustFirst) {
             await preloadRustRayTracingWasm();
         }
@@ -2893,8 +2913,8 @@ class MeritFunctionEditor {
             case 'SPOT_SIZE_CURRENT':
                 return runSpotWithFallback('annular');
             case 'ZERN_COEFF': {
-                if (disableRequirementRustFirst) return syncOperand();
-                const nativeVal = await this.calculateZernikeCoeffViaNativeAsync(operand, opticalSystemData);
+                if (disableRequirementRustFirst && !needsWavefrontKernel(operand.configId)) return syncOperand();
+                const nativeVal = await this.calculateZernikeCoeffViaNativeAsync(operand, opticalSystemData, report);
                 if (Number.isFinite(nativeVal as any)) {
                     return Number(nativeVal);
                 }
@@ -2934,11 +2954,11 @@ class MeritFunctionEditor {
             }
             case 'OPD_RMS_WAVES':
             case 'OPD_RMS_UM': {
-                if (disableRequirementRustFirst) return syncOperand();
-                const nativeVal = await this.calculateOpdRmsWavesViaNativeAsync(operand, opticalSystemData);
-                if (Number.isFinite(nativeVal as any)) {
-                    return Number(nativeVal);
-                }
+                const strict = needsWavefrontKernel(operand.configId);
+                if (disableRequirementRustFirst && !strict) return syncOperand();
+                const nativeVal = await this.calculateOpdRmsWavesViaNativeAsync(operand, opticalSystemData, report);
+                if (nativeVal != null && Number.isFinite(nativeVal)) return nativeVal;
+                if (strict) throw Error('OPD_INVALID / Check the field, wavelength and image plane.');
                 return syncOperand();
             }
             case 'SA': {
@@ -3295,7 +3315,7 @@ class MeritFunctionEditor {
         }
     }
 
-    async calculateZernikeCoeffViaNativeAsync(operand: any, opticalSystemData: any[]): Promise<number | null> {
+    async calculateZernikeCoeffViaNativeAsync(operand: any, opticalSystemData: any[], report?: ReportOpd): Promise<number | null> {
         try {
             const ipcMod = await import('../../src/desktop/ipc/client.ts');
             if (!ipcMod || typeof ipcMod.runNativeOpdMap !== 'function') {
@@ -3316,6 +3336,7 @@ class MeritFunctionEditor {
             const param2Raw = (operand.param2 !== undefined && operand.param2 !== null) ? String(operand.param2).trim() : '';
             const objectIndex1 = (param2Raw === '') ? 1 : Math.max(1, Math.floor(Number(param2Raw)));
             const objectIndex0 = objectIndex1 - 1;
+            if (!objectRows[objectIndex0]) return null;
 
             const unit = parseZernikeUnit(operand.param3);
             const param4Raw = (operand.param4 !== undefined && operand.param4 !== null) ? String(operand.param4).trim() : '';
@@ -3325,6 +3346,7 @@ class MeritFunctionEditor {
 
             const opdResp = await ipcMod.runNativeOpdMap(zernikeRequest(opticalSystemData, sourceRows, objectRows, objectIndex0, wavelengthUm, gridSize, wavefrontSystemData(operand.configId)));
             this.executionOwner?.response('Wavefront (OPD)', opdResp);
+            reportReference(report, opdResp);
 
             const grid = Array.isArray(opdResp?.displayOpdGrid) ? opdResp.displayOpdGrid : [];
             const size = Number(opdResp?.gridSize);
@@ -3399,7 +3421,8 @@ class MeritFunctionEditor {
             const { n, m } = nollToNM(nollIndex);
             const osaIndex = (n * (n + 2) + m) / 2;
             return readCoeff(coeffs, osaIndex);
-        } catch {
+        } catch (error) {
+            if (needsWavefrontKernel(operand.configId)) throw error;
             return null;
         }
     }
@@ -3852,7 +3875,7 @@ class MeritFunctionEditor {
         }
     }
 
-    async calculateOpdRmsWavesViaNativeAsync(operand: any, opticalSystemData: any[]): Promise<number | null> {
+    async calculateOpdRmsWavesViaNativeAsync(operand: any, opticalSystemData: any[], report?: ReportOpd): Promise<number | null> {
         try {
             const ipcMod = await import('../../src/desktop/ipc/client.ts');
             if (!ipcMod || typeof ipcMod.runNativeOpdRmsWaves !== 'function') {
@@ -3883,10 +3906,12 @@ class MeritFunctionEditor {
                 wavefrontSystemData(operand.configId));
             const opdResp=await ipcMod.runNativeOpdRmsWaves(input);
             this.executionOwner?.response('Wavefront (OPD)', opdResp);
-            const rmsWaves = Number(opdResp?.rmsWaves);
-            if (!Number.isFinite(rmsWaves)) return null;
+            reportReference(report, opdResp);
+            const rmsWaves = opdResp?.rmsWaves;
+            if (rmsWaves == null || !Number.isFinite(rmsWaves) || !(opdResp.hitCount>0)) return null;
             return operand.operand === 'OPD_RMS_UM' ? rmsWaves * wavelengthUm : rmsWaves;
-        } catch {
+        } catch (error) {
+            if (needsWavefrontKernel(operand.configId)) throw error;
             return null;
         }
     }

@@ -154,6 +154,7 @@ function backfillMissingGlassPropertiesForConfiguration(cfg: any): void {
 interface SystemData {
   imageSpace?: 'focal' | 'afocal';
   afocalReferencePlane?: 'exit-pupil' | 'image-plane';
+  opdReferenceMode?: 'exit-pupil' | 'real-exit-pupil';
   literatureImportSummary?: string;
   referenceFocalLength?: string | number;
   optalixReferenceSphereRadiusMm?: number;

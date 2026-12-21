@@ -593,6 +593,10 @@ const NATIVE_OPTIMIZER_REQUIREMENT_OPERANDS = new Set([
   'RSCE', 'TRAC'
 ]);
 
+function usesWavefrontReference(operand:unknown) {
+  return ['OPD_RMS_WAVES','OPD_RMS_UM','ZERN_COEFF'].includes(String(operand??'').trim().toUpperCase());
+}
+
 function isNativeOptimizerRequirementOperand(operand) {
   return NATIVE_OPTIMIZER_REQUIREMENT_OPERANDS.has(String(operand ?? '').trim().toUpperCase());
 }
@@ -5653,9 +5657,13 @@ export async function runOptimizationMVP(options = {}) {
   // A blocked REAY candidate can be backtracked even on a conventional
   // prescription with no spot operand. Invalid input is never a rejected probe.
   const realRayTrials = activeRequirementRows.some(r=>r.enabled!==false && r.operand==='REAY' && Number(r.weight??1)>0);
+  const wavefrontTrials = activeRequirementRows.some(r=>r.enabled!==false && usesWavefrontReference(r.operand));
   const hasDiscrete = !!systemConfigForRoute?.configurations?.some(hasAllowedLensValues);
   const untraceableTrial = (error:unknown) => {
     const code=(error as {diagnostic?:{code?:string}})?.diagnostic?.code;
+    // A trial prescription may lose an axial intersection. Backtrack on
+    // optical failures only. Malformed inputs and backend errors must surface.
+    if (wavefrontTrials && /\b(?:CHIEF_(?:STOP_AIM|STOP_TRACE|IMAGE_TRACE|TRACE)|EXIT_PUPIL_(?:PARALLEL|AT_INFINITY|SKEW|NONFINITE|SPHERE_MISS|EMPTY|ZERO_RADIUS))\b/.test(String(error))) return true;
     return (commonSpots || realRayTrials || hasDiscrete) && (rejectedSpotTrial(error) ||
       ((realRayTrials || hasDiscrete) && (code==='BLOCKED_RAY' || code==='RAY_MISSED')));
   };
@@ -5837,7 +5845,7 @@ export async function runOptimizationMVP(options = {}) {
   const effectiveMethod = requestedMethod;
   const effectiveOpts = optsWithSpeedPreset;
   // A whole-run shortcut cannot observe the outer search's additional residuals.
-  const canAttemptNativeRoute = !hasDiscrete && !escapeGlobalDepth && effectiveMethod !== 'kkt-sqp' && hasOpticalHost() && effectiveOpts.forceTs !== true;
+  const canAttemptNativeRoute = !wavefrontTrials && !hasDiscrete && !escapeGlobalDepth && effectiveMethod !== 'kkt-sqp' && hasOpticalHost() && effectiveOpts.forceTs !== true;
   // Never route a requirement set containing an unsupported operand to the
   // native optimizer.  `forceNative` used to bypass this guard; unsupported
   // operands then became a constant invalid-operand penalty, so KKT could
@@ -9757,7 +9765,7 @@ export async function runOptimizationMVP(options = {}) {
       const hasArithmetic = expandedRequirements.some(r => r.operand === 'REQMATH');
       const directLimits = residualItems.filter(it=>isRequirementLimit(it.req));
       const limitInputs = hasArithmetic ? constraintInputs(residualItems,isRequirementLimit) : directLimits;
-      const usesFieldTable = expandedRequirements.some(r => r.operand === 'HFOV' || r.operand === 'REAY');
+      const usesFieldTable = expandedRequirements.some(r => r.operand === 'HFOV' || r.operand === 'REAY' || usesWavefrontReference(r.operand));
       const kktApproxEvalCacheEnabled = !discrete && !escapeCount && !enforceRequiredLimits && !hasArithmetic && !usesFieldTable
         && opts?.kktApproxEvalCache === true;
       const kktApproxEvalCacheMax = Number.isFinite(Number(opts?.kktApproxEvalCacheMax))

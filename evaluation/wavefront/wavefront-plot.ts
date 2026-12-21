@@ -1,5 +1,6 @@
 import { storageSetItem } from '../../utils/local-storage-gateway.ts';
 import { uiText } from '../../src/shared/ui-language';
+import { focalOpdReference, type FocalReference } from '../../src/analysis/zernike-request';
 import { drawThemeAwarePlot } from '../../src/shared/appearance.ts';
 /**
  * このファイルは `eva-wavefront.js` に定義された光学計算（OPDやWλ）を利用して、
@@ -175,123 +176,11 @@ function toWavefrontFieldSettingFromObjectRow(objRow, index0, opticalSystemRows,
     };
 }
 
-function solveAugmented3x3(matrix) {
-    if (!Array.isArray(matrix) || matrix.length !== 3) return null;
-    const a = matrix.map((row) => Array.isArray(row) ? row.slice(0, 4).map((value) => Number(value) || 0) : [0, 0, 0, 0]);
-    for (let col = 0; col < 3; col++) {
-        let pivotRow = col;
-        let pivotAbs = Math.abs(a[col][col]);
-        for (let r = col + 1; r < 3; r++) {
-            const candidate = Math.abs(a[r][col]);
-            if (candidate > pivotAbs) {
-                pivotAbs = candidate;
-                pivotRow = r;
-            }
-        }
-        if (!Number.isFinite(pivotAbs) || pivotAbs < 1.0e-18) return null;
-        if (pivotRow !== col) {
-            const tmp = a[col];
-            a[col] = a[pivotRow];
-            a[pivotRow] = tmp;
-        }
-
-        const pivot = a[col][col];
-        for (let c = col; c < 4; c++) a[col][c] /= pivot;
-        for (let r = 0; r < 3; r++) {
-            if (r === col) continue;
-            const factor = a[r][col];
-            if (!Number.isFinite(factor) || Math.abs(factor) < 1.0e-18) continue;
-            for (let c = col; c < 4; c++) {
-                a[r][c] -= factor * a[col][c];
-            }
-        }
-    }
-
-    const a0 = a[0][3];
-    const b0 = a[1][3];
-    const c0 = a[2][3];
-    return (Number.isFinite(a0) && Number.isFinite(b0) && Number.isFinite(c0))
-        ? { a: a0, b: b0, c: c0 }
-        : null;
-}
-
-function computeFiniteGridRmsNativeLike(grid) {
-    if (!Array.isArray(grid) || grid.length === 0) return Number.NaN;
-    const height = grid.length;
-    const width = grid.reduce((max, row) => Math.max(max, Array.isArray(row) ? row.length : 0), 0);
-    if (width === 0) return Number.NaN;
-
-    const mapCoord = (index, len) => (len <= 1 ? 0 : (-1 + (2 * index) / (len - 1)));
-
-    let count = 0;
-    let sumX = 0;
-    let sumY = 0;
-    let sumXX = 0;
-    let sumXY = 0;
-    let sumYY = 0;
-    let sumZ = 0;
-    let sumXZ = 0;
-    let sumYZ = 0;
-    let fallbackSum = 0;
-    let fallbackSumSq = 0;
-
-    for (let iy = 0; iy < height; iy++) {
-        const row = Array.isArray(grid[iy]) ? grid[iy] : [];
-        const y = mapCoord(iy, height);
-        for (let ix = 0; ix < row.length; ix++) {
-            const value = Number(row[ix]);
-            if (!Number.isFinite(value)) continue;
-            const x = mapCoord(ix, width);
-            count += 1;
-            sumX += x;
-            sumY += y;
-            sumXX += x * x;
-            sumXY += x * y;
-            sumYY += y * y;
-            sumZ += value;
-            sumXZ += x * value;
-            sumYZ += y * value;
-            fallbackSum += value;
-            fallbackSumSq += value * value;
-        }
-    }
-
-    if (count === 0) return Number.NaN;
-
-    if (count >= 6) {
-        const fit = solveAugmented3x3([
-            [count, sumX, sumY, sumZ],
-            [sumX, sumXX, sumXY, sumXZ],
-            [sumY, sumXY, sumYY, sumYZ],
-        ]);
-        if (fit) {
-            let residualCount = 0;
-            let residualSumSq = 0;
-            for (let iy = 0; iy < height; iy++) {
-                const row = Array.isArray(grid[iy]) ? grid[iy] : [];
-                const y = mapCoord(iy, height);
-                for (let ix = 0; ix < row.length; ix++) {
-                    const value = Number(row[ix]);
-                    if (!Number.isFinite(value)) continue;
-                    const x = mapCoord(ix, width);
-                    const residual = value - (fit.a + fit.b * x + fit.c * y);
-                    if (!Number.isFinite(residual)) continue;
-                    residualSumSq += residual * residual;
-                    residualCount += 1;
-                }
-            }
-            if (residualCount > 0) return Math.sqrt(residualSumSq / residualCount);
-        }
-    }
-
-    const mean = fallbackSum / count;
-    const variance = Math.max(0, (fallbackSumSq / count) - (mean * mean));
-    return Math.sqrt(variance);
-}
 
 type OpdMode = import('../../src/shared/contracts/optics').NativeOpdMapRequest['opdDisplayMode'];
 type OpdProgress = { percent: number; message: string; phase: string };
 type WavefrontOptions = {
+    opdReferenceMode?: FocalReference;
     afocalReferencePlane?: import('../../src/shared/contracts/optics').AfocalLocation;
     pupilRadiusMm?: number;
     cancelToken?: unknown; wasmFastOnly?: boolean; enableHeavyDiagnostics?: boolean;
@@ -313,7 +202,7 @@ type OpdStatistics = {
 type GridMap = ReturnType<WavefrontPlotter['_buildWavefrontMapFromOpdGrid']>;
 type NativeGrid = GridMap & {
     gridSize: number; gridSizeRequested: number; pupilSamplingMode?: string;
-    nativeMeta?: Partial<import('../../src/shared/contracts/optics').NativeOpdMapResponse> & {gridSource: string};
+    nativeMeta?: Partial<import('../../src/shared/contracts/optics').NativeOpdMapResponse> & {gridSource: string; displayStats: OpdStatistics};
     fieldSetting?: unknown; opdMode: string; opdDisplayModeRequested: OpdMode; skipZernikeFit: boolean;
     zernike?: unknown; error?: {message?: string}; invalidReasonCounts?: Record<string,number>;
     bestEffortVignettedPupil?: boolean; referenceSphereReport?: NativeGrid;
@@ -426,12 +315,14 @@ export class WavefrontPlotter {
             }
 
             const meanFinal = removePiston ? 0 : mean;
-            const variance = Math.max(0, (sumSq / count) - (meanFinal * meanFinal));
+            // Only finite pupil samples reach this loop. The kernel already
+            // removed the requested terms. Fitting a second plane here included
+            // masked nulls as zeros and underestimated RMS on clipped pupils.
             return {
                 count,
                 sampleCount: count,
                 mean: meanFinal,
-                rms: Math.sqrt(variance),
+                rms: Math.sqrt(sumSq / count),
                 peakToPeak: max - min,
                 min,
                 max,
@@ -441,11 +332,7 @@ export class WavefrontPlotter {
         const statsWaves = stats(opdsWaves);
         const statsMicrons = stats(opdsMicrons);
         const wavefrontStatsWaves = stats(opdsWaves, { removePiston: true });
-        const nativeLikeRmsWaves = computeFiniteGridRmsNativeLike(opdGrid);
-        if (Number.isFinite(nativeLikeRmsWaves)) {
-            statsWaves.rms = nativeLikeRmsWaves;
-            statsMicrons.rms = nativeLikeRmsWaves * wavelength;
-        }
+
 
         return {
             pupilCoordinates,
@@ -790,14 +677,15 @@ export class WavefrontPlotter {
                     referenceMode: 'afocal-image-space' as const,
                     afocalReferencePlane: options.afocalReferencePlane,
                     pupilRadiusMm: options.pupilRadiusMm,
-                } : {}),
+                } : options.opdReferenceMode
+                    ? focalOpdReference(options.opdReferenceMode, reqWavelengthUm, options.pupilRadiusMm) : {}),
                 opticalSystemRows: Array.isArray(opticalSystemRows) ? opticalSystemRows : [],
                 sourceRows: Array.isArray(sourceRows) ? sourceRows : [],
                 objectRows: Array.isArray(objectRows) ? objectRows : [],
                 objectIndex,
                 wavelengthUm: Number.isFinite(reqWavelengthUm) && reqWavelengthUm > 0 ? reqWavelengthUm : undefined,
                 gridSize: normalizedGridSize,
-                pupilSamplingMode: requestedPupilSamplingMode,
+                pupilSamplingMode: options.opdReferenceMode ? 'entrance' : requestedPupilSamplingMode,
                 opdDisplayMode: options?.opdDisplayMode || 'pistonTiltRemoved',
             });
         } finally {
@@ -833,7 +721,7 @@ export class WavefrontPlotter {
             if (!Array.isArray(src)) return src;
             return src.map((row) => {
                 if (!Array.isArray(row)) return row;
-                return row.map((v) => (Number.isFinite(Number(v)) ? 0 : v));
+                return row.map((v) => (v != null && Number.isFinite(Number(v)) ? 0 : v));
             });
         };
         const forceIdealZero = !!options?.forceIdealParaxialZero;
@@ -912,6 +800,7 @@ export class WavefrontPlotter {
                 skipZernikeFit: false,
                 nativeMeta: {
                     ...(map.nativeMeta || {}),
+                    displayStats: referenceSphereMap.statistics.opdWavelengths,
                     gridSource: 'referenceSphereOpdGrid',
                 },
             };
@@ -1014,6 +903,12 @@ export class WavefrontPlotter {
                 backend: backend || 'run_native_opd_map',
                 afocalPlane: response.afocalPlane,
                 referenceMode: response.referenceMode,
+                usedObjectIndex: response.usedObjectIndex,
+                exitPupil: response.exitPupil,
+                displayStats: displayMap.statistics.opdWavelengths,
+                referenceSphereRadiusMm: response.referenceSphereRadiusMm,
+                referenceSphereCenter: response.referenceSphereCenter,
+                chiefImagePoint: response.chiefImagePoint,
                 rayonWorkersObserved: response?.rayonWorkersObserved,
                 message: response?.message || null,
                 gridSource: usingDisplayGrid ? 'displayOpdGrid' : 'rawOpdGrid',
@@ -1295,6 +1190,7 @@ export class WavefrontPlotter {
             const displayMode = options?.opdDisplayMode || 'pistonTiltRemoved';
             const wavefrontMap = await this._computeNativeOpdWavefrontMap(opticalSystemRows, fieldSetting, gridSize, {
                 afocalReferencePlane: options.afocalReferencePlane, pupilRadiusMm: options.pupilRadiusMm,
+                opdReferenceMode: options.opdReferenceMode,
                 opdDisplayMode: displayMode,
                 onProgress: options?.onProgress || null,
                 forceIdealParaxialZero: !!options?.forceIdealParaxialZero,
@@ -1491,7 +1387,9 @@ export class WavefrontPlotter {
                 const stats = wavefrontMap?.statistics?.display?.opdWavelengths
                     ? wavefrontMap.statistics.display.opdWavelengths
                     : (wavefrontMap?.statistics?.raw?.opdWavelengths || wavefrontMap?.statistics?.opdWavelengths);
-                layout.annotations = [this.buildOpdStatsAnnotation(stats)];
+                if (!wavefrontMap.nativeMeta?.exitPupil || !options.opdReferenceMode) {
+                    layout.annotations = [this.buildOpdStatsAnnotation(stats)];
+                }
                 this.clearStatsContainer();
             }
 
@@ -1768,6 +1666,7 @@ export class WavefrontPlotter {
             const displayMode = options?.opdDisplayMode || 'pistonTiltRemoved';
             const wavefrontMap = await this._computeNativeOpdWavefrontMap(opticalSystemRows, fieldSetting, gridSize, {
                 afocalReferencePlane: options.afocalReferencePlane, pupilRadiusMm: options.pupilRadiusMm,
+                opdReferenceMode: options.opdReferenceMode,
                 opdDisplayMode: displayMode,
                 onProgress: options?.onProgress || null,
                 forceIdealParaxialZero: !!options?.forceIdealParaxialZero,
@@ -1840,7 +1739,9 @@ export class WavefrontPlotter {
                 const stats = wavefrontMap?.statistics?.display?.opdWavelengths
                     ? wavefrontMap.statistics.display.opdWavelengths
                     : (wavefrontMap?.statistics?.raw?.opdWavelengths || wavefrontMap?.statistics?.opdWavelengths);
-                layout.annotations = [this.buildOpdStatsAnnotation(stats)];
+                if (!wavefrontMap.nativeMeta?.exitPupil || !options.opdReferenceMode) {
+                    layout.annotations = [this.buildOpdStatsAnnotation(stats)];
+                }
                 this.clearStatsContainer();
             }
 
@@ -2017,6 +1918,7 @@ export class WavefrontPlotter {
             for (const fieldSetting of fieldSettings) {
                 const wavefrontMap = await this._computeNativeOpdWavefrontMap(opticalSystemRows, fieldSetting, gridSize, {
                     afocalReferencePlane: options.afocalReferencePlane, pupilRadiusMm: options.pupilRadiusMm,
+                    opdReferenceMode: options.opdReferenceMode,
                     opdDisplayMode: options.opdDisplayMode ?? 'pistonTiltRemoved',
                     forceIdealParaxialZero: !!options?.forceIdealParaxialZero,
                 });
@@ -3047,8 +2949,9 @@ export async function showWavefrontDiagram(plotType = 'surface', dataType = 'wav
         
         const selectedObject = objectRows[selectedObjectIndex];
         
-        // 主波長を取得（取得不能時は計算を中止）
+        // Use the chosen source row, otherwise resolve the primary wavelength.
         const wavelength = (() => {
+            if (Number.isFinite(options.wavelength) && options.wavelength > 0) return options.wavelength;
             try {
                 if (typeof window !== 'undefined' && typeof window.getPrimaryWavelength === 'function') {
                     const w = Number(window.getPrimaryWavelength());
@@ -3158,6 +3061,7 @@ export async function showWavefrontDiagram(plotType = 'surface', dataType = 'wav
                         wasmFastOnly: options?.wasmFastOnly,
                         enableHeavyDiagnostics: options?.enableHeavyDiagnostics,
                         afocalReferencePlane: options.afocalReferencePlane, pupilRadiusMm: options.pupilRadiusMm,
+                        opdReferenceMode: options.opdReferenceMode,
                         forceIdealParaxialZero
                     });
                     storeLast(wavefrontMap);
@@ -3178,6 +3082,7 @@ export async function showWavefrontDiagram(plotType = 'surface', dataType = 'wav
                         wasmFastOnly: options?.wasmFastOnly,
                         enableHeavyDiagnostics: options?.enableHeavyDiagnostics,
                         afocalReferencePlane: options.afocalReferencePlane, pupilRadiusMm: options.pupilRadiusMm,
+                        opdReferenceMode: options.opdReferenceMode,
                         forceIdealParaxialZero
                     });
                     storeLast(wavefrontMap);
@@ -3195,6 +3100,7 @@ export async function showWavefrontDiagram(plotType = 'surface', dataType = 'wav
                     plotResult = await plotter.plotOPDMultiFieldComparisonRust(opticalSystemRows, fieldSettings, wavelength, gridSize, {
                         opdDisplayMode,
                         afocalReferencePlane: options.afocalReferencePlane, pupilRadiusMm: options.pupilRadiusMm,
+                        opdReferenceMode: options.opdReferenceMode,
                         forceIdealParaxialZero
                     });
                 } else {

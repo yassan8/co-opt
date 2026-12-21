@@ -142,6 +142,12 @@ model {
       verified parity '08 両方式を照合' {
         description '6枚。拡張試験は25視野を加えた81枚の座標と全画素を照合。Windowsの25視野の中央値は共有転送で3.41秒から1.68秒。'
       }
+      task focalReference '結像系のOPD参照球' {
+        technology 'Rust · real_exit_pupil.rs'
+        description '構成で近軸または実主光線を指定。視野・波長ごとに実絞り中心を照準し、像側の直線と光軸の交点を求める。固定像面上の主光線位置から測った半径を使う。軸上は近軸極限。'
+      }
+      request -> focalReference '視野・波長・絞り・固定像面'
+      focalReference -> output '射出瞳 z・半径 R・波面RMS・失敗理由'
       task angular '像側アフォーカル' {
         technology 'Rust · afocal.rs / angular.rs'
         description '視野ごとに基準波長の主光線に垂直な平面へ投影。OPDとゼルニケで共有。射出瞳の振幅・位相から角度PSFと回折MTF、出射角から幾何MTF。'
@@ -1631,7 +1637,7 @@ views {
     autoLayout TopBottom 40 32
     rank same { browser, native, general }
     include *
-    style request, angular, select, browser, native, general, output, parity {
+    style request, focalReference, angular, select, browser, native, general, output, parity {
       textSize lg
       padding sm
     }

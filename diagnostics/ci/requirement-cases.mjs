@@ -160,6 +160,7 @@ export async function measureRequirements(michelson) {
       CRA_DEG: [2,2],
       DIST: [2],
       OPD_RMS_WAVES: [2,2,16],
+      OPD_RMS_UM: [2,2,16],
       ZERN_COEFF: [2,2,"waves",16,4],
       EDGE: [2,3],
       ALL_EDGE_ELEMENT: ["MIN",3],
@@ -191,7 +192,7 @@ export async function measureRequirements(michelson) {
     for (const [operand,parameters] of Object.entries(cases)) {
       const row = {operand,configId:1, __reqEvaluationState:{currentById}};
       parameters.forEach((value,i)=>row['param'+(i+1)]=String(value));
-      if (operand==='OPD_RMS_WAVES' || operand==='ZERN_COEFF') editor.executionOwner=observer;
+      if (operand==='OPD_RMS_WAVES' || operand==='OPD_RMS_UM' || operand==='ZERN_COEFF') editor.executionOwner=observer;
       try { out[operand] = await editor.calculateOperandValueAsync(row); }
       finally { delete editor.executionOwner; }
     }
@@ -449,6 +450,7 @@ export const reference = {
   CRA_DEG: 6.509347590199438,
   DIST: 0.2538072528898111,
   OPD_RMS_WAVES: 0.853418228136525,
+  OPD_RMS_UM: 0.853418228136525 * 0.5875618,
   ZERN_COEFF: 0.6591398767637752,
   // Signed circular sections at 3 mm, checked with Optiland edge_thickness.
   EDGE: 5.386883312043705,
@@ -493,7 +495,7 @@ export function compareRequirements(measured,native) {
   const mismatches=[];
   if (measured.pairs!==keys.length*(keys.length-1)/2) mismatches.push({key:'operand pairs',count:measured.pairs});
   if(measured.sweep!==keys.length) mismatches.push({key:'batched merit',count:measured.sweep});
-  if (measured.wavefront?.length!==2 || measured.wavefront.some(p=>p.sampling!=='entrance' ||
+  if (measured.wavefront?.length!==3 || measured.wavefront.some(p=>p.sampling!=='entrance' ||
       p.grid!==17 || p.count!==197 || p.wl!==0.5875618 || !p.engine?.includes(native?'native-rust':'rust-wasm'))) {
     mismatches.push({key:'wavefront geometry', measured:measured.wavefront});
   }

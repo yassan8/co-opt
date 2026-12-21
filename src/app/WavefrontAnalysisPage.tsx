@@ -1,4 +1,6 @@
 import { PlaneInfo } from './ImageSpace';
+import { OpdReferenceField, SphereInfo, type SphereMeta } from './OpdReference';
+import { useLabel } from '../ui/components/SurfaceControls';
 import type { AfocalPlane } from '../shared/contracts/optics';
 import { PupilAnalysisMode, useSurfaceContext } from './SurfaceSession';
 import { AnalysisRunButton } from './AnalysisRunButton';
@@ -147,11 +149,22 @@ function ProgressBar({ value, text }: { value: number; text: string }) {
 }
 
 export function WavefrontAnalysisPage() {
+  const t=useLabel();
   const {context}=useSurfaceContext();
   const system=context?.config.systemData;
   const afocal=system?.imageSpace==='afocal' ? system.afocalReferencePlane ?? 'exit-pupil' : undefined;
   const diameter=Number(system?.entrancePupilDiameterMm);
   const [planes,setPlanes]=useState<AfocalPlane[]>([]);
+  const [spheres,setSpheres]=useState<SphereMeta[]>([]);
+  const mode=afocal?undefined:system?.opdReferenceMode;
+  const sources=(context?.config.source??[]).flatMap((row,index)=>{
+    const um=Number(row?.wavelength);
+    const primary=row?.isPrimary===true||row?.primary===true||/primary/i.test(String(row?.primary??''));
+    return Number.isFinite(um)&&um>0?[{index,um,primary}]:[];
+  });
+  const [source,setSource]=useState('');
+  const selectedSource=sources.find(s=>String(s.index)===source)??sources.find(s=>s.primary)??sources[0];
+  const wavelength=selectedSource?.um;
   const chartRef = useRef<HTMLDivElement | null>(null);
   const cancelTokenRef = useRef<CancelToken | null>(null);
   const [objects, setObjects] = useState<ObjectOption[]>([{ value: '0', label: '1' }]);
@@ -165,12 +178,14 @@ export function WavefrontAnalysisPage() {
   const [error, setError] = useState('');
 
   useEffect(()=>{
-    cancelTokenRef.current?.abort('Reference plane changed');
+    cancelTokenRef.current?.abort('OPD settings changed');
     setPlanes([]);
+    setSpheres([]);
+    setError('');
     chartRef.current?.replaceChildren();
     document.getElementById('analysis-opd-chart-stats')?.replaceChildren();
     setProgressText('');
-  },[afocal,context?.config.id]);
+  },[afocal,mode,context?.revision,objectIndex,wavelength,gridSize,plotType,removePtd]);
 
   const refreshObjects = useCallback(() => {
     const host = getBestHost();
@@ -188,7 +203,7 @@ export function WavefrontAnalysisPage() {
       window.removeEventListener('focus', refresh);
       window.removeEventListener('coopt:main-ready', refresh);
     };
-  }, [refreshObjects]);
+  }, [refreshObjects,context?.revision]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -219,6 +234,7 @@ export function WavefrontAnalysisPage() {
     setProgress(0);
     setProgressText('Starting...');
     setPlanes([]);
+    setSpheres([]);
     chartRef.current.innerHTML = '';
     const stats = document.getElementById('analysis-opd-chart-stats');
     if (stats) stats.innerHTML = '';
@@ -235,6 +251,7 @@ export function WavefrontAnalysisPage() {
       const result = await Promise.resolve(renderer.fn(plotType, 'opd', selectedGridSize, selectedObjectIndex, {
         containerElement: chartRef.current,
         afocalReferencePlane:afocal, pupilRadiusMm:diameter>0?diameter/2:undefined,
+        opdReferenceMode:mode, wavelength,
         cancelToken: token,
         onProgress: updateProgress,
         opdDisplayMode,
@@ -244,7 +261,9 @@ export function WavefrontAnalysisPage() {
       if (token.aborted) throw new DOMException('Cancelled', 'AbortError');
       if (result?.error) throw new Error(String(result.error?.message || result.error || 'Wavefront plot failed'));
       currentExecution()?.response('Wavefront (OPD)', result?.nativeMeta);
-      setPlanes((result?.fields ?? [result?.nativeMeta]).flatMap(m=>m?.afocalPlane?[m.afocalPlane]:[]));
+      const fields=(result?.fields ?? [result?.nativeMeta]).filter(Boolean);
+      setPlanes(fields.flatMap(m=>m.afocalPlane?[m.afocalPlane]:[]));
+      setSpheres(mode?fields.filter(m=>m.exitPupil && Number.isFinite(m.referenceSphereRadiusMm)):[]);
       setProgress(100);
       setProgressText('Done');
     } catch (caught: any) {
@@ -263,23 +282,31 @@ export function WavefrontAnalysisPage() {
       setBusy(false);
       window.setTimeout(() => setProgressText((current) => current === 'Done' ? '' : current), 350);
     }
-  }, [busy, gridSize, objectIndex, plotType, removePtd, updateProgress, afocal, diameter]);
+  }, [busy, gridSize, objectIndex, plotType, removePtd, updateProgress, afocal, diameter, mode, wavelength]);
 
   return (
     <div className="analysis-window-page" data-analysis-kind="opd">
       <div className="analysis-window-commandbar">
         <PupilAnalysisMode/>
-        <label className="analysis-window-field"><span>{uiText("Object")}</span><select value={objectIndex} onChange={(event) => setObjectIndex(event.target.value)}>{objects.map((option) => <option key={option.value} value={option.value}>{analysisChoice(option.label)}</option>)}</select></label>
-        <label className="analysis-window-field"><span>{uiText("Plot type")}</span><select value={plotType} onChange={(event) => setPlotType(event.target.value as any)}><option value="surface">{uiText("3D Surface")}</option><option value="heatmap">{uiText("Heatmap")}</option><option value="multifield">{uiText("Multi-field Comparison")}</option></select></label>
+        <label className="analysis-window-field"><span>{uiText("Object")}</span><select disabled={busy||plotType==='multifield'} value={objectIndex} onChange={(event) => setObjectIndex(event.target.value)}>{objects.map((option) => <option key={option.value} value={option.value}>{analysisChoice(option.label)}</option>)}</select></label>
+        {sources.length>0 && <label className="analysis-window-field"><span>{t('波長','Wavelength')}</span>
+          <select aria-label={t('波長','Wavelength')} disabled={busy} value={String(selectedSource.index)}
+            onChange={e=>setSource(e.target.value)}>
+            {sources.map(s=><option key={s.index} value={s.index}>{+(s.um*1000).toFixed(6)} nm{s.primary?' *':''}</option>)}
+          </select>
+        </label>}
+        {!afocal && context && <OpdReferenceField config={context.config} busy={busy} onError={setError}/>}
+        <label className="analysis-window-field"><span>{uiText("Plot type")}</span><select disabled={busy} value={plotType} onChange={(event) => setPlotType(event.target.value as any)}><option value="surface">{uiText("3D Surface")}</option><option value="heatmap">{uiText("Heatmap")}</option><option value="multifield">{uiText("Multi-field Comparison")}</option></select></label>
         <AnalysisOptions>
           <AnalysisGridSamplingField value={gridSize} options={ANALYSIS_PUPIL_SAMPLING_OPTIONS} onValueChange={(value) => setGridSize(Number(value))} />
-          <label className="analysis-window-toggle"><input type="checkbox" checked={removePtd} onChange={(event) => setRemovePtd(event.target.checked)} />{uiText("Remove P/T/D")}</label>
+          <label className="analysis-window-toggle"><input type="checkbox" disabled={busy} checked={removePtd} onChange={(event) => setRemovePtd(event.target.checked)} />{uiText("Remove P/T/D")}</label>
         </AnalysisOptions>
         <AnalysisRunButton busy={busy} run={run} title={uiText("Show wavefront diagram")}
           stop={() => cancelTokenRef.current?.abort('Cancelled by user')} />
       </div>
       <ExecutionPanel />
       {afocal && <PlaneInfo location={afocal} planes={planes}/> }
+      {!afocal && <SphereInfo fields={spheres} removeDefocus={removePtd}/>}
       {(busy || !!progressText) ? <ProgressBar value={progress} text={progressText || 'Working...'} /> : null}
       {error ? <div className="analysis-window-error">{uiText(error)}</div> : null}
       <div className="analysis-window-opd-content">

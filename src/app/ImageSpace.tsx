@@ -1,4 +1,5 @@
 import './afocal.css';
+import { OpdReferenceField } from './OpdReference';
 import type { AngularView } from './AfocalAnalysisPage';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import type { AfocalLocation, AfocalPlane } from '../shared/contracts/optics';
@@ -40,6 +41,12 @@ export function ImageSpaceSettings({children}:{children:ReactNode}) {
         <option value="afocal">{t('像側アフォーカル','Afocal image space')}</option>
       </select>
     </label>
+    {!afocal && config && <>
+      <OpdReferenceField config={config} settings onError={setError}/>
+      <div className="settings-note">{t(
+        'OPDと評価・制約、最適化に共通の設定です。実主光線を選ぶと、視野・波長ごとに絞り中心を通る主光線を追跡します。固定像面での主光線位置を球の中心にします。',
+        'Applies to OPD, requirements and optimization. The real chief ray passes through the stop center for each field and wavelength. Its intercept at the fixed image is the sphere center.')}</div>
+    </>}
     {afocal && <>
       <label className="settings-field-row">
         <span>{t('基準平面の位置','Reference plane location')}</span>

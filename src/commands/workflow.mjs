@@ -1,4 +1,4 @@
-import { imageSpaceInput } from '../analysis/image-space.mjs';
+import { imageSpaceRequest } from '../analysis/image-space.mjs';
 import { openSurfaceProject, saveSurfaceProject, checkSurfaceRow } from '../analysis/surface-contract.mjs';
 import { savedOperations } from '../analysis/operation-schema.mjs';
 import { WIN_ANALYSIS_ITEMS } from '../app/analysis-menu';
@@ -30,7 +30,7 @@ function design(id, name, parameters) {
   if (!config) throw new Error('No matching configuration: ' + id);
   const opticalSystemRows=primaryTraceRows(config) ?? config.opticalSystem ?? [];
   opticalSystemRows.forEach(checkSurfaceRow);
-  return { ...imageSpaceInput(config.systemData,name,parameters), opticalSystemRows,
+  return { ...imageSpaceRequest(config.systemData,name,parameters).request, opticalSystemRows,
     objectRows: config.object ?? [], sourceRows: config.source ?? [] };
 }
 

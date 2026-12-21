@@ -17,6 +17,11 @@ function table(op, data) {
     pupilRadiusMm: c.pupilRadiusMm, pupilSampling: c.pupilSampling, imageSurface: c.imageSurface,
     referenceMode: c.referenceMode ?? c.referenceSphere?.mode, referenceSphereRadiusMm: c.referenceSphere?.radiusMm,
     radiusSource: c.referenceSphere?.radiusSource, removedTerms: c.removedTerms,
+    ...(data.results.some(item=>item.conditions.exitPupil)?{
+      exitPupilPositionFromLastSurfaceMm:c.exitPupil?.positionFromLastSurfaceMm, lastSurface:c.exitPupil?.lastSurface,
+      exitPupilSource:c.exitPupil?.source, stopCenterMissMm:c.exitPupil?.stopCenterMissMm,
+      exitPupilAxisMissMm:c.exitPupil?.axisMissMm, opdDisplayMode:c.opdDisplayMode,
+    }:{}),
     ...(data.results.some(item=>item.conditions.afocalPlane)?{
       afocalReferencePlane:c.afocalPlane?.location, primaryWavelengthUm:c.afocalPlane?.wavelengthUm,
       pointMm:c.afocalPlane?.pointMm, normal:c.afocalPlane?.normal,

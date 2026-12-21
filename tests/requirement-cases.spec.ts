@@ -9,12 +9,12 @@ test('every available design requirement uses the reviewed Web values', async ({
   await page.waitForFunction(()=>!!(window as any).getWASMSystem?.()?.isWASMReady && !!(window as any).meritFunctionEditor);
   const michelson = JSON.parse(readFileSync('Examples/Michelson_Interferometer.json','utf8'));
   const values = await page.evaluate(measureRequirements,michelson);
-  expect(compareRequirements(values, false)).toMatchObject({operands:86,pairs:3655});
-  expect(compareMerit(values)).toMatchObject({operands:61,comparisons:80});
+  expect(compareRequirements(values, false)).toMatchObject({operands:87,pairs:3741});
+  expect(compareMerit(values)).toMatchObject({operands:61,comparisons:81});
   const model=JSON.parse(readFileSync('Examples/Double Gauss F2 Reference Start.json','utf8'));
   for (const method of ['kkt-sqp','al-gn']) {
     const report=await page.evaluate(measureMixedRequirements,{model,cases:values.cases,method});
-    expect(report.operands).toBe(68);
+    expect(report.operands).toBe(69);
     expect(report.score).toBeCloseTo(report.measured,6);
   }
   // The bound reads the first spot and a thickness. Moving back into the

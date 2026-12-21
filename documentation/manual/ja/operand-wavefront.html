@@ -197,6 +197,7 @@ param2 は任意の波長指定です。空欄なら Primary wavelength を使�
 </table>
 </div>
 <p>RustのOPDマップで有効な瞳点を使い、ピストンと傾き（a + b x + c y）を最小二乗で除いた残差のRMSを計算します。OPD_RMS_WAVES は波長単位、OPD_RMS_UM は追跡波長を乗じた µm 単位です。<a href="wavefront.html#afocal">像側アフォーカルの基準平面</a>は ZERN_COEFF にも適用されます。</p>
+<p>［設定］→［波面・OPD］で<a href="wavefront.html#exit-pupil">参照球</a>を選びます。最適化時も採択した形状の実主光線から再計算されます。［内訳］には各視野・波長で使った射出瞳位置と参照球半径が表示されます。</p>
 <p><span class="math display">\[\mathrm{RMS} = \sqrt{\frac{1}{N}\sum_{i=1}^N(W_i-a-bx_i-cy_i)^2}\]</span></p>
 <h2 id="s7-27">評価項目 ZERN_COEFF と EDGE</h2>
 <h3>ZERN_COEFF Zernike Coefficient (Noll)</h3>

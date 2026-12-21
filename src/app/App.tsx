@@ -154,6 +154,7 @@ import {
   shouldAppendOptimizeConsoleRow,
 } from './optimize-console-format.ts';
 import { ImageSpaceSettings, ImageSpaceView } from './ImageSpace';
+import { focalOpdReference, type FocalReference } from '../analysis/zernike-request';
 import { SurfaceSession, installSurfaceSession, useShapeOptimization, ShapeOptimizer } from './SurfaceSession';
 import { newShape } from '../analysis/surface-contract.mjs';
 import { layoutFacesChanged, publishOpticalLayout } from './publish-optical-layout';
@@ -4299,9 +4300,10 @@ function DesktopSettingsPage() {
         <div className="settings-note">{uiText("Changes take effect on the next calculation.")}</div>
 
         <ImageSpaceSettings>
-        <div className="settings-subtitle">{uiText("OPD Reference")}</div>
+        <div className="settings-subtitle">{language==='ja'?'波面の共通設定':'Shared wavefront settings'}</div>
         <div className="settings-section-help">
-          {uiText("Select the reference used for OPD, wavefront, PSF, and MTF calculations.")}
+          {language==='ja'?'以下は従来の共通設定です。上で参照球を指定した構成では、OPD、WAV、評価・制約と最適化は構成の指定を優先します。'
+            :'These are the legacy defaults. The reference sphere selected above takes precedence for OPD, WAV, requirements and optimization.'}
         </div>
         <div className="settings-choice-list" role="group" aria-label={uiText("OPD reference")}>
           <label>
@@ -12788,8 +12790,16 @@ const collectLegacyCrossRays = async (
       const activeConfig = getActiveConfigFromSystemConfig(systemConfig);
       const afocalPlane = activeConfig?.systemData?.imageSpace === 'afocal'
         ? activeConfig.systemData.afocalReferencePlane ?? 'exit-pupil' : undefined;
-      const afocalRadius = afocalPlane ? Number(activeConfig?.systemData?.entrancePupilDiameterMm)/2 : 0;
-      const opdReferenceMode = afocalPlane ? 'afocal-image-space' : focalMode;
+      const savedSphere: FocalReference | undefined = afocalPlane ? undefined : activeConfig?.systemData?.opdReferenceMode;
+      const savedRadius = afocalPlane || savedSphere ? Number(activeConfig?.systemData?.entrancePupilDiameterMm)/2 : 0;
+      const opdReferenceMode = afocalPlane ? 'afocal-image-space' : savedSphere ?? focalMode;
+      if (savedSphere && (requestedFixedReferenceSphereGeometry || requestedSphereWavelengthMode==='primary-wavelength'
+        || (requestedChiefImagePoint && requestedChiefImagePoint!=='chief-ray-image-point')
+        || (requestedChiefRayMode && requestedChiefRayMode!=='stop-center') || requestedReferenceRayPupilCoordinate
+        || requestedExitPupilReferencePointMode==='exit-pupil-center' || requestedPupilNormalizationMode==='effective-transmitted-pupil'
+        || requestedDisplayMode==='referenceSphereTiltRemoved')) {
+        throw Error('WAV · The selected sphere uses the stop center, the fixed image and the wavelength of each ray. Remove incompatible overrides.');
+      }
       if (afocalPlane && (requestedFixedReferenceSphereGeometry || requestedSphereWavelengthMode || requestedChiefImagePoint
         || requestedDisplayMode === 'referenceSphereTiltRemoved' || requestedFieldMode === 'per-wavelength' || requestedReferenceRayPupilCoordinate)) {
         throw Error('WAV uses a primary chief plane per afocal field. Remove the sphere, point, per-wavelength field or reference-ray override.');
@@ -12862,7 +12872,7 @@ const collectLegacyCrossRays = async (
       }));
       const effectiveRmsDisplayMode = Number.isFinite(requestedDefocusScale)
         ? `pistonDefocusScaled:${Math.max(0, Math.min(1, Number(requestedDefocusScale))).toFixed(6)}` as const
-        : requestedDisplayMode || 'pistonRemoved';
+        : requestedDisplayMode || (savedSphere ? 'pistonTiltRemoved' : 'pistonRemoved');
       const backendRmsDisplayMode = effectiveRmsDisplayMode === 'referenceSphereTiltRemoved'
         ? 'pistonTiltRemoved'
         : effectiveRmsDisplayMode;
@@ -12874,13 +12884,15 @@ const collectLegacyCrossRays = async (
         : rawWavelengths[0]?.wavelengthUm;
       if (afocalPlane) {
         appendSystemTextLine('Reference: afocal-image-space · ' + afocalPlane + ' · primary chief per Field | RMS: ' + effectiveRmsDisplayMode);
+      } else if (savedSphere) {
+        appendSystemTextLine('Reference · '+savedSphere+' · fixed image · stop center · per wavelength · '+effectiveRmsDisplayMode);
       } else if (requestedDetailedDiagnostics) {
         appendSystemTextLine(`Reference: ${opdReferenceMode} | Image point: ${opdReferenceSphereOptions.chiefImagePoint} | RMS: ${effectiveRmsDisplayMode} | Pupil: ${opdPupilNormalizationMode}`);
         if (requestedFixedReferenceSphereGeometry) appendSystemTextLine('Reference sphere geometry: fixed from chief-ray primary-wavelength result per Field');
         appendSystemTextLine(`Reference sphere wavelength: ${opdReferenceSphereOptions.referenceSphereWavelengthMode} (primary=${Number(primaryWavelength ?? 0).toFixed(6)}um)`);
         appendSystemTextLine(`Pupil radius: ${pupilRadiusOverrideMm != null ? `${pupilRadiusOverrideMm.toFixed(6)} mm (command override)` : 'native-derived from optical system and vignetting'}`);
       }
-      appendSystemTextLine(`OPD conditions: ${requestedFieldMode === 'per-wavelength' ? 'Per-wavelength Field' : 'Primary-fixed Field'} | ${pupilRadiusOverrideMm != null ? 'command pupil override' : afocalRadius > 0 ? 'saved entrance pupil' : 'native-derived pupil'} | reference ray X=${Number(referenceRayPupilCoordinate?.x ?? 0).toFixed(6)}, Y=${Number(referenceRayPupilCoordinate?.y ?? 0).toFixed(6)}`);
+      appendSystemTextLine(`OPD conditions: ${savedSphere || requestedFieldMode === 'per-wavelength' ? 'Per-wavelength Field' : 'Primary-fixed Field'} | ${pupilRadiusOverrideMm != null ? 'command pupil override' : savedRadius > 0 ? 'saved entrance pupil' : 'native-derived pupil'} | reference ray X=${Number(referenceRayPupilCoordinate?.x ?? 0).toFixed(6)}, Y=${Number(referenceRayPupilCoordinate?.y ?? 0).toFixed(6)}`);
       appendSystemTextLine(' Field  Wavel.  Rel.Wgt        RMS/lambda');
       appendSystemTextLine('------------------------------------------');
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -12888,13 +12900,13 @@ const collectLegacyCrossRays = async (
         import('../desktop/ipc/client.ts'),
         import('../../raytracing/core/ray-paraxial.ts'),
       ]);
-      const tracedObjectRows = afocalPlane ? objectRows : await normalizeTransverseObjectRowsForImageHeight(
+      const tracedObjectRows = afocalPlane || savedSphere ? objectRows : await normalizeTransverseObjectRowsForImageHeight(
         opticalSystemRows,
         sourceRows,
         objectRows,
         Number(primaryWavelength),
       );
-      const tracedObjectRowsByWavelength = requestedFieldMode === 'per-wavelength'
+      const tracedObjectRowsByWavelength = !savedSphere && requestedFieldMode === 'per-wavelength'
         ? new Map(await Promise.all(wavelengths.map(async (wavelength) => [
           wavelength.index,
           await normalizeTransverseObjectRowsForImageHeight(
@@ -12905,14 +12917,14 @@ const collectLegacyCrossRays = async (
           ),
         ] as const)))
         : undefined;
-      const primaryPupils = calculatePupilsByNewSpec(opticalSystemRows, Number(primaryWavelength));
+      const primaryPupils = savedSphere ? undefined : calculatePupilsByNewSpec(opticalSystemRows, Number(primaryWavelength));
       const entrancePupilPositionFromFirstSurfaceMm = Number(primaryPupils?.entrancePupil?.position);
       const derivedEntrancePupilDiameterMm = Number(primaryPupils?.entrancePupil?.diameter);
-      const effectivePupilRadiusMm = pupilRadiusOverrideMm ?? (afocalRadius>0 ? afocalRadius : undefined)
+      const effectivePupilRadiusMm = pupilRadiusOverrideMm ?? (savedRadius>0 ? savedRadius : undefined)
         ?? (Number.isFinite(derivedEntrancePupilDiameterMm) && derivedEntrancePupilDiameterMm > 0
           ? derivedEntrancePupilDiameterMm / 2
           : undefined);
-      const exitPupilPositionFromLastSurfaceMm = Number(
+      const exitPupilPositionFromLastSurfaceMm = savedSphere ? NaN : Number(
         calculateExitPupilDiameter(opticalSystemRows, Number(primaryWavelength))?.position,
       );
       const summarizePupilMask = (mask: any) => {
@@ -13005,6 +13017,7 @@ const collectLegacyCrossRays = async (
       let pooledReferenceSquareSum = 0;
       let pooledReferenceSampleWeight = 0;
       let backendName = '';
+      let failedFields = 0;
       for (let objectIndex = 0; objectIndex < objectRows.length; objectIndex += 1) {
         let fixedReferenceSphereGeometry: {
           center: { x: number; y: number; z: number };
@@ -13062,25 +13075,28 @@ const collectLegacyCrossRays = async (
               objectIndex,
               wavelengthUm: wavelength.wavelengthUm,
               gridSize: requestedGridSize,
-              pupilRadiusMm: effectivePupilRadiusMm,
-              entrancePupilPositionFromFirstSurfaceMm: !afocalPlane && Number.isFinite(entrancePupilPositionFromFirstSurfaceMm)
-                ? entrancePupilPositionFromFirstSurfaceMm
-                : undefined,
-              exitPupilPositionFromLastSurfaceMm: !afocalPlane && Number.isFinite(exitPupilPositionFromLastSurfaceMm)
-                ? exitPupilPositionFromLastSurfaceMm
-                : undefined,
               pupilSamplingMode: 'entrance',
-              chiefRayMode: opdChiefRayMode,
-              referenceRayPupilCoordinate,
-              pupilNormalizationMode: opdPupilNormalizationMode,
-              exitPupilReferencePointMode: opdExitPupilReferencePointMode,
-              referenceSphereOptions: opdReferenceSphereOptions,
-              referenceSphereGeometry: fixedReferenceSphereGeometry,
-              referenceMode: opdReferenceMode,
-              afocalReferencePlane: afocalPlane,
+              ...(savedSphere ? focalOpdReference(savedSphere,wavelength.wavelengthUm,effectivePupilRadiusMm) : {
+                pupilRadiusMm: effectivePupilRadiusMm,
+                entrancePupilPositionFromFirstSurfaceMm: !afocalPlane && Number.isFinite(entrancePupilPositionFromFirstSurfaceMm)
+                  ? entrancePupilPositionFromFirstSurfaceMm
+                  : undefined,
+                exitPupilPositionFromLastSurfaceMm: !afocalPlane && Number.isFinite(exitPupilPositionFromLastSurfaceMm)
+                  ? exitPupilPositionFromLastSurfaceMm
+                  : undefined,
+                chiefRayMode: opdChiefRayMode,
+                referenceRayPupilCoordinate,
+                pupilNormalizationMode: opdPupilNormalizationMode,
+                exitPupilReferencePointMode: opdExitPupilReferencePointMode,
+                referenceSphereOptions: opdReferenceSphereOptions,
+                referenceSphereGeometry: fixedReferenceSphereGeometry,
+                referenceMode: opdReferenceMode,
+                afocalReferencePlane: afocalPlane,
+              }),
               opdDisplayMode: backendRmsDisplayMode,
             });
           } catch (error) {
+            failedFields++;
             appendSystemTextLine(`  Field ${objectIndex + 1} Wavel. ${wavelength.index + 1}: failed: ${String((error as any)?.message || error)}`);
             continue;
           }
@@ -13091,11 +13107,15 @@ const collectLegacyCrossRays = async (
           }
           const conditionedReference = conditionReferenceGrid(result?.referenceSphereOpdGrid);
           const nativeRms = Number(result?.displayRmsWaves ?? result?.rmsWaves);
-          const rms = effectiveRmsDisplayMode === 'raw' && conditionedReference
+          const rms = effectiveRmsDisplayMode === 'raw' && !savedSphere && conditionedReference
             ? conditionedReference.rmsWaves
             : nativeRms;
-          if (!Number.isFinite(rms)) continue;
-          const validSampleCount = maskSummary?.validCount ?? Number(result?.sampleCount ?? 0);
+          if (!Number.isFinite(rms)) {
+            failedFields++;
+            appendSystemTextLine('  No finite RMS at F'+(objectIndex+1)+' / '+wavelength.wavelengthUm+' µm');
+            continue;
+          }
+          const validSampleCount = maskSummary?.validCount ?? Number(result?.hitCount ?? result?.sampleCount ?? 0);
           if (requestedDetailedDiagnostics && result.afocalPlane) {
             const p=result.afocalPlane;
             appendSystemTextLine('  Field '+(objectIndex+1)+' plane (mm) '+p.pointMm.join(', ')+' normal '+p.normal.join(', ')+' primary '+p.wavelengthUm+' µm');
@@ -13148,8 +13168,13 @@ const collectLegacyCrossRays = async (
           const fieldText = String(objectIndex + 1).padStart(6, ' ');
           const wavelengthText = String(wavelength.index + 1).padStart(7, ' ');
           const weightText = relativeWeight.toFixed(3).padStart(9, ' ');
-          const rmsText = rms.toFixed(5).padStart(16, ' ');
+          const rmsText = rms.toFixed(savedSphere?9:5).padStart(16, ' ');
           appendSystemTextLine(`${fieldText}${wavelengthText}${weightText}${rmsText}`);
+          if (savedSphere && result.exitPupil) {
+            const ref=result.exitPupil;
+            appendSystemTextLine('       '+ref.source+' · z = '+ref.positionFromLastSurfaceMm.toFixed(9)+
+              ' mm (S'+ref.lastSurface+') · R = '+result.referenceSphereRadiusMm.toFixed(9)+' mm');
+          }
           const diagnosticWavelength = Math.max(1e-12, Number(wavelength.wavelengthUm));
           const trackedRmsUm = Number(result?.trackedOpdRmsUm);
           const referenceRmsUm = Number(result?.referenceOpdRmsUm);
@@ -13196,7 +13221,9 @@ const collectLegacyCrossRays = async (
           }
         }
       }
-      if (weightSum > 0) {
+      if (savedSphere && failedFields) {
+        appendSystemTextLine('Incomplete wavefront · '+failedFields+' failed field/wavelength pairs. Aggregate RMS unavailable.');
+      } else if (weightSum > 0) {
         appendSystemTextLine('------------------------------------------');
         appendSystemTextLine(` Individual-cell RMS/lambda: ${(Math.sqrt(weightedSquareSum / weightSum)).toFixed(5).padStart(16, ' ')}`);
         if (validSampleWeightSum > 0) {
