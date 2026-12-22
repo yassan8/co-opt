@@ -92,7 +92,7 @@ model {
         description 'execution にRayonの参加人数、CPUとGPUの処理件数、切り替え理由、SLSQPの呼び出し数。'
       }
       verified testCli '08 配布ZIPから確認' {
-        description '25視野のトリプレット。RMS差は10⁻⁸ λ以内で有効点数は一致。SLSQPの評価値、保存された視野・半径も検査。'
+        description '25視野のトリプレットと大半径の球面を含む69面系を検査。RMS差10⁻⁸ λ以内、有効点数の一致、実機のGPU採用、SLSQPの評価値と半径を確認。'
       }
       selectEngine -> prepare
       prepare -> pool '標準入力と標準出力'
@@ -1065,7 +1065,7 @@ model {
       description 'Windows x64とMac arm64でWebViewの計算とRust IPCのMTFを確認。'
     }
     task integration '07 CLI・MCP' {
-      description 'ZIPを展開し、CLI・MCPで保存設計とオフライン画面を確認。WindowsのCLIでは25視野の波面、CPU再計算、SLSQPを検査。'
+      description 'ZIPを展開し、CLI・MCPで保存設計とオフライン画面を確認。WindowsのCLIでは25視野の波面、69面の大半径球面系、CPU再計算、SLSQPを検査。'
     }
     task compare '08 同条件で比較' {
       description '入口ごとの結果、単位、サンプル数を照合。独立した基準値と実装間の一致を区別する。'

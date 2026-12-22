@@ -58,6 +58,21 @@ $r.result.responses[0].result | Select-Object method,iterations,score,best,abort
 
 波面の各条件には `results[i].conditions.backend` と `results[i].diagnostics` がある。CSVでも計算方式を指定した場合は視野別の実績を付ける。GPU指定だけで高速化は保証できない。小さい瞳格子では初期化と転送の影響が大きい。1、4、8、16スレッドを同じ条件で比較し、初回と再実行を別に記録する。速度と併せて有効点数、RMS、評価値、最終処方を照合する。
 
+## 大半径の球面を含む系
+
+v0.1.6では、曲率半径が大きい球面で `cuda-cpu-check-failed` が続き、CUDAを指定しても全視野でCPUの結果を返すことがあった。球面交点の計算では半径の二乗に近い項を引き算する。前の面での方向のわずかな違いや、乗算と加減算をまとめる際の[丸め順の違い](https://docs.nvidia.com/cuda/floating-point/index.html#the-fused-multiply-add-fma)が、追跡後の光路長差として現れる。面数だけでは発生を予測できない。
+
+v0.1.7では波面用カーネルの交点、法線、屈折、方向の正規化、光路長の積算で、FP64の積をCPUと同じ位置で丸める。CPU照合の判定は維持した。サンプル光線の通過・遮光を照合し、通過光線では光路長の絶対差2×10⁻⁹ µm、位置の各成分10⁻¹⁰ mm、方向余弦の各成分10⁻¹²を上限とする。範囲を超える場合はその視野をCPUで計算し直す。
+
+[配布試験](../../scripts/release/check-native-cli.mjs)では、弱い曲面を持つ32枚の板と単レンズからなる69面の合成系を生成する。0〜6°の5視野、587.5618 nm、65×65、実射出瞳基準でピストンとチルトを除去する。各視野でWASMの有効点数・補正点数との一致、RMS差10⁻⁸ λ以内、基準球半径差10⁻⁸ mm以内を確認する。視野6°の参考値は1.5238429333 λ。
+
+WindowsのCUDA対応実機で配布前に検査する場合は、`npm run package:tools` の後に以下を実行する。この設定は配布試験だけに適用し、69面系の全視野でGPUの採用を必須とする。通常利用時のCPUへの切り替えは変更しない。
+
+```powershell
+$env:COOPT_TEST_REQUIRE_CUDA = '1'
+try { npm run verify:package } finally { Remove-Item Env:COOPT_TEST_REQUIRE_CUDA }
+```
+
 ## 保守と検証
 
 [CLIの呼び出し](../../tools/local/native-engine.mjs)は、数値要求のみを標準入出力で[同梱プロセス](../../src-tauri/cli-engine/src/main.rs)に渡す。エンジンの実行ファイル、ライブラリ、外部コマンドを設計側から指定する機能はない。[共通の波面集計](../../rust-wasm/src/opd_scalar.rs)、[GPU選択と照合](../../rust-wasm/src/opd_device.rs)、[球面追跡](../../crates/co-opt-gpu/src/wavefront.rs)、[スポットの共有処理](../../rust-shared/spot_host.rs)を参照。

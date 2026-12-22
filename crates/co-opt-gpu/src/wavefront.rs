@@ -4,8 +4,18 @@
 //! -1 delegates ill-conditioned/intersection/rim cases to the full CPU tracer.
 use cubecl::prelude::*;
 
+// CPU and WASM round products before addition. With contracted products,
+// subtracting O(R²) terms in a near-planar cap can amplify an earlier
+// one-ULP direction difference into an OPL mismatch. A runtime -0.0 addend
+// makes each fma(x,y,zero) a single rounded multiplication, including the
+// sign of zero, and prevents the GPU compiler folding it into the next sum.
+#[cube]
+fn length_squared(x: f64, y: f64, z: f64, zero: f64) -> f64 {
+    fma(x, x, zero) + fma(y, y, zero) + fma(z, z, zero)
+}
+
 #[cube(launch)]
-fn wavefront(train: &[f64], launch: &[f64], out: &mut [f64], faces: u32) {
+fn wavefront(train: &[f64], launch: &[f64], out: &mut [f64], faces: u32, zero: f64) {
     let i = ABSOLUTE_POS as usize;
     if i < out.len() / 12 {
         let mut x = launch[6 * i];
@@ -14,7 +24,7 @@ fn wavefront(train: &[f64], launch: &[f64], out: &mut [f64], faces: u32) {
         let mut dx = launch[6 * i + 3];
         let mut dy = launch[6 * i + 4];
         let mut dz = launch[6 * i + 5];
-        let norm = f64::sqrt(dx * dx + dy * dy + dz * dz);
+        let norm = f64::sqrt(length_squared(dx, dy, dz, zero));
         dx /= norm;
         dy /= norm;
         dz /= norm;
@@ -43,10 +53,11 @@ fn wavefront(train: &[f64], launch: &[f64], out: &mut [f64], faces: u32) {
                 // Use exactly the CPU tracer's first positive seed and sag
                 // convergence test, including the plane seed on positive caps.
                 c = 1.0 / radius;
-                let a = dx * dx + dy * dy + dz * dz;
-                let b = 2.0 * (x * dx + y * dy + (oz - radius) * dz);
-                let q = x * x + y * y + (oz - radius) * (oz - radius) - radius * radius;
-                let disc = b * b - 4.0 * a * q;
+                let offset = oz - radius;
+                let a = length_squared(dx, dy, dz, zero);
+                let b = 2.0 * (fma(x, dx, zero) + fma(y, dy, zero) + fma(offset, dz, zero));
+                let q = length_squared(x, y, offset, zero) - fma(radius, radius, zero);
+                let disc = fma(b, b, zero) - fma(4.0 * a, q, zero);
                 if !(disc > 0.00000001) {
                     status = -1.0;
                     break;
@@ -76,11 +87,11 @@ fn wavefront(train: &[f64], launch: &[f64], out: &mut [f64], faces: u32) {
                 }
                 let mut solved = false;
                 for _k in 0..12usize {
-                    let px = x + dx * t;
-                    let py = y + dy * t;
-                    let pz = oz + dz * t;
-                    let r = f64::sqrt(px * px + py * py);
-                    let sq = 1.0 - (r * c) * (r * c);
+                    let px = x + fma(dx, t, zero);
+                    let py = y + fma(dy, t, zero);
+                    let pz = oz + fma(dz, t, zero);
+                    let r = f64::sqrt(fma(px, px, zero) + fma(py, py, zero));
+                    let sq = 1.0 - fma(r * c, r * c, zero);
                     if !(sq > 0.00000001) {
                         break;
                     }
@@ -94,7 +105,8 @@ fn wavefront(train: &[f64], launch: &[f64], out: &mut [f64], faces: u32) {
                     if f64::abs(f) < 1.0001e-7 {
                         break;
                     }
-                    let slope = dz - c * r / root * (px * dx + py * dy) / f64::max(r, 1.0e-10);
+                    let dot = fma(px, dx, zero) + fma(py, dy, zero);
+                    let slope = dz - c * r / root * dot / f64::max(r, 1.0e-10);
                     if !(f64::abs(slope) > 1.0e-10) {
                         break;
                     }
@@ -118,11 +130,11 @@ fn wavefront(train: &[f64], launch: &[f64], out: &mut [f64], faces: u32) {
             bx = x;
             by = y;
             bz = z;
-            x += dx * t;
-            y += dy * t;
-            z = (oz + dz * t) + vertex;
-            opl += f64::abs(t) * 1000.0 * index;
-            let r = f64::sqrt(x * x + y * y);
+            x += fma(dx, t, zero);
+            y += fma(dy, t, zero);
+            z = (oz + fma(dz, t, zero)) + vertex;
+            opl += fma(f64::abs(t) * 1000.0, index, zero);
+            let r = f64::sqrt(fma(x, x, zero) + fma(y, y, zero));
             if rim > 0.0 {
                 if f64::abs(r - rim) < 1.0e-7 * f64::max(1.0, rim) {
                     status = -1.0;
@@ -135,39 +147,41 @@ fn wavefront(train: &[f64], launch: &[f64], out: &mut [f64], faces: u32) {
             }
             if j + 1 < count {
                 if f64::abs(index - next) > 1.0e-10 {
-                    let root = 1.0 - (r * c) * (r * c);
+                    let root = 1.0 - fma(r * c, r * c, zero);
                     if !(root > 0.00000001) {
                         status = -1.0;
                         break;
                     }
                     let mut nx = 0.0;
                     let mut ny = 0.0;
-                    if r > 1.0e-10 {
+                    if r >= 1.0e-10 {
                         let slope = c * r / f64::sqrt(root);
                         nx = slope * (x / r);
                         ny = slope * (y / r);
                     }
-                    let size = f64::sqrt(nx * nx + ny * ny + 1.0);
+                    let size = f64::sqrt(fma(nx, nx, zero) + fma(ny, ny, zero) + 1.0);
                     nx /= size;
                     ny /= size;
                     let nz = -(1.0f64 / size);
-                    let cos_i = f64::min(1.0, -(nx * dx + ny * dy + nz * dz));
+                    let dot_n = fma(nx, dx, zero) + fma(ny, dy, zero) + fma(nz, dz, zero);
+                    let cos_i = f64::min(1.0, -dot_n);
                     let eta = index / next;
-                    let det = 1.0 - eta * eta * (1.0 - cos_i * cos_i);
+                    let sin_sq = 1.0 - fma(cos_i, cos_i, zero);
+                    let det = 1.0 - fma(eta * eta, sin_sq, zero);
                     if !(cos_i > 0.0001 && det > 0.00000001) {
                         status = -1.0;
                         break;
                     }
-                    let factor = eta * cos_i - f64::sqrt(det);
-                    dx = eta * dx + factor * nx;
-                    dy = eta * dy + factor * ny;
-                    dz = eta * dz + factor * nz;
-                    let len = f64::sqrt(dx * dx + dy * dy + dz * dz);
+                    let factor = fma(eta, cos_i, zero) - f64::sqrt(det);
+                    dx = fma(eta, dx, zero) + fma(factor, nx, zero);
+                    dy = fma(eta, dy, zero) + fma(factor, ny, zero);
+                    dz = fma(eta, dz, zero) + fma(factor, nz, zero);
+                    let len = f64::sqrt(length_squared(dx, dy, dz, zero));
                     dx /= len;
                     dy /= len;
                     dz /= len;
                 }
-                let len = f64::sqrt(dx * dx + dy * dy + dz * dz);
+                let len = f64::sqrt(length_squared(dx, dy, dz, zero));
                 dx /= len;
                 dy /= len;
                 dz /= len;
@@ -218,6 +232,7 @@ pub(super) fn run(train: &[f64], launch: &[f64]) -> Result<Vec<f64>, String> {
             BufferArg::from_raw_parts(rays, launch.len()),
             BufferArg::from_raw_parts(output.clone(), len),
             (train.len() / 5) as u32,
+            -0.0_f64,
         );
     }
     let bytes = client

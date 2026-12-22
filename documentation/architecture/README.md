@@ -77,7 +77,7 @@ Webの表への共通CSV保存は、入出力を共通化する段階で検討�
 | [レンズ図面](../manual/ja/lens-drawing.html) | JIS B 0090-1・-10を参照。外径と有効径を区別し、単体図と接合組立図をA4 PDFと実寸DXFで出力。DXFは寸法・表付き、輪郭、回転用半断面を選択。接合N枚は組立図と単体図の計N+1枚。既定は個別DXFをZIPにまとめ、文字はFreeCAD向けの輪郭線。編集可能なTEXTも選択可。 | 共通Rustの `sagMap` で `sectionYMm` を指定すると X=0 の断面だけを取得。通常の格子出力も維持。CADの横軸は+Z、縦軸は+Y。平面は直線、球面は原則として円弧、非球面は同じSAG値のポリライン。製造承認は対象外。 |
 | [面のSAG](surface-pupil-ad.md#面のsag) | 確定した面のローカル座標で基底面と変形を合わせて評価。 | LikeC4の `surfaceShapeReview`。Rustの `sagMap` から等高線・XY断面・全格子CSVを作成。 |
 | [通過瞳の精度と速度](surface-v1/transmitted-speed.md) | [共通APIの瞳条件](surface-v1/transmitted-pupil.md)で3構成×8視野。Optilandの独立積分と24/24一致。 | `pupilIntegration` → `pupilAcceleration` → `pupilVerification`。同じ960点で軸外21条件の中央値合計がNative 29.62倍、WASM 33.13倍。 |
-| [CLI](cli-native.md) | `tools/cli/`。設計確認、波面RMS、MTF、自由曲面、19計算器、一覧、24解析、最適化、連続操作。Windows x64はNative RustとRayon、対応する光線にCubeCL／CUDAを選択できる。 | LikeC4の `windowsCli`。25視野の値、採択後の評価、実際の計算経路を配布ZIPで検査する。 |
+| [CLI](cli-native.md) | `tools/cli/`。設計確認、波面RMS、MTF、自由曲面、19計算器、一覧、24解析、最適化、連続操作。Windows x64はNative RustとRayon、対応する光線にCubeCL／CUDAを選択できる。 | LikeC4の `windowsCli`。25視野のトリプレット、69面の大半径球面系、採択後の評価、実際の計算経路を配布ZIPで検査する。 |
 | MCP | `tools/mcp/`。CLIと同じ9操作をstdioで提供。指定した設計ディレクトリ内のJSONだけ読み取る。 | 既存のクライアント設定を維持する。新サーバーの起動後に一覧を更新する。 |
 | [スマホ設計・数値制約](phone-design.md) | Webの表示設定、基本レンズ表、[変数の範囲](phone-design.md#lens-limits)、[許容値リスト](phone-design.md#許容値リスト)、焦点距離。数値での制約指定と結像シミュレーションのSVG原図と拡大。中央のe-SFRを共通Rustで計算。 | Webのタッチ操作と保存後の再評価をCIで確認。実機の操作性も別途確認する。 |
 | [離散変数グループ](../discrete-groups.md)・[候補の生成式](../candidate-generation.md) | 1行で複数面を切り替え、感度選抜・同時交換・連続再最適化・再探索を行う。GUIとCLIが同じ処理を使う。 | 3種の市販レンズと2種のスペーサーを全列挙し、保存後の測定値・必須制約・行の対応を確認する。 |

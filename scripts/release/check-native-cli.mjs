@@ -1,7 +1,7 @@
 // Run via the extracted co-opt.cmd, so the test cannot silently fall back
 // to a source checkout, system Node, or a local development engine.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export function checkNativeCli(cwd, launch) {
@@ -23,6 +23,7 @@ export function checkNativeCli(cwd, launch) {
   assert.equal(control.execution.nativeRust,false);
   assert.ok(Math.abs(control.results[24].rms.value-1.83953693440852)<1e-8);
   const cpu = ['--engine','native','--threads','2'];
+  let deviceReady = false;
   for (const engine of ['native','cuda']) {
     const {results,execution:e} = JSON.parse(launch(...wave,'--engine',engine,'--threads','2'));
     assert.equal(e.nativeRust,true);
@@ -36,6 +37,7 @@ export function checkNativeCli(cwd, launch) {
     assert.equal(e.cubecl,e.cuda);
     assert.equal(e.cuda,e.wavefront.cudaRays>0);
     if (engine==='native') assert.equal(e.cuda,false);
+    if (engine==='cuda') deviceReady = e.cuda;
     if (engine==='cuda' && !e.cuda) {
       assert.equal(e.fallbacks['cuda-unavailable-or-failed'],25,
         'Hosted runners without a driver must compute the same fields on CPU.');
@@ -51,6 +53,7 @@ export function checkNativeCli(cwd, launch) {
     });
     console.log(engine,e.engine,e.wavefront,e.fallbacks);
   }
+  checkLongRadiusWavefront(cwd, launch, deviceReady);
   const header = launch(...wave,...cpu,'--format','csv').split('\n')[0];
   assert.match(header,/rayonWorkersObserved,accelerator,cudaRays,cpuRetriedRays,fallback/);
   const optimized=JSON.parse(launch('optimize',...model,'--conditions','examples/native-optimize.json',...cpu));
@@ -66,4 +69,76 @@ export function checkNativeCli(cwd, launch) {
   assert.equal(state.fieldSets[0].rows.length,25);
   assert.ok(Math.abs(state.opticalSubsystems[0].rows[1].radius-22.8600148176)<1e-6);
   console.log('Windows x64 SLSQP and 25-field OPD RMS passed', row.score, optimized.execution);
+}
+
+// Independent regression for cancellation in the sphere intersection seed.
+// Weakly curved plates stress R² subtraction even with a short optical path.
+// Construct the model in the extracted test folder. No user designs required.
+function checkLongRadiusWavefront(cwd, launch, deviceReady) {
+  const design = JSON.parse(readFileSync(join(cwd, 'examples/native-triplet.json'), 'utf8'));
+  const config = design.configurations.configurations[0];
+  config.name = 'Long-radius regression';
+  config.systemData.entrancePupilDiameterMm = 8;
+  config.systemData.paraxialWorkingFNumber = '';
+  config.fieldSets[0].rows = Array.from({length: 5}, (_, i) => ({
+    id: i + 1, enabled: true, position: 'Angle', xHeightAngle: 0, yHeightAngle: 1.5 * i,
+  }));
+  design.systemRequirements = [];
+  const lens = config.opticalSubsystems[0];
+  lens.name = 'Weakly curved plates and singlet';
+  const rows = [];
+  lens.rows = rows;
+  function add(type, radius, thickness, material, semidia) {
+    const id = rows.length;
+    rows.push({id, 'object type': type, surfType: 'Spherical', radius, thickness, material,
+      semidia, apertureShape: 'Circular', configurationSurfaceId: 'stack-' + id, conic: 0});
+  }
+  add('Object', 'INF', 'INF', 'AIR', 20);
+  add('Stop', 'INF', 8, 'AIR', 4);
+  for (let i = 0; i < 32; i++) {
+    const side = i % 3 === 2 ? 1 : -1;
+    const radius = 75000 + i * 47;
+    add('', side * radius, 2.4, 'N-BK7', 36);
+    add('', side * (radius + 210), 2, 'AIR', 36);
+  }
+  add('', 98, 9, 'N-BK7', 36);
+  add('', -104, 95, 'AIR', 36);
+  add('Image', 'INF', 0, 'AIR', 36);
+  const wave = config.fieldSets[0].rows.map(({id: field}) => ({
+    configurationId: 1, field, wavelengthNm: 587.5618, gridSize: 65, pupilRadiusMm: 4,
+    referenceMode: 'real-exit-pupil', opdDisplayMode: 'pistonTiltRemoved',
+  }));
+  const model = 'weak-plates.json', conditions = 'weak-plates-wave.json';
+  writeFileSync(join(cwd, model), JSON.stringify(design), {flag: 'wx'});
+  writeFileSync(join(cwd, conditions), JSON.stringify(wave), {flag: 'wx'});
+  const info = JSON.parse(launch('inspect', '--model', model)).configurations[0];
+  assert.equal(info.surfaceCount, 69);
+  assert.equal(info.fieldCount, 5);
+  assert.equal(info.savedReferenceSphereRadiusMm, null);
+  const cmd = ['wavefront-rms', '--model', model, '--conditions', conditions];
+  const reference = JSON.parse(launch(...cmd, '--engine', 'wasm')).results;
+  assert.deepEqual(reference.map(x => x.samples.valid), [3209, 3207, 3207, 3203, 3199]);
+  assert.ok(Math.abs(reference[4].rms.value - 1.5238429332561374) < 1e-8);
+  const {results, execution} = JSON.parse(launch(...cmd, '--engine', 'cuda', '--threads', '2'));
+  assert.equal(results.length, wave.length);
+  assert.equal(execution.wavefront.nativeFields, wave.length);
+  assert.equal(execution.fallbacks['cuda-cpu-check-failed'], undefined,
+    'CPU rejected GPU samples on a long-radius spherical stack');
+  if (deviceReady || execution.cuda || process.env.COOPT_TEST_REQUIRE_CUDA === '1') {
+    assert.equal(execution.wavefront.cudaFields, wave.length);
+    assert.ok(execution.wavefront.cudaRays > 15000, 'Expected the bundle to reach CUDA');
+    assert.equal(execution.wavefront.cudaRays + execution.wavefront.cpuRetriedRays,
+      reference.reduce((sum, r) => sum + r.samples.requested, 0));
+    assert.deepEqual(execution.fallbacks, {});
+  } else {
+    assert.equal(execution.fallbacks['cuda-unavailable-or-failed'], wave.length);
+  }
+  results.forEach((r, i) => {
+    assert.equal(r.conditions.field, i + 1);
+    assert.deepEqual(r.samples, reference[i].samples);
+    assert.ok(Math.abs(r.rms.value - reference[i].rms.value) < 1e-8);
+    assert.ok(Math.abs(r.conditions.referenceSphere.radiusMm -
+      reference[i].conditions.referenceSphere.radiusMm) < 1e-8);
+  });
+  console.log('Long-radius spherical stack passed', execution.wavefront, execution.fallbacks);
 }
