@@ -95,6 +95,7 @@ export type RustRayTracingWasm = {
   run_native_paraxial_metrics_wasm_json?: (reqJson: string) => any;
   run_native_seidel_wasm_json?: (reqJson: string) => any;
   run_native_opd_map_wasm_json?: (reqJson: string) => any;
+  candidate_generation_json?: (reqJson:string) => any;
   surface_v1_wasm_json?: (reqJson: string) => any;
   run_nonsequential_trace_wasm_json?: (reqJson: string) => any;
   run_native_opd_rms_waves_wasm_json?: (reqJson: string) => any;
@@ -664,6 +665,7 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           run_native_seidel_wasm_json: mod.run_native_seidel_wasm_json,
           run_native_opd_map_wasm_json: mod.run_native_opd_map_wasm_json,
           run_native_opd_rms_waves_wasm_json: mod.run_native_opd_rms_waves_wasm_json,
+          candidate_generation_json: mod.candidate_generation_json,
           surface_v1_wasm_json: mod.surface_v1_wasm_json,
           run_nonsequential_trace_wasm_json: mod.run_nonsequential_trace_wasm_json,
           compute_native_opd_grid_rms_waves_wasm_json: mod.compute_native_opd_grid_rms_waves_wasm_json,

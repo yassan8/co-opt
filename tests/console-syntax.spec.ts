@@ -12,7 +12,8 @@ test('command syntax uses ASCII and retains Japanese text in design values and l
     expect(command.usage).toMatch(/^[\x20-\x7e]+$/);
   }
   const definitions=readFileSync(new URL('../ui/editors/merit-function-inspector.ts',import.meta.url),'utf8');
-  const keys=Array.from(definitions.matchAll(/^  "([A-Z0-9_]+)": \{/gm),match=>match[1]);
+  // Some operand definitions (e.g. wavefront RMS) are created by a factory.
+  const keys=Array.from(definitions.matchAll(/^  "([A-Z0-9_]+)": /gm),match=>match[1]);
   expect(Object.keys(operandNamesJa).sort()).toEqual([...keys,...diagramMetrics,...zoneKeys,...Object.keys(connectedOperandDefinitions)].sort());
   expect(parseCommands("TIT '評価; 波長'")[0].tokens).toEqual(['TIT','評価; 波長']);
   expect(parseCommands("SLB S1 '像面'")[0].tokens).toEqual(['SLB','S1','像面']);

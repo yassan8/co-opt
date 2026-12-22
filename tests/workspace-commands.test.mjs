@@ -89,6 +89,34 @@ test('Every Web analysis works from disk, including multi-field PSF and coherent
   }
 });
 
+test('mixed workflow generates two complete rows and verifies global LM without a hidden checkbox', {timeout:115000},async()=>{
+  const {singlet}=await import('./discrete-group-fixtures.ts');
+  const model=join(dir,'mixed.json');
+  const lens=singlet();
+  const table=lens.configurations.configurations[0].discreteGroups[0];
+  const plan={id:table.id,mode:'replace',blocks:[{
+    columns:table.columns.map(c=>c.groupId+'/'+c.surfaceId+'.'+c.field),
+    rows:table.candidates.slice(0,2).map(r=>r.values),
+  }]};
+  const {writeFileSync}=await import('node:fs');
+  writeFileSync(model,JSON.stringify(lens),{flag:'wx'});
+  try {
+    const flow=await runLocal('workflow',model,{steps:[{op:'discrete-groups',generate:plan,exportCsv:table.id},{op:'save'}],detail:'full',timeoutMs:45000});
+    const {groups,csv}=flow.results[0].data;
+    assert.deepEqual(groups[0].candidates,table.candidates.slice(0,2));
+    assert.match(csv,/45-087/);
+    writeFileSync(model,JSON.stringify(flow.results[1].data));
+    const run=await runLocal('optimize',model,{method:'global-lm',grid:8,rounds:2,maxIterations:3,
+      inequalityConstraints:true,discrete:{maxChanges:1,maxCandidates:1},detail:'full',includeModel:true,timeoutMs:60000});
+    const report=run.result.responses.find(r=>r.command==='optimize').result.discrete;
+    assert.equal(report.failedFits,0);
+    assert.equal(report.rounds,4);
+    assert.ok(report.feasible);
+    assert.equal(run.optimizedModel.configurations.configurations[0].discreteGroups[0].current,report.selection[0]);
+    assert.deepEqual(JSON.parse(readFileSync(model,'utf8')),flow.results[1].data);
+  } finally {unlinkSync(model);}
+});
+
 test('KKT-SQP updates a private copy and keeps linked radii', {timeout:120000},async()=>{
   const run=await runLocal('optimize',file,{method:'kkt-sqp',maxIterations:3,grid:32,autoDiff:true,includeModel:true});
   verifyExecution('optimize',run.result);

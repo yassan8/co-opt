@@ -1,5 +1,6 @@
 // English source labels and their Japanese interface equivalents.
 export const uiMessages: Record<string, string> = {
+  "Discrete variable groups": "離散変数グループ",
   "Digit check": "数字照合",
   "Variable limits": "変数の範囲",
   "Allowed values": "許容値リスト",

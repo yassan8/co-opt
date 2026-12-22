@@ -1461,6 +1461,14 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
     const candidateConfig = allData?.configurations;
     const glassIssues = reportGlassIssues(allData,!isCurrentProject(allData));
     if (!isCurrentProject(allData)) return failLoad('Unsupported co-opt project format.'+glassIssues);
+    // Reject a partially edited external table before changing tabs, settings
+    // or the saved project. The same check guards subsequent edits and saves.
+    if (candidateConfig.configurations.some((cfg:any)=>cfg.discreteGroups!==undefined)) {
+        try {
+            const {verifyDiscreteGroups}=await import('../data/discrete-groups');
+            for (const cfg of candidateConfig.configurations) verifyDiscreteGroups(cfg);
+        } catch (e) { return failLoad(String(e)); }
+    }
     const active = candidateConfig.configurations.find((cfg: any) => String(cfg.id) === String(candidateConfig.activeConfigId));
     if (Array.isArray(allData.source)) active.source = allData.source;
     // The main status bar reads the project even before the grid is mounted.
@@ -4874,6 +4882,8 @@ export function saveSystemConfigurations(systemConfig: any): void {
             window.dispatchEvent(new CustomEvent('coopt:system-configurations-updated'));
         } catch (_) {}
     } catch (e) {
+        // A rejected row substitution must also fail the legacy save command.
+        if (e instanceof Error && e.name==='DiscreteGroupError') throw e;
         console.warn('⚠️ [Configuration] Save failed:', e);
     }
 }

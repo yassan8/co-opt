@@ -48,6 +48,8 @@ mod optimizer_constraints;
 mod optimizer_loop;
 pub mod slsqp;
 mod requirements;
+mod row_math;
+mod candidates;
 pub use requirements::edge_surface_sag;
 mod aberration_analysis;
 mod analysis_kernels;
@@ -1819,29 +1821,18 @@ fn solve_augmented_3x3(mut a: [[f64; 4]; 3]) -> Option<(f64, f64, f64)> {
 }
 
 fn compute_finite_opd_grid_rms_waves(grid: &[Vec<Option<f64>>], remove_piston: bool) -> Option<f64> {
-    let height = grid.len();
-    if height == 0 {
-        return None;
-    }
-    let width = grid.iter().map(|row| row.len()).max().unwrap_or(0);
-    if width == 0 {
-        return None;
-    }
+    finite_opd_rms(grid.iter().flatten().flatten().copied(), remove_piston)
+}
+
+// Keep the same reduction order for the map and the native scalar path.
+fn finite_opd_rms(values: impl Iterator<Item = f64>, remove_piston: bool) -> Option<f64> {
     let mut count = 0usize;
     let mut sum = 0.0_f64;
     let mut sum_sq = 0.0_f64;
-    for row in grid.iter() {
-        for value in row.iter() {
-            let Some(v) = *value else {
-                continue;
-            };
-            if !v.is_finite() {
-                continue;
-            }
-            count += 1;
-            sum += v;
-            sum_sq += v * v;
-        }
+    for v in values.filter(|v| v.is_finite()) {
+        count += 1;
+        sum += v;
+        sum_sq += v * v;
     }
     if count == 0 {
         return None;

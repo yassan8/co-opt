@@ -1,3 +1,4 @@
+import { rowOwner as prescriptionRowOwner } from '../data/discrete-table';
 import { fixedFlatMesh, surfaceVariables } from '../src/analysis/surface-variables.mjs';
 import { displaySurfaceNumber } from '../data/optical-subsystems';
 import { lensLimits } from '../data/lens-constraints';
@@ -44,7 +45,7 @@ function normalizeMaybeNumber(value) {
 
 // Encode each owner independently so file-supplied IDs cannot collide with the field delimiter.
 const keyPart = (value: string) => encodeURIComponent(value).replace(/\./g, '%2E');
-export const prescriptionRowOwner = (groupId:string, surfaceId:string) => keyPart(groupId) + '/' + keyPart(surfaceId);
+export { prescriptionRowOwner };
 
 function* prescriptionParameters(config) {
   for (const group of config?.opticalSubsystems ?? []) {

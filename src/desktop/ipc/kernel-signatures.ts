@@ -32,6 +32,7 @@ export const nativeSignatures: Record<string,string> = {
   "detector_difference": "bbBn",
   "mix_spectral_rgba": "bd",
   "rebin_psf": "dnnnnnnn",
+  "candidate_generation_json": "s",
   "surface_v1_wasm_json": "s",
   "run_nonsequential_trace_wasm_json": "s",
   "intersect_aspheric_rt10": "ddnnn",

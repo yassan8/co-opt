@@ -93,6 +93,8 @@ JSONに `result.pupilBoundary` として通過面積率、各方位の通過区�
 
 ## 最適化と複数の操作
 
+[離散変数グループ](discrete-groups.md)では `workflow` の `discrete-groups` で市販レンズの表を登録・生成し、`optimize` の `discrete` で同時交換数と再最適化を設定できる。
+
 ```powershell
 .\co-opt.cmd optimize --model "Cooke Triplet Start.json" --conditions examples/kkt-sqp.json --out cooke-run.json
 ```

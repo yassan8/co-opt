@@ -1,0 +1,68 @@
+.discrete-groups {
+  display:flex;
+  flex-direction:column;
+  height:100%;
+  min-width:0;
+  min-height:0;
+  overflow:hidden;
+  box-sizing:border-box;
+  font:12px/1.4 var(--di-ui-font,system-ui);
+  color:var(--ui-fg,#20324b);
+  background:var(--ui-panel,#fff);
+}
+.discrete-groups .dg-scroll {overflow:auto;min-height:0;flex:1}
+.discrete-groups .dg-tools {display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;min-width:0}
+.discrete-groups .dg-sub,.discrete-groups p {color:var(--ui-dim,#52647a);flex:1 1 12em}
+.discrete-groups p {margin:6px 9px}
+.discrete-groups fieldset {margin:0;padding:0;min-width:0;border:none}
+.discrete-groups .dg-tools label {display:inline-flex;align-items:center;gap:5px;min-width:0}
+.discrete-groups .dg-tools :is(input:not([type=checkbox]),select,button) {
+  min-width:0;max-width:100%;height:27px;font:inherit;color:inherit;padding:3px 7px;
+  border:1px solid var(--ui-line,#cdd9e7);border-radius:4px;background:var(--ui-panel,#fff)
+}
+.discrete-groups .dg-tools :is(input,select) {max-width:min(22em,100%)}
+.discrete-groups .dg-tools button:not(:disabled) {cursor:pointer}
+.discrete-groups .dg-tools button:not(:disabled):hover {border-color:var(--ui-accent,#2270c4)}
+.discrete-groups .dg-tools .window-primary-action:not(:disabled) {background:var(--ui-accent,#1560be);color:white}
+.discrete-groups .dg-tools button:disabled {opacity:.55}
+.discrete-groups .dg-status:not(:empty) {padding:3px 8px;overflow-wrap:anywhere}
+.discrete-groups [role=alert] {color:var(--ui-danger,#c6372c)}
+.discrete-groups .dg-settings {border-block:1px solid var(--ui-line,#cdd9e7)}
+.discrete-groups .dg-settings summary {cursor:pointer;padding:6px 9px;font-weight:500}
+.discrete-groups .dg-settings [type=number] {width:7em}
+.discrete-groups .dg-settings p:not([role=alert]) {color:var(--ui-dim,#52647a);overflow-wrap:anywhere}
+.discrete-groups .dg-generate {border-bottom:0}
+.discrete-groups .dg-generate .dg-block {flex:1 1 18em}
+.discrete-groups .dg-generate textarea {
+  width:100%;min-width:0;resize:vertical;padding:4px;font:12px/1.4 ui-monospace,monospace;
+  color:inherit;background:var(--ui-panel,#fff);border:1px solid var(--ui-line,#cdd9e7);border-radius:4px;
+}
+.discrete-groups .dg-grid {overflow:auto;max-height:min(50vh,32em);margin-block:4px}
+.discrete-groups table {border-collapse:separate;border-spacing:0;min-width:100%;font:inherit}
+.discrete-groups :is(td,th) {white-space:nowrap;text-align:center;padding:0 2px;border:solid var(--ui-line,#cdd9e7);border-width:0 1px 1px 0}
+.discrete-groups th {position:sticky;top:0;background:var(--ui-panel,#f1f6fa);font-weight:500;z-index:1;border-top-width:1px}
+.discrete-groups table button {padding:1px 5px;background:transparent;border:0;box-shadow:none;color:inherit;cursor:pointer;height:23px;min-height:0}
+.discrete-groups table button:hover {color:#d43825}
+.discrete-groups tr[aria-selected=true] {background:rgba(64,135,242,.15)}
+.discrete-groups td input:not([type=radio]) {border:0;border-radius:0;background:transparent;color:inherit;padding:2px 4px;
+  width:100%;min-width:9em;box-sizing:border-box;height:var(--editor-row-height,26px);font:inherit}
+.discrete-groups td input:focus {outline:2px solid var(--ui-accent,#2270c4);outline-offset:-1px}
+.discrete-groups td .dg-number {text-align:right;font-variant-numeric:tabular-nums}
+.discrete-groups .dg-rules {border-bottom:0}
+.discrete-groups .dg-rules .dg-tools {padding-block:4px}
+.discrete-groups .dg-rules .dg-rule-line {border-top:1px solid var(--ui-line,#cdd9e7)}
+.discrete-groups .dg-rules .dg-tools input:not([type=checkbox]) {width:8.5em;box-sizing:border-box}
+.discrete-groups .dg-rules .dg-tools .dg-rule-wide {flex:1 1 20em}
+.discrete-groups .dg-rules .dg-rule-wide textarea,
+.discrete-groups .dg-rules .dg-tools .dg-rule-wide input:not([type=checkbox]) {
+  flex:1;resize:vertical;width:auto;max-width:none;min-width:0;color:inherit;
+  padding:4px 6px;background:var(--ui-panel,#fff);border:1px solid var(--ui-line,#cdd9e7);
+  font:12px/1.4 ui-monospace,monospace;border-radius:4px;
+}
+.discrete-groups .dg-rules .dg-counts label {display:grid;text-align:center;gap:1px}
+.discrete-groups .dg-rules .dg-counts input[type=number] {width:3.5em;padding-inline:3px}
+.discrete-groups .dg-rules .dg-ranked {max-height:14em;min-height:0}
+.discrete-groups .dg-rules .dg-ranked td {padding:3px 6px;font-variant-numeric:tabular-nums;text-align:right}
+.discrete-groups .dg-rules .dg-functions {padding-left:5px}
+.discrete-groups .dg-rules .dg-functions summary {padding-block:3px;font-weight:400}
+.discrete-groups .dg-rules .dg-functions code {color:inherit}

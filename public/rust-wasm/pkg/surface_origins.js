@@ -1084,6 +1084,20 @@ export function calculate_surface_origins(optical_system_rows) {
 }
 
 /**
+ * @param {string} request
+ * @returns {any}
+ */
+export function candidate_generation_json(request) {
+    const ptr0 = passStringToWasm0(request, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.candidate_generation_json(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Cholesky factorization: A = L * L^T
  * Returns lower triangular matrix L in row-major flat format
  * Returns empty vector on failure (not positive definite)

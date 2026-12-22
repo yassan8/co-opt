@@ -8,6 +8,7 @@ import { designRequirementsExample } from './design-brief.mjs';
 
 export const operations = {
   'design-intent': {requirements:designRequirementsExample},
+  'discrete-groups': {},
   catalog: {}, import: {name:'design.zmx',text:'…'}, export: {format:'zmx'}, command: {text:'LIS'}, configure: {id:1}, save: {},
   edit: {patch:[{op:'test',path:'/configurations/activeConfigId',value:1}]},
   operand: {name:'EFL',parameters:{param3:'Y'}}, compute: {name:'opd-rms',parameters:{objectIndex:0,wavelengthUm:0.55,gridSize:33}},
@@ -20,6 +21,7 @@ export const operations = {
 };
 const operationNamesJa = {
   'design-intent':'非球面の評価・制約による最適化',
+  'discrete-groups':'離散変数グループ',
   catalog:'コマンド一覧', import:'読み込み', export:'書き出し', command:'コマンド', configure:'構成切替', save:'保存',
   edit:'編集', operand:'評価', compute:'計算', analyze:'解析', optimize:'最適化',
   ...Object.fromEntries(Object.entries(savedOperations).map(([op, entry]) => [op, entry.label])),

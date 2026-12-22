@@ -402,13 +402,10 @@ pub fn requirement_arithmetic(op: u32, left: f64, right: f64) -> f64 {
     if !left.is_finite() || !right.is_finite() {
         return f64::NAN;
     }
-    match op {
-        0 => left + right,
-        1 => left - right,
-        2 => left * right,
-        3 if right.abs() > 1e-12 => left / right,
-        _ => f64::NAN,
+    if op == 3 && right.abs() <= 1e-12 {
+        return f64::NAN;
     }
+    crate::row_math::apply(op, left, right).unwrap_or(f64::NAN)
 }
 
 #[wasm_bindgen]

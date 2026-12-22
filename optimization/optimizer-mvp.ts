@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { lensLimitsError, intersectLensLimits } from '../data/lens-constraints';
 import { discreteDomain, hasAllowedLensValues } from './discrete-values';
+import { groupSearchInProgress, runDiscreteSearch, storeGroupTrial } from './discrete-run';
 import { runSlsqp, slsqpMessage, slsqpSample } from './slsqp';
 import {isZoneMetric,zoneKeys} from '../data/zone-operands';
 import {isConnectedOperand} from '../data/connected-operand-definitions';
@@ -3152,7 +3153,7 @@ function loadSystemConfigurationsRaw() {
 function saveSystemConfigurationsRaw(systemConfig) {
   try {
     if (typeof localStorage === 'undefined') return false;
-    saveSystemConfigurations(systemConfig);
+    if (!storeGroupTrial(systemConfig)) saveSystemConfigurations(systemConfig);
     return true;
   } catch {
     return false;
@@ -5268,7 +5269,11 @@ async function listEscapeSnapshots() {
 
 async function runGlobalOptimization(options = {}) {
   const outerOpts = isPlainObject(options) ? { ...options } : {};
-  const escapeSnapshotResetOnRun = outerOpts.escapeSnapshotResetOnRun !== false;
+  // A mixed search runs on a private prescription with its group controls
+  // temporarily removed. Never publish those snapshots or clear the user's
+  // ordinary escape archive. Its caller verifies each restored full model.
+  const groupRound = typeof outerOpts.__groupRound === 'function' ? outerOpts.__groupRound : null;
+  const escapeSnapshotResetOnRun = !groupRound && outerOpts.escapeSnapshotResetOnRun !== false;
   const escapeSnapshotSaveMode = String(outerOpts.escapeSnapshotSaveMode || 'auto').trim().toLowerCase();
   const methodRaw = String(outerOpts.method || 'global-al').trim().toLowerCase();
   const multistart = methodRaw === 'global-search';
@@ -5411,7 +5416,7 @@ async function runGlobalOptimization(options = {}) {
       if (starts && bestSystemConfigSnapshot) {
         saveSystemConfigurationsRaw(JSON.parse(JSON.stringify(bestSystemConfigSnapshot)));
         const table = typeof window==='undefined' ? null : window.tableOpticalSystem;
-        if (table?.setData && bestOpticalSystemRowsSnapshot?.length)
+        if (!groupRound && table?.setData && bestOpticalSystemRowsSnapshot?.length)
           await table.setData(JSON.parse(JSON.stringify(bestOpticalSystemRowsSnapshot)));
       }
       const result = await runOptimizationMVP(makeInnerOpts(minima, iterBudget, reportInner));
@@ -5425,7 +5430,16 @@ async function runGlobalOptimization(options = {}) {
       let rawScore = result?.rawRequirementScore;
       const savedRows=outerOpts.systemRequirementsRows;
       const evaluateSaved=typeof window==='undefined' ? null : (window as any).__cooptEvaluateCommittedRequirements;
-      if (result?.ok && !interrupted && Array.isArray(savedRows) && savedRows.length && evaluateSaved) {
+      if (groupRound && result?.ok && !interrupted) {
+        const verified=await groupRound(result,{
+          round:loopIndex+1,iterations:consumed,start:starts?.summary,penalty:result.escapePenalty,
+          minima:minima.length,
+        });
+        rawScore=verified.score;
+        result.feasible=verified.feasible;
+        result.violationScore=verified.violation;
+        if (!saveSystemConfigurationsRaw(result.systemConfigSnapshot)) throw Error('Cannot restore group round');
+      } else if (result?.ok && !interrupted && Array.isArray(savedRows) && savedRows.length && evaluateSaved) {
         const table=await evaluateSaved(savedRows);
         const measured=requirementTableScore(table);
         if (!Number.isFinite(measured.score)) throw Error('Cannot verify the full-resolution score of the saved design');
@@ -5438,7 +5452,7 @@ async function runGlobalOptimization(options = {}) {
       // Complete each round for the iteration budget. A smaller raw score
       // cannot displace a feasible lens when AL or SQP enforces hard limits.
       let improves = search.complete(consumed,candidateScore,interrupted || !result?.ok);
-      if ((innerMethod === 'kkt' || innerMethod === 'kkt-sqp') && outerOpts.kktRequirementsAsConstraints && bestResult?.ok) {
+      if ((groupRound || innerMethod === 'kkt' || innerMethod === 'kkt-sqp') && outerOpts.kktRequirementsAsConstraints && bestResult?.ok) {
         const feasible = result?.feasible === true, previous = bestResult.feasible === true;
         const violation = result?.violationScore ?? Infinity;
         const previousViolation = bestResult.violationScore ?? Infinity;
@@ -5461,8 +5475,8 @@ async function runGlobalOptimization(options = {}) {
         return Number(candidateScore);
       })();
 
-      // Persist a JSON snapshot for each escape iteration.
-      try {
+      // Persist a JSON snapshot for each standalone escape iteration.
+      if (!groupRound) try {
         const snapshotSystemConfig = loadSystemConfigurationsRaw();
         const snapshotRows = (() => {
           try {
@@ -5575,7 +5589,7 @@ async function runGlobalOptimization(options = {}) {
       } catch (_) {}
     }
 
-    if (Array.isArray(bestOpticalSystemRowsSnapshot) && bestOpticalSystemRowsSnapshot.length > 0) {
+    if (!groupRound && Array.isArray(bestOpticalSystemRowsSnapshot) && bestOpticalSystemRowsSnapshot.length > 0) {
       try {
         const table = (typeof window !== 'undefined') ? window.tableOpticalSystem : null;
         if (table && typeof table.setData === 'function') {
@@ -5645,7 +5659,14 @@ export async function runOptimizationMVP(options = {}) {
     kktUseMatrixFreeCore: opts.kktUseMatrixFreeCore !== false,
     kktMatrixFreePriority: opts.kktMatrixFreePriority === undefined ? true : !!opts.kktMatrixFreePriority,
   };
+  if (groupSearchInProgress() && !opts.__groupFit) throw Error('Group search already running');
   const systemConfigForRoute = loadSystemConfigurationsRaw();
+  if (systemConfigForRoute?.configurations?.some(c=>c.discreteGroups?.some(g=>g.enabled))) {
+    const result=await runDiscreteSearch(systemConfigForRoute,opts,runOptimizationMVP);
+    if (result.feasible && !saveSystemConfigurationsRaw(result.systemConfigSnapshot))
+      throw Error('離散変数グループの最良候補を保存できません。 / Could not store the best group assignment');
+    return result;
+  }
   const activeCfgForRoute = getActiveConfigRef(systemConfigForRoute);
   const activeRequirementRows = getActiveRequirementRowsForOptimizer(optsWithSpeedPreset);
   const surfaceConfigs = (systemConfigForRoute?.configurations ?? []).filter(c =>

@@ -20,6 +20,7 @@ type Props = {
   save:(next:Req[])=>void;
   full:()=>void;
   limits:()=>void;
+  groups:()=>void;
   digits:()=>void;
   recalculate:()=>Promise<void>;
 };
@@ -99,7 +100,7 @@ function EflLimits({rows,save,close}:Pick<Props,'rows'|'save'>&{close:()=>void})
   </form>;
 }
 
-export function PhoneRequirements({rows,cells,headings,selected,select,details,change,add,remove,save,full,limits,digits,recalculate}:Props){
+export function PhoneRequirements({rows,cells,headings,selected,select,details,change,add,remove,save,full,limits,groups,digits,recalculate}:Props){
   const [efl,setEfl]=useState(false);
   const [busy,setBusy]=useState(false);
   const row=rows[selected];
@@ -124,6 +125,7 @@ export function PhoneRequirements({rows,cells,headings,selected,select,details,c
         <button type="button" onClick={()=>setEfl(!efl)} aria-expanded={efl}>{t('Focal length')}</button>
         <button type="button" onClick={()=>{setEfl(false);add();}}>{t('Add requirement')}</button>
         <button type="button" onClick={limits}>{t('Variable limits')}</button>
+        <button type="button" onClick={groups}>{t('Discrete variable groups')}</button>
         <button type="button" onClick={digits}>{t('Digit check')}</button>
         <button type="button" disabled={busy} onClick={async()=>{setBusy(true);try {await recalculate();} finally {setBusy(false);}}}>{t('Recalculate all')}</button>
       </div>

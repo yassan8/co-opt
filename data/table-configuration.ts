@@ -1,3 +1,5 @@
+import { verifyDiscreteGroups } from './discrete-groups';
+import type { DiscreteGroup } from './discrete-table';
 import { resolveAutoRadii } from './auto-aperture';
 import { isCurrentProject } from './project-format';
 import { createSequentialPrescription, lensSurface, primaryTraceRows } from './optical-subsystems';
@@ -356,6 +358,8 @@ export function persistRowsToActiveAnalysisSet(kind: 'source' | 'field', rows: a
 }
 
 export interface Configuration {
+  discreteGroups?: DiscreteGroup[];
+  discreteSearch?: import('../optimization/discrete-search').GroupSearchSettings;
   opticalSurfaces?: import('./optical-subsystems').PhysicalSurface[];
   opticalSubsystems?: import('./optical-subsystems').OpticalSubsystem[];
   subsystemConnections?: import('./optical-subsystems').SubsystemConnection[];
@@ -532,6 +536,7 @@ export function saveSystemConfigurations(systemConfig: SystemConfiguration): voi
     const solvedConfigs=new Set<string>();
     for(const cfg of configToSave.configurations) {
       const solved=resolvePickups(cfg);
+      verifyDiscreteGroups(cfg);
       if (!resolveAutoRadii(cfg) && !solved) continue;
       solvedConfigs.add(String(cfg.id));
       delete cfg.meridionalScan;
@@ -935,6 +940,8 @@ export function addConfiguration(name: string): number {
     newConfig.subsystemRouting = activeConfig.subsystemRouting;
     newConfig.assemblyRoutingMode = activeConfig.assemblyRoutingMode;
     if (activeConfig.opticalSubsystems) newConfig.opticalSubsystems = structuredClone(activeConfig.opticalSubsystems);
+    if (activeConfig.discreteGroups) newConfig.discreteGroups = structuredClone(activeConfig.discreteGroups);
+    if (activeConfig.discreteSearch) newConfig.discreteSearch = structuredClone(activeConfig.discreteSearch);
     if (activeConfig.interferometerPrescription) {
       newConfig.interferometerPrescription = structuredClone(activeConfig.interferometerPrescription);
     }

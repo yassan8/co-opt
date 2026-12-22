@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { candidateRules, generateRequest } from '../../data/candidate-schema.ts';
 import { savedOperations } from '../../src/analysis/operation-schema.mjs';
 import { calculatorInput, configurationId } from '../../src/analysis/calculator-schema.mjs';
 import { WIN_ANALYSIS_ITEMS } from '../../src/app/analysis-menu.ts';
@@ -19,7 +20,14 @@ const view = z.enum(['main','settings','render','optimize','system-data',...anal
 const file = { name:text, base64:z.string().max(16777216) };
 const analyze = { name:analysis, options };
 const grid = options => z.union(options.map(n => z.literal(n)));
+const discreteSearch=z.strictObject({
+  strategy:z.enum(['sensitivity','exhaustive']).optional(),
+  maxChanges:z.int().min(1).max(8).optional(), maxCandidates:z.int().min(1).max(512).optional(),
+  probes:z.int().min(1).max(512).optional(), passes:z.int().min(1).max(8).optional(),
+  iterations:z.int().min(0).max(1000).describe('Continuous iterations per candidate, 0 evaluates the rows as supplied.').optional(),
+});
 const optimizer = {
+  discrete:discreteSearch.optional(),
   method:z.enum(['kkt-sqp','slsqp','kkt','lm','cd','global-search','global-sqp','global-al','global-lm']).optional(),
   maxIterations:z.int().min(1).max(100000).optional(), rounds:z.int().min(1).max(100000).optional(),
   searchSeed:z.int().min(0).max(4294967295).optional(), searchSpan:z.number().positive().max(100).optional(),
@@ -35,6 +43,24 @@ const steps = {
   'design-intent':{ requirements:dict }, command:{ text }, configure:{ id:configurationId },
   import:{ name:text, text:z.string().max(16777216).optional(), base64:file.base64.optional() },
   export:{ format:z.enum(['json','zmx','surface-stl','solid-stl','fcstd']), configurationId:id },
+  'discrete-groups':{
+    search:discreteSearch.optional(), generator:generateRequest.optional(),
+    groups:z.array(z.strictObject({
+      id:text, enabled:z.boolean(), current:text, generator:candidateRules.optional(),
+      columns:z.array(z.strictObject({groupId:text,surfaceId:text,field:text})).min(1).max(128),
+      candidates:z.array(z.strictObject({id:text,values:z.array(z.union([z.number(),text])).min(1).max(128)})).min(1).max(4096),
+    })).max(128).optional(),
+    csv:z.strictObject({id:text,text:z.string().max(8388608),current:text.optional(),enabled:z.boolean().optional()}).optional(),
+    generate:z.strictObject({
+      id:text, base:z.enum(['current','all']).optional(),mode:z.enum(['append','replace']).optional(),
+      blocks:z.array(z.union([
+        z.strictObject({columns:z.array(text).min(1).max(128),
+          rows:z.array(z.array(z.union([text,z.number()])).min(1).max(128)).min(1).max(4096)}),
+        z.strictObject({columns:z.array(text).length(1),start:z.number(),step:z.number(),count:z.int().min(1).max(4096)}),
+      ])).min(1).max(128),
+    }).optional(),
+    choose:z.record(text,text).optional(), exportCsv:text.optional(),
+  },
   edit:{ patch:z.array(z.strictObject({ op:z.enum(['test','add','remove','replace']),
     path:z.string().startsWith('/'), value:z.unknown().optional() })).min(1).max(1000) },
   operand:{ name:text, parameters:dict.optional(), configurationId:id },
@@ -124,8 +150,16 @@ export function workspaceJob(op, input) {
     if(input.method==='slsqp' && input.autoDiff===true) throw Error('SLSQP uses finite differences');
     if(input.rankGlass!==undefined && (['lm','global-lm','cd'].includes(input.method) || (input.method==='slsqp' && input.rankGlass)))
       throw Error('rankGlass requires an SQP or AL method');
+    if (input.discrete) steps.push({op:'discrete-groups',search:input.discrete});
     const flags = { method:'method',maxIterations:'iterations',grid:'grid',rounds:'rounds',searchSeed:'seed',searchSpan:'span',autoDiff:'ad',inequalityConstraints:'constraints',rankGlass:'rank-glass' };
-    const controls = Object.entries(flags).filter(([key]) => input[key] !== undefined && !(input.method==='slsqp' && ['autoDiff','rankGlass'].includes(key))).map(([key,attribute]) =>
+    const withoutHardToggle=['global-lm','lm','cd'].includes(input.method);
+    // Mixed LM verifies hard rows after each round. Its continuous LM panel
+    // has no constraints checkbox to set, even when the caller requests it.
+    if (withoutHardToggle && input.inequalityConstraints && !(input.method==='global-lm' && input.discrete))
+      throw Error('inequalityConstraints requires SQP, AL or an explicit mixed global-lm search');
+    const controls = Object.entries(flags).filter(([key]) => input[key] !== undefined &&
+      !(withoutHardToggle && key==='inequalityConstraints') &&
+      !(input.method==='slsqp' && ['autoDiff','rankGlass'].includes(key))).map(([key,attribute]) =>
       ({ target:'[data-coopt-' + (key === 'autoDiff' ? '' : 'optimize-') + attribute + ']', value:input[key] }));
     steps.push({ op,options:[...controls,...(input.options ?? [])],pick:input.pick });
     if (input.includeModel) steps.push({ op:'save' });

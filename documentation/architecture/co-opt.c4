@@ -348,6 +348,13 @@ model {
     source objectives '評価・制約' {
       description '制約の選択はPCとスマートフォンで10分類を共有。視野・波長と目標を設定し、輪帯と格子は指定の本数を維持。KKT-SQP・AL-GNの候補比較はRustで全視野RMSに行の重みを1回掛け、個別の上限超過分を加算。状態別の重み変更は不適合1、適合0.1。無効・未計算・FAIL・目標を持たない最小化は維持。面係数の試算は別の条件。'
     }
+    task candidateRules '数式・数字による候補生成' {
+      technology 'Rust / WASM / Native'
+      description '列ごとの十進入力、標準数列、原器、数式。連動する表の行を維持し、出現回数・範囲・距離で枝刈り。上位件数と探索上限を区別し、暫定結果は明示指定時のみ登録する。'
+    }
+    task linkedRows '離散変数グループ' {
+      description '面IDで列を結び、1候補の全列を固定。候補の生成・CSV・現在候補・取消をWeb、Desktop、CLIで共用。感度選抜・同時交換・全列挙で既存の許容値も扱い、元の評価表と必須制約で採否を決める。'
+    }
     task panel '最適化ウインドウ' {
       description '採択した設計、評価・制約の各行とメイン下部の評価値合計を同時に更新。表を開く前は初期評価を共有し、終了時は保存条件に戻して再評価。設定の表示タブでデバッグを有効にすると次回から計測を表示。'
     }
@@ -385,7 +392,14 @@ model {
     }
     variables -> panel
     objectives -> panel
-    panel -> standard '局所・脱出関数'
+    objectives -> candidateRules '列・変数・条件式'
+    candidateRules -> linkedRows '確認した行を登録'
+    panel -> linkedRows '有効な候補表'
+    linkedRows -> standard '行固定・連続再最適化'
+    linkedRows -> slsqp '他のVだけ調整'
+    linkedRows -> multistart '候補ごとに再探索'
+    linkedRows -> proof '候補の全列と実測値を照合'
+    panel -> standard '局所・エスケープ関数'
     panel -> slsqp '連続変数と評価表'
     slsqp -> aperture '試行点ごとに光学評価'
     slsqp -> proof '適合点を再検証'
@@ -1524,7 +1538,7 @@ views {
     rank same { bounds, trialLimits, spot, rayStep }
     rank same { proof, timed }
     include *
-    style variables, objectives, panel, multistart, standard, slsqp, spot, rayStep, coefficients, monitor, proof, timed, exchange, aperture, bounds, trialLimits {
+    style variables, objectives, panel, candidateRules, linkedRows, multistart, standard, slsqp, spot, rayStep, coefficients, monitor, proof, timed, exchange, aperture, bounds, trialLimits {
       textSize lg
       padding sm
     }

@@ -171,6 +171,8 @@ export function build_normal_equations(j_flat: Float64Array, m: number, n: numbe
 
 export function calculate_surface_origins(optical_system_rows: any[]): any;
 
+export function candidate_generation_json(request: string): any;
+
 /**
  * Cholesky factorization: A = L * L^T
  * Returns lower triangular matrix L in row-major flat format
@@ -736,6 +738,7 @@ export interface InitOutput {
     readonly bfgs_update: (a: number, b: number, c: any, d: number, e: number, f: number, g: number, h: number) => number;
     readonly build_normal_equations: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly calculate_surface_origins: (a: number, b: number) => [number, number, number];
+    readonly candidate_generation_json: (a: number, b: number) => [number, number, number];
     readonly cholesky_factorization: (a: number, b: number, c: number) => [number, number];
     readonly chromatic_offsets: (a: number, b: number, c: number, d: number) => [number, number];
     readonly clear_trace_system_metadata_cache: () => void;

@@ -405,6 +405,7 @@ impl Session {
                 r.number()?,
                 r.number()?,
             ))?,
+            "candidate_generation_json" => out.put(super::candidates::candidate_generation_json(r.string()?)?)?,
             "surface_v1_wasm_json" => out.put(super::surface_v1_wasm_json(r.string()?)?)?,
             "run_nonsequential_trace_wasm_json" => {
                 out.put(super::run_nonsequential_trace_wasm_json(r.string()?)?)?

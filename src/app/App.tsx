@@ -122,6 +122,7 @@ import {
   handleShareUrl,
 } from "../../ui/toolbar-handlers";
 import type { OptimizerCompute } from "../../optimization/compute-report";
+import { columnKey } from '../../data/discrete-table';
 import { OPTIMIZER_POLICY_ID, runOptimizationMVP } from "../../optimization/optimizer-mvp.ts";
 import { listAssemblyDesignVariables, listDesignVariables, designVariableOptions } from "../../optimization/design-variables.ts";
 import { clearOptimizerStop, exportFreeCadDocument, readDesktopSetting, releaseWebOptimizerWorkerResources, runNativeChiefRayAngle, startPreventDisplaySleep, stopPreventDisplaySleep, writeDesktopSetting } from "../../src/desktop/ipc/client.ts";
@@ -5392,7 +5393,13 @@ export default function App() {
       // The standard optimizer targets all configurations. Count common cells once.
       const joint = new Set<string>();
       for (const cfg of systemConfig?.configurations ?? []) {
+        const grouped=new Set<string>();
+        for (const group of cfg.discreteGroups??[]) if (group.enabled) {
+          joint.add(JSON.stringify(['group',cfg.id,group.id]));
+          for (const c of group.columns) grouped.add(columnKey(c));
+        }
         for (const variable of listDesignVariables(cfg)) {
+          if (grouped.has(variable.id)) continue;
           const scope = designVariableOptions(cfg, variable.id)?.optimize?.scope;
           const owner = scope === 'global' || scope === 'shared' ? null : String(cfg.id);
           joint.add(JSON.stringify([owner, variable.id]));
@@ -6185,8 +6192,10 @@ export default function App() {
       if (!before?.configurations?.length || !after?.configurations?.length) return;
       // Ignore derived scores and timestamps when a run stopped before changing the design.
       const designValues = (project: any, rows: any[]) => {
-        const variables = project.configurations.flatMap((cfg: any) =>
-          [...listDesignVariables(cfg), ...listAssemblyDesignVariables(cfg)].map(v => [cfg.id, v.id, v.value]));
+        const variables = project.configurations.flatMap((cfg: any) => [
+          ...[...listDesignVariables(cfg), ...listAssemblyDesignVariables(cfg)].map(v => [cfg.id, v.id, v.value]),
+          ...(cfg.discreteGroups??[]).filter((g:any)=>g.enabled).map((g:any)=>[cfg.id,'group',g.id,g.current]),
+        ]);
         return JSON.stringify(variables.length ? variables : rows);
       };
       if (designValues(before, beforeRows) === designValues(after, afterRows)) return;
@@ -10386,7 +10395,7 @@ const collectLegacyCrossRays = async (
             const escape = ev?.escapeProgress;
             const startsRound = phaseLower === 'escape-start' || phaseLower === 'escape-restart';
             const iter = (escape?.offset ?? 0) + (startsRound ? 0 : Number(ev?.iter ?? 0));
-            const runLimit = escape?.limit ?? maxIterations;
+            const runLimit = ev?.groupProgress?.limit ?? escape?.limit ?? maxIterations;
             if (phaseLower === 'evaluating') {
               setOptimizeState((prev: any) => ({ ...prev, phase: uiText('Evaluation')+' '+ev.evaluations, iterations: iter }));
               return;
@@ -10530,6 +10539,7 @@ const collectLegacyCrossRays = async (
               status: 'running',
               phase,
               modeUsed: progressMethod || optMethod,
+              groupProgress:ev.groupProgress, discrete:undefined,
               iterations: completed,
               // Evaluating reports the in-flight index separately. Only advance
               // the displayed completion count with its progress notification.
@@ -10953,6 +10963,7 @@ const collectLegacyCrossRays = async (
           score: finalScore, best: finalBest, compute: completedCompute,
           ...(tsResult?.slsqp ? {slsqp:tsResult.slsqp,converged:tsResult.converged,objective:tsResult.objectiveScore} : {}),
           rounds: tsResult?.rounds, winningRound: tsResult?.winningRound,
+          ...(tsResult?.discrete ? {discrete:tsResult.discrete} : {}),
         });
 
         flushSync(() => setOptimizeState((prev: any) => ({
@@ -10968,6 +10979,8 @@ const collectLegacyCrossRays = async (
             : tsResult?.slsqp && !tsResult.converged ? slsqpMessage(tsResult.slsqp.reason, tsResult.feasible, language === 'ja')
             : '-',
           modeUsed: optMethod, rounds: tsResult?.rounds, winningRound: tsResult?.winningRound,
+          discrete:tsResult?.discrete, groupProgress:undefined,
+          ...(tsResult?.discrete ? {runLimit:tsIterations} : {}),
           slsqpReason: tsResult?.slsqp?.reason,
           ...(tsResult?.slsqp ? { acceptCount:tsResult.slsqp.accepted, rejectCount:tsResult.slsqp.backtracks } : {}),
           iterations: Number.isFinite(tsIterations) ? tsIterations : prev.iterations,
@@ -11389,6 +11402,23 @@ const collectLegacyCrossRays = async (
               </label>
             </div>
           </details>
+          {!optRunning && optimizeState?.discrete && <div className="optimize-section" data-coopt-group-result="">
+            <strong>{uiText('Discrete variable groups')}　</strong>
+            {optimizeState.discrete.selection?.join(' / ')??'—'}　·　{language==='ja'?'候補':'Candidates'} {optimizeState.discrete.comparisons}
+            {'　·　'}{language==='ja'?'再最適化':'Fits'} {optimizeState.discrete.fits}
+            {optimizeState.discrete.rounds>0 && <>{'　·　'}{language==='ja'?'探索回数':'Rounds'} {optimizeState.discrete.rounds}</>}
+            {optimizeState.discrete.timeout && (language==='ja'?'　5分で停止':'　5 min limit')}
+            {!optimizeState.discrete.feasible && <span>{language==='ja'?'　適合候補なし。開始時の設計を維持しました。':'　No feasible candidate. Initial design retained.'}</span>}
+            {(optimizeState.discrete.failedFits>0 || optimizeState.discrete.failedMeasurements>0) &&
+              <details><summary>{language==='ja'?'再最適化の失敗／測定の失敗':'Failed fits / evaluations'}　
+                {optimizeState.discrete.failedFits} / {optimizeState.discrete.failedMeasurements}</summary>
+                {optimizeState.discrete.trials.filter((t:any)=>t.error).slice(0,12).map((t:any,i:number)=>
+                  <div key={i}>{t.point.map((v:number,j:number)=>optimizeState.discrete.axes[j].candidates[v]).join(' / ')}　{t.error}</div>)}
+              </details>}
+          </div>}
+          {optRunning && optimizeState?.groupProgress && <div className="optimize-section" role="status">
+            {uiText('Discrete variable groups')}　{optimizeState.groupProgress.point}
+          </div>}
           {usesSearchRounds && optimizeState?.modeUsed===optMethod && optimizeState?.rounds?.length>0 &&
             <FitComparison rounds={optimizeState.rounds} winner={optimizeState.winningRound} />}
           <details className="optimize-section">

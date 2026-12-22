@@ -146,6 +146,10 @@ export async function runWorkflow(job, options) {
           const error=data.find(line=>line.tone==='error'); if(error) throw new Error(error.text); break;
         }
         case 'save': data=saveSurfaceProject(buildAllDataForExport());break;
+        case 'discrete-groups': {
+          const {groupCommand}=await import('../app/discrete-group-session');
+          data=await groupCommand(step); break;
+        }
         case 'edit': {
           const project=buildAllDataForExport();
           edit(project,step.patch);
@@ -187,7 +191,16 @@ export async function runWorkflow(job, options) {
           await view(isOpt?'optimize':step.name);
           for(const entry of step.options??[]) setControl(await until(()=>locate(doc,entry.target),'option',timeout),entry.value);
           data=await runView(doc,step.runControl??'[data-coopt-action="calculate"]',timeout);
-          if(isOpt){const status=doc.querySelector('.optimize-progress-status');if(!status?.classList.contains('is-complete'))throw new Error('Optimization did not finish: '+(status?.textContent??'unknown status')+' '+data.text.slice(-500));}
+          if(isOpt) {
+            const status=doc.querySelector('.optimize-progress-status');
+            // A finished, infeasible group search is a reproducible result.
+            // Keep its measurements and the original model available to callers.
+            const result=data.responses.find(r=>r.command==='optimize')?.result?.discrete;
+            const recorded=result && ((result.status==='infeasible' && status?.dataset.optimizeState==='done') ||
+              (result.status==='time-limit' && status?.dataset.optimizeState==='stopped'));
+            if (!status?.classList.contains('is-complete') && !recorded)
+              throw new Error('Optimization did not finish: '+(status?.textContent??'unknown status')+' '+data.text.slice(-500));
+          }
           break;
         }
         case 'wait': await until(()=>{const el=locate(doc,step.target);return el && (step.text===undefined||el.innerText.includes(step.text)) && (!step.enabled||!el.disabled);},'requested control',timeout);break;

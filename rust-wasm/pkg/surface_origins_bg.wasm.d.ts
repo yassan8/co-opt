@@ -16,6 +16,7 @@ export const batch_mat3_mul_vec3: (a: number, b: number, c: number, d: number, e
 export const bfgs_update: (a: number, b: number, c: any, d: number, e: number, f: number, g: number, h: number) => number;
 export const build_normal_equations: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const calculate_surface_origins: (a: number, b: number) => [number, number, number];
+export const candidate_generation_json: (a: number, b: number) => [number, number, number];
 export const cholesky_factorization: (a: number, b: number, c: number) => [number, number];
 export const chromatic_offsets: (a: number, b: number, c: number, d: number) => [number, number];
 export const clear_trace_system_metadata_cache: () => void;

@@ -1,0 +1,83 @@
+{
+  "detail": "full",
+  "timeoutMs": 120000,
+  "steps": [
+    {
+      "op": "discrete-groups",
+      "generator": {
+        "id": "Stock lens",
+        "rules": {
+          "variables": [
+            {
+              "name": "R",
+              "column": "sequential/front.radius",
+              "source": {
+                "kind": "digits"
+              },
+              "digits": [
+                4
+              ],
+              "places": [
+                2
+              ],
+              "sign": "positive",
+              "min": "10",
+              "max": "19",
+              "metric": "curvature",
+              "scale": "0.01"
+            },
+            {
+              "name": "T",
+              "column": "sequential/front.thickness",
+              "source": {
+                "kind": "digits"
+              },
+              "digits": [
+                3
+              ],
+              "places": [
+                2
+              ],
+              "sign": "positive"
+            },
+            {
+              "name": "G",
+              "column": "sequential/back.thickness",
+              "source": {
+                "kind": "digits"
+              },
+              "digits": [
+                3
+              ],
+              "places": [
+                1
+              ],
+              "sign": "positive"
+            }
+          ],
+          "counts": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "totalDigits": 10,
+          "limit": 10,
+          "maxNodes": 200000
+        },
+        "previewOnly": false,
+        "acceptPartial": false
+      },
+      "exportCsv": "Stock lens"
+    },
+    {
+      "op": "save"
+    }
+  ]
+}
