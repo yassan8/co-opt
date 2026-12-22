@@ -12700,7 +12700,7 @@ const collectLegacyCrossRays = async (
 
   const glassCatalog = useGlassCatalog(!!mdiAuxWindows['glass-editor']?.open);
   const openGlassWindow = () => openMdiAuxWindow('glass-editor', 'Glass editor', '', {
-    width: 860, height: 570, x: 144, y: 70,
+    width: 860, height: 590, x: 144, y: 70,
   });
   useEffect(() => {
     window.addEventListener('coopt:open-glass', openGlassWindow);
