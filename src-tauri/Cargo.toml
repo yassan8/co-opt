@@ -5,7 +5,7 @@ resolver = "2"
 
 [package]
 name = "co-opt-pro"
-version = "0.1.5"
+version = "0.1.6"
 description = "co-opt-pro desktop backend"
 authors = ["co-opt-pro"]
 edition = "2021"
