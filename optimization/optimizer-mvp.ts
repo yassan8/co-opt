@@ -62,6 +62,7 @@ import {
   solveQpSubproblemKktEqualityWasm,
   solveQpSubproblemUnconstrainedWasm
 } from '../rust-wasm/ts/optimization/optimizer-wasm-bridge.ts';
+import { cliKernel } from '../src/analysis/cli-engine';
 import { hasOpticalHost } from '../src/desktop/ipc/optical-invoke.ts';
 import { rustScore, primaryMetricKeys, dimensionOperations, requirementWasm, limitCode } from '../rust-wasm/ts/requirement-kernels.ts';
 import { OptimizerSpotPool, rejectedSpotTrial } from './optimizer-spot-pool.ts';
@@ -970,30 +971,44 @@ async function prefetchOptimizerAsyncRequirementGroups(editor, items, operandVal
         }
       }
 
-      const concurrency = Math.max(1, Math.min(4, entries.length));
-      let cursor = 0;
-      const workers = new Array(concurrency).fill(null).map(async () => {
-        for (;;) {
-          const nextIndex = cursor;
-          cursor += 1;
-          if (nextIndex >= entries.length) break;
-          const entry = entries[nextIndex];
-          if (operandValueCache.has(entry.cacheKey)) continue;
-          try {
-            attachTrialPupil?.(entry.opObj, scenarioId);
-            const value = await editor.calculateOperandValueAsync(entry.opObj);
-            if (value == null) continue;
-            const n = Number(value);
-            if (!Number.isFinite(n)) continue;
-            operandValueCache.set(entry.cacheKey, n);
-            bumpOptimizerProfileCount('operandValueCacheHits', 1);
-            prefetchedValues += 1;
-          } catch (_) {
-            prefetchFailures += 1;
+      const prefetch = async (batch, width) => {
+        const concurrency = Math.min(width, batch.length);
+        let cursor = 0;
+        const workers = new Array(concurrency).fill(null).map(async () => {
+          for (;;) {
+            const nextIndex = cursor;
+            cursor += 1;
+            if (nextIndex >= batch.length) break;
+            const entry = batch[nextIndex];
+            if (operandValueCache.has(entry.cacheKey)) continue;
+            try {
+              attachTrialPupil?.(entry.opObj, scenarioId);
+              const value = await editor.calculateOperandValueAsync(entry.opObj);
+              if (value == null) continue;
+              const n = Number(value);
+              if (!Number.isFinite(n)) continue;
+              operandValueCache.set(entry.cacheKey, n);
+              bumpOptimizerProfileCount('operandValueCacheHits', 1);
+              prefetchedValues += 1;
+            } catch (_) {
+              prefetchFailures += 1;
+            }
           }
+        });
+        await Promise.all(workers);
+      };
+      if (cliKernel()) {
+        // A distortion or route operand should not limit adjacent wavefront
+        // fields to the four slots used for unrelated async calculations.
+        const rms = e => /^OPD_RMS_(?:WAVES|UM)$/.test(String(e.opObj.operand));
+        for (let i=0; i<entries.length;) {
+          const same = rms(entries[i]);
+          let end=i+1;
+          while (end<entries.length && rms(entries[end])===same) end++;
+          await prefetch(entries.slice(i,end),same ? 64 : 4);
+          i=end;
         }
-      });
-      await Promise.all(workers);
+      } else await prefetch(entries,4);
       bumpOptimizerProfileCount('kktAsyncPrefetchGroups', 1);
     }
   } finally {
@@ -7931,7 +7946,7 @@ export async function runOptimizationMVP(options = {}) {
   // The pool belongs to this solve. Jobs carry the full prescription and
   // field, so no optical result survives a variable change or a restart.
   const openSpotPool = (seeds: Map<string, {x:number;y:number}>) => {
-    const nativeSpotHost = hasOpticalHost();
+    const nativeSpotHost = hasOpticalHost() || !!cliKernel();
     const observed = (workers:number, result:{gpuAimedRays:number;gpuTracedRays?:number;gpuDifferentiatedRays?:number;prepareMs:number;kernelMs:number;waitMs:number}) => {
       if (result.gpuAimedRays) {
         bumpOptimizerProfileCount('cubeclAimBatches');
@@ -7968,7 +7983,7 @@ export async function runOptimizationMVP(options = {}) {
     if (commonSpots && fast?.enabled && !multiScenario && targetConfigIds.length === 1
         && groupsByConfigId[targetConfigIds[0]]?.length === 1
         && !(window as any).__cooptDisableRequirementRustFirst
-        && (hasOpticalHost() || (opticalWorkersEnabled() && navigator.hardwareConcurrency > 1))
+        && (hasOpticalHost() || !!cliKernel() || (opticalWorkersEnabled() && navigator.hardwareConcurrency > 1))
         && Array.from(optimizerSpotGroups(residualItems,new Map()).values()).some(g=>g.length>1)) {
       openSpotPool(fast.imageHeightAngleSeeds);
     }
@@ -10175,7 +10190,7 @@ export async function runOptimizationMVP(options = {}) {
         'EFFL', 'PP1', 'PP2', 'DIST', 'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT',
         'TA_RMS_UM', 'TOT3_PETZ', 'TOT_LCA']);
       const fastSampling = (globalThis as any).__cooptMeritFastMode;
-      const nativeSpotHost = hasOpticalHost();
+      const nativeSpotHost = hasOpticalHost() || !!cliKernel();
       // For short Web runs the in-process surface kernel has the same AD
       // but costs less than starting workers. Keep the native batch and
       // the legacy angle solver (which requires a worker for AD).

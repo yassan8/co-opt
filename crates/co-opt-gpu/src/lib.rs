@@ -9,6 +9,8 @@ mod cube;
 mod cufft;
 #[cfg(feature = "cubecl-cuda")]
 mod spot;
+#[cfg(feature = "cubecl-cuda")]
+mod wavefront;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Engine {
@@ -33,6 +35,8 @@ impl Engine {
 
 type Samples = Result<Vec<f64>, String>;
 enum Job {
+    #[cfg(feature = "cubecl-cuda")]
+    Wavefront { train:Vec<f64>, launch:Vec<f64> },
     #[cfg(feature = "cubecl-cuda")]
     Spots {
         train: Vec<f64>,
@@ -59,6 +63,8 @@ struct Task {
 }
 fn compute(task: &Task) -> Samples {
     match &task.job {
+        #[cfg(feature = "cubecl-cuda")]
+        Job::Wavefront { train, launch } => wavefront::run(train,launch),
         #[cfg(feature = "cubecl-cuda")]
         Job::Spots {
             train,
@@ -127,6 +133,13 @@ fn execute(job: Job) -> Samples {
     tx.send(Task { job, result })
         .map_err(|_| "GPU worker stopped")?;
     done.recv().map_err(|_| "GPU worker failed".to_string())?
+}
+
+/// Each face carries vertex z, radius (zero for a plane), clear radius
+/// (zero for open), incident index and transmitted index. Each ray is xyz, lmn.
+#[cfg(feature = "cubecl-cuda")]
+pub fn trace_wavefront(train:Vec<f64>, launch:Vec<f64>) -> Samples {
+    execute(Job::Wavefront { train, launch })
 }
 
 /// All fields, wavelengths and the requested first derivatives share one

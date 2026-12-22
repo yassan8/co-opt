@@ -1,4 +1,9 @@
 import { openSurfaceProject } from './surface-contract.mjs';
+export function defaultAnalysisRows(sets, id) {
+  if (!Array.isArray(sets)) return undefined;
+  return sets.find(set => set?.id === id)?.rows ?? sets[0]?.rows;
+}
+
 // Project both saved co-opt documents and in-memory exports to the same shape.
 // Saved analysis uses default sets. Session-local editor selections are never consulted.
 export function designConfigurations(document) {
@@ -20,9 +25,8 @@ export function designConfigurations(document) {
       throw new Error('Expected optical data in configuration ' + key);
     }
     ids.add(key);
-    const rows = (sets, id) => sets?.find(set => set.id === id)?.rows ?? sets?.[0]?.rows;
-    const source = rows(config.sourceSets, 'source-default') ?? config.source ?? document.source ?? [];
-    const object = rows(config.fieldSets, 'field-default') ?? config.object ?? document.object ?? [];
+    const source = defaultAnalysisRows(config.sourceSets, 'source-default') ?? config.source ?? document.source ?? [];
+    const object = defaultAnalysisRows(config.fieldSets, 'field-default') ?? config.object ?? document.object ?? [];
     if (!Array.isArray(source) || !Array.isArray(object)) throw new Error('Invalid source or field table.');
     return { ...config, source, object, systemData: { ...document.systemData, ...config.systemData } };
   });

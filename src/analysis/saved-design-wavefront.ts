@@ -2,6 +2,7 @@ import { surfaceMetadata, assertSurfaceReader, checkSurfaceRow } from './surface
 import { primaryTraceRows, primaryPrescriptionRows } from '../../data/optical-subsystems';
 import { runNativeOpdMap, runNativeOpdRmsWaves } from '../desktop/ipc/client';
 import { designConfigurations, selectDesignConfiguration } from './configurations.mjs';
+import type { CliCall } from './cli-engine';
 import type { z } from 'zod';
 import type { waveCondition } from './operation-schema.mjs';
 
@@ -48,7 +49,7 @@ export async function inspectSavedDesign(document: any, identity: DesignIdentity
 }
 
 /** Evaluate the selected saved image plane, without reading UI state or refocusing. */
-export async function analyzeSavedDesignWavefront(document: any, condition: WavefrontCondition, identity: DesignIdentity = {}) {
+export async function analyzeSavedDesignWavefront(document: any, condition: WavefrontCondition, identity: DesignIdentity = {}, host?: CliCall) {
   const config = selectDesignConfiguration(document, condition.configurationId);
   const field = Number(condition.field), wavelengthNm = Number(condition.wavelengthNm), gridSize = condition.gridSize ?? 1025;
   if (!Number.isInteger(field) || field < 1 || field > (config.object?.length ?? 0)) throw new Error('Field must identify an existing saved field (1-based).');
@@ -96,14 +97,15 @@ export async function analyzeSavedDesignWavefront(document: any, condition: Wave
     referenceSphereOptions: { referenceSphereWavelengthMode: 'per-wavelength' as const } };
   // The two-pass path is only needed for a user-supplied radius. In the
   // automatic modes the RMS response contains the chief and its geometry.
-  const measured = (afocal || real || referenceMode==='exit-pupil') ? await runNativeOpdRmsWaves({...request, gridSize}) : undefined;
-  const initial = measured ?? await runNativeOpdMap({ ...request, gridSize: 17 });
+  const measured = (afocal || real || referenceMode==='exit-pupil') ? await runNativeOpdRmsWaves({...request, gridSize},host) : undefined;
+  const chief = () => runNativeOpdMap({ ...request, gridSize: 17 });
+  const initial = measured ?? (host ? await (await import('./cli-engine')).prepareScalar(host,chief) : await chief());
   const center = initial.chiefImagePoint;
   const incident = initial.chiefSurfaceTrace?.find(entry => entry.surfaceIndex === initial.targetSurface)?.direction;
   if (!center || (explicitSphere && !incident)) throw new Error('The chief ray did not reach the saved image surface.');
   const direction = incident && { x: -incident.x, y: -incident.y, z: -incident.z };
   const geometry = { center, direction, radiusMm };
-  const result = measured ?? await runNativeOpdRmsWaves({ ...request, gridSize, referenceSphereGeometry: explicitSphere ? geometry : undefined });
+  const result = measured ?? await runNativeOpdRmsWaves({ ...request, gridSize, referenceSphereGeometry: explicitSphere ? geometry : undefined },host);
   if (!Number.isFinite(result.rmsWaves) || result.sampleCount <= 0 || result.hitCount <= 0) throw new Error('The calculation returned no valid wavefront samples.');
   if (result.usedObjectIndex !== field - 1 || result.targetSurface !== surfaceIndex ||
       Math.abs(result.wavelengthUm - wavelengthUm) > 1e-12) {
@@ -135,5 +137,6 @@ export async function analyzeSavedDesignWavefront(document: any, condition: Wave
         : 'sqrt(mean(OPD^2)), chief-referenced raw OPD, equal weight per valid pupil sample',
       backend: result.backend, method: 'co-opt OPD and scalar RMS' },
     samples: { requested: result.sampleCount, valid: result.hitCount, referenceCorrected: result.referenceCorrectedSampleCount ?? null },
-    diagnostics: { message: result.message, chiefReferenceMode: result.chiefReferenceMode, referenceOpdRmsUm: result.referenceOpdRmsUm } };
+    diagnostics: { ...(host ? {rayonWorkersObserved:(result as any).rayonWorkersObserved ?? 0, accelerator:(result as any).accelerator ?? null, fallback:(result as any).fallback, cudaRays:(result as any).cudaRays ?? 0,
+      cpuRetriedRays:(result as any).cpuRetriedRays ?? 0} : {}), message: result.message, chiefReferenceMode: result.chiefReferenceMode, referenceOpdRmsUm: result.referenceOpdRmsUm } };
 }

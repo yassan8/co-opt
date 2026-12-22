@@ -6,6 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { assetsFor } from '../../src/distribution/assets.mjs';
 import { platform, version, staging } from './settings.mjs';
+import { checkNativeCli } from './check-native-cli.mjs';
 import { reference } from '../../diagnostics/ci/references.mjs';
 
 const win = process.platform === 'win32';
@@ -32,6 +33,7 @@ assert.equal(execFileSync(runtime, [entry, '--version'], opts).trim(), version);
 const launch = (...args) => win
   ? execFileSync(process.env.ComSpec, ['/d', '/c', 'co-opt.cmd', ...args], opts)
   : execFileSync(join(cwd, 'co-opt'), args, opts);
+if (win) checkNativeCli(cwd,launch);
 const e1 = 'examples/surface-e1.json';
 const [setup] = JSON.parse(launch('inspect', '--model', e1)).configurations;
 assert.deepEqual(setup.wavelengthsNm, [550]);

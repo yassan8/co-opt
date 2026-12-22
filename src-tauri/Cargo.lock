@@ -727,6 +727,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "co-opt-engine"
+version = "0.1.0"
+dependencies = [
+ "co-opt-gpu",
+ "rayon",
+ "serde",
+ "serde_json",
+ "surface_origins",
+]
+
+[[package]]
 name = "co-opt-gpu"
 version = "0.1.0"
 dependencies = [

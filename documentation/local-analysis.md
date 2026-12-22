@@ -32,6 +32,18 @@ Macは各行の先頭の `.\co-opt.cmd` を `./co-opt` に変更する。この�
 
 MCPで使う場合は `codex.example.toml` を参照し、同梱の実行ファイル、サーバー、読み取り対象のフォルダーの絶対パスを自分の環境に合わせる。既存の設定は自動変更しない。
 
+## Windows x64で波面と最適化を並列計算する
+
+Windows版のZIPを丸ごと展開し、同梱の25視野トリプレットで試せる。`--engine native` はCPU、`--engine cuda` は対応する光線をGPUに送る。未指定時は従来のWASMを使う。
+
+```powershell
+.\co-opt.cmd inspect --model examples/native-triplet.json
+.\co-opt.cmd wavefront-rms --model examples/native-triplet.json --conditions examples/native-wavefront.json --engine native --threads 8 --out wave-cpu.json
+.\co-opt.cmd optimize --model examples/native-triplet.json --conditions examples/native-optimize.json --engine cuda --threads 8 --out opt-gpu.json
+```
+
+JSONの `execution` にRayonの実参加数、採用したGPU光線数、CPUに戻った理由を出す。計算方式の指定はCLI専用。[適用範囲・比較手順・出力項目](architecture/cli-native.md)を参照。
+
 ## ソースから試す
 
 Node.js 24を使用する。ターミナルでリポジトリ直下に移動し、初回に `npm ci` で依存関係を準備する。次の例は公開テストモデルを使用する。MTFの全条件の計算には数分かかる。
@@ -75,7 +87,7 @@ JSONに `result.pupilBoundary` として通過面積率、各方位の通過区�
 
 ## 設計からPSFを求める
 
-通常の `analyze`、`optimize`、`workflow` は、PC上のEdge、Chrome、またはPlaywright Chromiumを画面を出さずに使う。ソース版では先に `npm run build:desktop-ui` を実行する。ZIPにはオフライン用画面を同梱する。サーバーの起動やブラウザーの自動ダウンロードは行わない。`analyze` のスポット・OPDと `optimize` に直接 `surfaceV1` を指定した場合は、保存設計APIを呼び出す。その他の操作はNode.js内で完結する。MCPの接続先で一部の操作しか見えないときは、起動したサーバーの版と `tools/list` を確認する。
+通常の `analyze`、`optimize`、`workflow` は、PC上のEdge、Chrome、またはPlaywright Chromiumを画面を出さずに使う。ソース版では先に `npm run build:desktop-ui` を実行する。ZIPにはオフライン用画面を同梱する。サーバーの起動やブラウザーの自動ダウンロードは行わない。`analyze` のスポット・OPDと `optimize` に直接 `surfaceV1` を指定した場合は、保存設計APIを呼び出す。その他の操作はブラウザー不要。Windowsで計算方式を指定した場合は同梱のRustプロセスも使用する。MCPの接続先で一部の操作しか見えないときは、起動したサーバーの版と `tools/list` を確認する。
 
 ```powershell
 .\co-opt.cmd catalog --conditions examples/psf-input.json

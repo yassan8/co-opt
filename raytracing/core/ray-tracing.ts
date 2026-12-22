@@ -326,14 +326,14 @@ function __logOpdBackendOnce(kind: 'rustWasm' | 'cWasm' | 'js', detail = '') {
       };
     }
     if (kind === 'rustWasm') {
-      console.info(`🧭 [OPD Backend] Rust-WASM${suffix}`);
+      console.info(`🧭 [Ray tracing kernel] Rust-WASM${suffix}`);
       return;
     }
     if (kind === 'cWasm') {
-      console.info(`🧭 [OPD Backend] C-WASM${suffix}`);
+      console.info(`🧭 [Ray tracing kernel] C-WASM${suffix}`);
       return;
     }
-    console.info(`🧭 [OPD Backend] JavaScript${suffix}`);
+    console.info(`🧭 [Ray tracing kernel] JavaScript${suffix}`);
   } catch (_) {
     // ignore
   }

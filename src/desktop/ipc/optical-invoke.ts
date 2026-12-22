@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isTauriRuntime } from '../runtime';
+import { cliKernel } from '../../analysis/cli-engine';
 import { desktopKernels } from './kernel-runtime';
 
 // WKWebView can install Tauri only in the main frame. A same-document
@@ -33,6 +34,10 @@ export function hasOpticalHost():boolean {
 }
 
 export function invokeOptics<T>(name:string, args?:object):Promise<T> {
+  const cli=cliKernel();
+  if (cli && (name==='run_optimizer_spot_kernel' || name==='run_optimizer_surface_spots')) {
+    return cli({...args,op:name==='run_optimizer_spot_kernel' ? 'spot' : 'surface-spots'});
+  }
   if (!isTauriRuntime() && opticalCommands.has(name)) {
     const host = owner();
     if (host) return host.invoke(name, args);

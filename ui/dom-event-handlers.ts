@@ -1,3 +1,4 @@
+import { defaultAnalysisRows } from '../src/analysis/configurations.mjs';
 import { stripDerivedRequirementFieldsForLoad } from '../utils/calculation-state';
 import { requirementTableScore } from '../optimization/requirement-score';
 import { storageRemoveItem, storageSetItem } from '../utils/local-storage-gateway.ts';
@@ -1471,6 +1472,15 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
     }
     const active = candidateConfig.configurations.find((cfg: any) => String(cfg.id) === String(candidateConfig.activeConfigId));
     if (Array.isArray(allData.source)) active.source = allData.source;
+    // Set-only project files have no legacy table copies. Reconstruct the
+    // table projection before the editor takes its first optimization snapshot.
+    for (const config of candidateConfig.configurations) {
+      for (const [table,sets,id] of [['object','fieldSets','field-default'],['source','sourceSets','source-default']]) {
+        if (Array.isArray(config[table]) || (config === active && Array.isArray(allData[table]))) continue;
+        const saved = defaultAnalysisRows(config[sets],id);
+        if (Array.isArray(saved)) config[table] = saved.map(row => ({ ...row }));
+      }
+    }
     // The main status bar reads the project even before the grid is mounted.
     // Drop imported measurements in both representations in the same step.
     const importedRequirements = Array.isArray(allData.systemRequirements)

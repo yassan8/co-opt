@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withEngine } from '../local/native-engine.mjs';
 import { localOperations } from '../local/operations.mjs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -18,6 +19,10 @@ analyze, optimize and workflow use an offline Edge, Chrome or Playwright Chromiu
 Use catalog for IDs and examples, catalog --conditions examples/psf-input.json for one schema.
 Other operations require no browser. Use a UTF-8 file to preserve JSON quotes with co-opt.cmd.
 --conditions accepts a JSON file or inline JSON. All calculations run locally.
+--engine native|cuda|wasm|auto  Windows x64 wavefront-rms, optimize or workflow
+                         Default WASM. Auto selects installed native CPU or WASM.
+                         CUDA falls back to native CPU. See JSON execution for actual use.
+--threads 1..64         Rayon worker limit for native CPU or CUDA with CPU fallback
 --format json|csv      Default JSON, or CSV for --out *.csv
 --out <new-file>       Default stdout. Existing files are never overwritten.
 `;
@@ -33,7 +38,7 @@ async function main() {
     options: {
       help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
       model: { type: 'string' }, conditions: { type: 'string' }, format: { type: 'string' },
-      out: { type: 'string' },
+      out: { type: 'string' }, engine:{type:'string'}, threads:{type:'string'},
     },
   });
   if (values.help || !argv.length) return process.stdout.write(help);
@@ -56,7 +61,7 @@ async function main() {
     if (!input) throw new Error('Specify --conditions <file.json> or inline JSON.');
     conditions = input.startsWith('{') || input.startsWith('[') ? parseJson(input) : (await readJson(input)).model;
   }
-  const data = await runLocal(op, values.model, conditions);
+  const data = await withEngine(op, values, nativeCall => runLocal(op, values.model, conditions, {nativeCall}));
   if (format === 'csv') {
     const destination=values.out ? createWriteStream(values.out,{ flags:'wx' }) : process.stdout;
     await pipeline(csvChunks(op,data),destination);

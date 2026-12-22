@@ -6,7 +6,7 @@
 
 - [最適化ウインドウ](../../src/app/App.tsx) が計算法、反復上限、必須制約の設定を受け付ける。GUI は Python や SciPy を必要としない。
 - [光学評価](../../optimization/optimizer-mvp.ts) が構成と連動変数を解決し、指定した瞳・視野・波長で各オペランドを評価する。自動開口を試行ごとに更新し、試行用の開口はロールバックする。OPD 参照球を選択した設計では、保存された入射瞳径での開始時評価と、試行中の処方から再計算した入射瞳径での評価を区別する。[射出瞳の計算条件](real-exit-pupil.md)も参照。受理した処方をプレビューする。
-- [接続部](../../optimization/slsqp.ts) が評価値を数列に変換する。Web とローカル CLI のワークスペースは Rust-WASM、Desktop は [Native Rust のセッション](../../rust-wasm/src/desktop.rs) で同じ [Slsqp](../../rust-wasm/src/slsqp/mod.rs) を実行する。反復状態は実行ごとに確保し、終了・中断・例外のすべてで解放する。
+- [接続部](../../optimization/slsqp.ts) が評価値を数列に変換する。Web と通常のCLIは Rust-WASM、[Windows CLIの計算方式](cli-native.md)で native または cuda を選ぶと同梱のRustプロセス、Desktop は [Native Rust のセッション](../../rust-wasm/src/desktop.rs) で同じ [Slsqp](../../rust-wasm/src/slsqp/mod.rs) を実行する。反復状態は実行ごとに確保し、終了・中断・例外のすべてで解放する。
 - Rust が上下限内の数値微分、制約付き最小二乗部分問題、L1 メリット関数による直線探索、減衰 BFGS 更新、終了判定を担当する。光線追跡や表の展開は既存の計算経路を使う。ソルバー自体は倍精度の逐次計算で、光線追跡の並列化とは別に計算経路を記録する。
 - ガラス名や許容値リストは離散変数なので、選択した場合は KKT-SQP または AL + Gauss-Newton を案内する。カタログ名が固定の処方で数値変数だけを動かすことはできる。自動微分・ガラス探索の設定は SLSQP では表示しない。
 

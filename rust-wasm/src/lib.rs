@@ -1,5 +1,12 @@
 #![recursion_limit = "512"]
 
+#[cfg(feature="native-rayon")]
+pub mod opd_scalar;
+#[cfg(feature="native-rayon")]
+type ScalarJob<'a> = opd_scalar::Job<'a>;
+#[cfg(not(feature="native-rayon"))]
+type ScalarJob<'a> = ();
+
 mod angular;
 mod afocal;
 mod pupil_transfer;
@@ -10074,6 +10081,16 @@ fn run_native_opd_map_value_with_rows(
     shared_packed_meta: Option<&PackedMeta>,
     psf_grid: Option<&mut PsfPupil>,
 ) -> Result<Value, String> {
+    run_opd_internal(req, normalized_optical_rows, shared_packed_meta, psf_grid, None)
+}
+
+fn run_opd_internal(
+    req: &Value,
+    normalized_optical_rows: Option<&[Value]>,
+    shared_packed_meta: Option<&PackedMeta>,
+    psf_grid: Option<&mut PsfPupil>,
+    _scalar: Option<&ScalarJob<'_>>,
+) -> Result<Value, String> {
     let req_obj = req
         .as_object()
         .ok_or_else(|| str::to_owned("request must be an object"))?;
@@ -12784,6 +12801,182 @@ fn run_native_opd_map_value_with_rows(
         .collect();
     let chief_reference_sphere_opd_um =
         chief_reference_sphere_opl.map(|reference_opl| chief_opl - reference_opl);
+    let entrance_pupil_geometry = requested_entrance_pupil_position.and_then(|position| {
+        let first_surface_index = rows
+            .iter()
+            .position(|row| !is_coord_trans_row(row) && !is_object_row(row) && !is_gap_row(row))?;
+        let origin_base = first_surface_index * 3;
+        let rotation_base = first_surface_index * 9;
+        if origin_base + 2 >= packed_meta.row_origins.len()
+            || rotation_base + 8 >= packed_meta.row_rots.len()
+        {
+            return None;
+        }
+        let origin = [
+            packed_meta.row_origins[origin_base],
+            packed_meta.row_origins[origin_base + 1],
+            packed_meta.row_origins[origin_base + 2],
+        ];
+        let axis_u = normalize3(
+            packed_meta.row_rots[rotation_base],
+            packed_meta.row_rots[rotation_base + 3],
+            packed_meta.row_rots[rotation_base + 6],
+        );
+        let axis_v = normalize3(
+            packed_meta.row_rots[rotation_base + 1],
+            packed_meta.row_rots[rotation_base + 4],
+            packed_meta.row_rots[rotation_base + 7],
+        );
+        let axis_w = normalize3(
+            packed_meta.row_rots[rotation_base + 2],
+            packed_meta.row_rots[rotation_base + 5],
+            packed_meta.row_rots[rotation_base + 8],
+        );
+        let center = [
+            origin[0] + axis_w[0] * position,
+            origin[1] + axis_w[1] * position,
+            origin[2] + axis_w[2] * position,
+        ];
+        Some((center, axis_u, axis_v, axis_w))
+    });
+    let entrance_coordinates = |ray: &[f64;6]| -> Option<(f64,f64)> {
+        if let Some((center, axis_u, axis_v, axis_w)) = entrance_pupil_geometry.as_ref() {
+            let denominator = ray[3] * axis_w[0] + ray[4] * axis_w[1] + ray[5] * axis_w[2];
+            if denominator.abs() > 1.0e-12 {
+                let distance = ((center[0] - ray[0]) * axis_w[0]
+                    + (center[1] - ray[1]) * axis_w[1]
+                    + (center[2] - ray[2]) * axis_w[2])
+                    / denominator;
+                let pupil_point = [
+                    ray[0] + ray[3] * distance,
+                    ray[1] + ray[4] * distance,
+                    ray[2] + ray[5] * distance,
+                ];
+                let relative = [
+                    pupil_point[0] - center[0],
+                    pupil_point[1] - center[1],
+                    pupil_point[2] - center[2],
+                ];
+                let (center_u, center_v) = transmitted_pupil_center_uv.unwrap_or((0.0, 0.0));
+                let normalization_radius = if requested_pupil_radius.is_some() {
+                    entrance_radius
+                } else {
+                    effective_sampling_radius
+                };
+                let effective_relative_x =
+                    relative[0] * axis_u[0] + relative[1] * axis_u[1] + relative[2] * axis_u[2]
+                        - center_u * effective_sampling_radius;
+                let effective_relative_y =
+                    relative[0] * axis_v[0] + relative[1] * axis_v[1] + relative[2] * axis_v[2]
+                        - center_v * effective_sampling_radius;
+                let coordinate_x = effective_relative_x / normalization_radius;
+                let coordinate_y = effective_relative_y / normalization_radius;
+                if coordinate_x.is_finite() && coordinate_y.is_finite() {
+                    return Some((coordinate_x, coordinate_y));
+                }
+            }
+        }
+        None
+    };
+    let reference_pair = |marginal_reference_state: Option<&[f64;8]>| {
+        match (
+            marginal_reference_state,
+            selected_reference_geometry.as_ref(),
+            chief_reference_sphere_opl,
+        ) {
+            (
+                Some(state),
+                Some((center, radius, image_side_direction)),
+                Some(chief_reference_opl),
+            ) => optical_path_to_reference_sphere(
+                state,
+                *center,
+                *radius,
+                *image_side_direction,
+                reference_image_space_n,
+                &sphere_intersection,
+                &optical_path_sign,
+            )
+            .map(|marginal_reference_opl| (chief_reference_opl, marginal_reference_opl)),
+            _ => None,
+        }
+    };
+    let selected_image_point = match chief_image_point_mode.as_str() {
+            "paraxial-image-point" => Some(paraxial_image_point),
+            "sagittal-best-focus-point" => sagittal_best_focus_point.or(Some(paraxial_image_point)),
+            "tangential-best-focus-point" => tangential_best_focus_point.or(Some(paraxial_image_point)),
+            "tan-sag-mid-focus-point" => tan_sag_mid_focus_point.or(Some(paraxial_image_point)),
+            "rms-wavefront-best-focus-point" => rms_best_focus_point.or(Some(paraxial_image_point)),
+            "circle-of-least-confusion-point" => tan_sag_mid_focus_point.or(Some(paraxial_image_point)),
+            "defocus-zero-reference-point" => rms_best_focus_point.or(Some(paraxial_image_point)),
+            "weighted-tan-sag-focus-point" => weighted_tan_sag_focus_point.or(Some(paraxial_image_point)),
+            "per-wavelength-best-focus-point" => rms_best_focus_point.or(Some(paraxial_image_point)),
+            "target-surface-center" => Some(target_surface_origin),
+            _ => Some(chief_image_point),
+        };
+    #[cfg(feature="native-rayon")]
+    if let Some(job) = _scalar {
+        let denominator = if opd_wave_normalization == "trace" { wavelength_um } else { opd_reference_wavelength_um };
+        let result = opd_scalar::evaluate(
+            job, grid_size, pupil_grid_sampling == "cell-centered",
+            opd_display_mode.eq_ignore_ascii_case("pistonTiltRemoved"), optalix_reference,
+            packed_target, target_surface_index, stop_surface_index, object_space_n,
+            |u,v| build_marginal_ray(u,v,effective_sampling_radius,
+                sample_ray_launch_origin.unwrap_or(effective_emission_origin)),
+            |x,y,ray,(hit,previous)| {
+                if (hit[0] - 1.).abs() > f64::EPSILON || !hit[1].is_finite() { return Ok(None); }
+                let (waves,reference_um) = if let Some(plane) = &afocal_plane {
+                    let Some(state) = previous else {return Ok(None)};
+                    let Some((distance,_,_)) = plane.project([hit[2],hit[3],hit[4]],[state[5],state[6],state[7]])
+                        else {return Ok(None)};
+                    let incident = if use_infinite_mode {
+                        let delta = std::array::from_fn(|k| ray[k]-chief_start_dir[k]);
+                        1000. * object_space_n * afocal::dot(delta, infinite_direction)
+                    } else { 0. };
+                    let corrected = chief_opl - hit[1] - incident + 1000.*image_space_n*(afocal_chief_distance-distance);
+                    (corrected / denominator, Some(corrected))
+                } else {
+                    let state = if reference_sphere_evaluation_surface == "target" {
+                        previous.map(|p| [1.,hit[1],hit[2],hit[3],hit[4],p[5],p[6],p[7]])
+                    } else { previous };
+                    let corrected = reference_pair(state.as_ref()).map(|(a,b)| a-b);
+                    if real_pupil && corrected.is_none() {
+                        return Err(format!("EXIT_PUPIL_SPHERE_MISS / Ray ({x},{y}) missed the reference sphere"));
+                    }
+                    (reference_opd_sign * corrected.unwrap_or(chief_opl - hit[1]) / denominator, corrected)
+                };
+                if !waves.is_finite() {return Ok(None);}
+                let (x,y) = entrance_coordinates(&ray).unwrap_or_else(|| {
+                    let grid = |i| 2.*i as f64 / (grid_size-1) as f64 - 1.;
+                    (grid(x),grid(y))
+                });
+                Ok(Some(opd_scalar::Sample { x,y,waves,reference_um }))
+            },
+        )?;
+        if real_pupil && result.corrected != result.valid {
+            return Err("EXIT_PUPIL_EMPTY / No complete set of corrected rays".into());
+        }
+        return Ok(serde_json::json!({
+            "backend":"native-rust:opd-rms",
+            "rmsWaves":result.rms, "gridSize":grid_size, "displayFit":result.fit,
+            "sampleCount":if reference_mode == "exit-pupil" { result.valid } else { result.requested },
+            "hitCount":result.valid, "referenceCorrectedSampleCount":result.corrected,
+            "referenceOpdRmsUm":result.reference_rms, "wavelengthUm":wavelength_um,
+            "targetSurface":target_surface_index,"stopSurface":stop_surface_index,
+            "requestedObjectIndex":requested_object_index,"usedObjectIndex":used_object_index,
+            "effectivePupilRadiusMm":effective_sampling_radius, "pupilSamplingMode":effective_pupil_sampling_mode,
+            "chiefReferenceMode":chief_reference_mode,"selectedImagePoint":selected_image_point,
+            "referenceMode":reference_mode,"referenceSphereWavelengthUsed":reference_sphere_wavelength_used,
+            "exitPupil":exit_pupil, "afocalPlane":afocal_plane,"imageSpaceIndex":image_space_n,
+            "referenceSphereRadiusMm":selected_reference_geometry.as_ref().map(|(_,radius,_)| *radius),
+            "referenceSphereCenter":selected_reference_geometry.as_ref().map(|(p,_,_)| *p),
+            "chiefImagePoint":chief_image_point, "selectedImagePointMode":chief_image_point_mode,
+            "message": if use_infinite_mode && effective_pupil_sampling_mode=="entrance" &&
+                result.valid as f64 / (result.requested as f64) < 0.35 {
+                "Native Rust OPD RMS (sparse entrance OPD samples)"
+            } else { "Native Rust OPD RMS" }
+        }));
+    }
     let mut sample_count = 0usize;
     let mut hit_count = 0usize;
     let mut reference_corrected_sample_count = 0usize;
@@ -12888,44 +13081,6 @@ fn run_native_opd_map_value_with_rows(
         }
     }
     let mut opd_term_samples = Vec::new();
-    let entrance_pupil_geometry = requested_entrance_pupil_position.and_then(|position| {
-        let first_surface_index = rows
-            .iter()
-            .position(|row| !is_coord_trans_row(row) && !is_object_row(row) && !is_gap_row(row))?;
-        let origin_base = first_surface_index * 3;
-        let rotation_base = first_surface_index * 9;
-        if origin_base + 2 >= packed_meta.row_origins.len()
-            || rotation_base + 8 >= packed_meta.row_rots.len()
-        {
-            return None;
-        }
-        let origin = [
-            packed_meta.row_origins[origin_base],
-            packed_meta.row_origins[origin_base + 1],
-            packed_meta.row_origins[origin_base + 2],
-        ];
-        let axis_u = normalize3(
-            packed_meta.row_rots[rotation_base],
-            packed_meta.row_rots[rotation_base + 3],
-            packed_meta.row_rots[rotation_base + 6],
-        );
-        let axis_v = normalize3(
-            packed_meta.row_rots[rotation_base + 1],
-            packed_meta.row_rots[rotation_base + 4],
-            packed_meta.row_rots[rotation_base + 7],
-        );
-        let axis_w = normalize3(
-            packed_meta.row_rots[rotation_base + 2],
-            packed_meta.row_rots[rotation_base + 5],
-            packed_meta.row_rots[rotation_base + 8],
-        );
-        let center = [
-            origin[0] + axis_w[0] * position,
-            origin[1] + axis_w[1] * position,
-            origin[2] + axis_w[2] * position,
-        ];
-        Some((center, axis_u, axis_v, axis_w))
-    });
     let mut entrance_coordinate_x_grid = vec![vec![None::<f64>; grid_size]; grid_size];
     let mut entrance_coordinate_y_grid = vec![vec![None::<f64>; grid_size]; grid_size];
 
@@ -12958,42 +13113,9 @@ fn run_native_opd_map_value_with_rows(
                     sample_ray_launch_origin.unwrap_or(effective_emission_origin)) else {continue;};
                 ray
             };
-            if let Some((center, axis_u, axis_v, axis_w)) = entrance_pupil_geometry.as_ref() {
-                let denominator = ray[3] * axis_w[0] + ray[4] * axis_w[1] + ray[5] * axis_w[2];
-                if denominator.abs() > 1.0e-12 {
-                    let distance = ((center[0] - ray[0]) * axis_w[0]
-                        + (center[1] - ray[1]) * axis_w[1]
-                        + (center[2] - ray[2]) * axis_w[2])
-                        / denominator;
-                    let pupil_point = [
-                        ray[0] + ray[3] * distance,
-                        ray[1] + ray[4] * distance,
-                        ray[2] + ray[5] * distance,
-                    ];
-                    let relative = [
-                        pupil_point[0] - center[0],
-                        pupil_point[1] - center[1],
-                        pupil_point[2] - center[2],
-                    ];
-                    let (center_u, center_v) = transmitted_pupil_center_uv.unwrap_or((0.0, 0.0));
-                    let normalization_radius = if requested_pupil_radius.is_some() {
-                        entrance_radius
-                    } else {
-                        effective_sampling_radius
-                    };
-                    let effective_relative_x =
-                        relative[0] * axis_u[0] + relative[1] * axis_u[1] + relative[2] * axis_u[2]
-                            - center_u * effective_sampling_radius;
-                    let effective_relative_y =
-                        relative[0] * axis_v[0] + relative[1] * axis_v[1] + relative[2] * axis_v[2]
-                            - center_v * effective_sampling_radius;
-                    let coordinate_x = effective_relative_x / normalization_radius;
-                    let coordinate_y = effective_relative_y / normalization_radius;
-                    if coordinate_x.is_finite() && coordinate_y.is_finite() {
-                        entrance_coordinate_x_grid[y][x] = Some(coordinate_x);
-                        entrance_coordinate_y_grid[y][x] = Some(coordinate_y);
-                    }
-                }
+            if let Some((cx,cy)) = entrance_coordinates(&ray) {
+                entrance_coordinate_x_grid[y][x] = Some(cx);
+                entrance_coordinate_y_grid[y][x] = Some(cy);
             }
             let mut trace_checkpoints = OpdTraceCheckpoints::new(
                 first_optical_surface_index,
@@ -13216,27 +13338,7 @@ fn run_native_opd_map_value_with_rows(
                     image_plane_reference_sample_count += 1;
                 }
             }
-            let corrected_opl_pair = match (
-                marginal_reference_state.as_ref(),
-                selected_reference_geometry.as_ref(),
-                chief_reference_sphere_opl,
-            ) {
-                (
-                    Some(state),
-                    Some((center, radius, image_side_direction)),
-                    Some(chief_reference_opl),
-                ) => optical_path_to_reference_sphere(
-                    state,
-                    *center,
-                    *radius,
-                    *image_side_direction,
-                    reference_image_space_n,
-                    &sphere_intersection,
-                    &optical_path_sign,
-                )
-                .map(|marginal_reference_opl| (chief_reference_opl, marginal_reference_opl)),
-                _ => None,
-            };
+            let corrected_opl_pair = reference_pair(marginal_reference_state);
             let has_reference_sphere_opd = corrected_opl_pair.is_some();
             if real_pupil && !has_reference_sphere_opd {
                 return Err(format!("EXIT_PUPIL_SPHERE_MISS / Ray ({x},{y}) missed the reference sphere"));
@@ -13870,19 +13972,7 @@ fn run_native_opd_map_value_with_rows(
         "tangentialBestFocusPoint": tangential_best_focus_point,
         "rmsBestFocusPoint": rms_best_focus_point,
         "rmsBestFocusDiagnostics": rms_best_focus_diagnostics,
-        "selectedImagePoint": match chief_image_point_mode.as_str() {
-            "paraxial-image-point" => Some(paraxial_image_point),
-            "sagittal-best-focus-point" => sagittal_best_focus_point.or(Some(paraxial_image_point)),
-            "tangential-best-focus-point" => tangential_best_focus_point.or(Some(paraxial_image_point)),
-            "tan-sag-mid-focus-point" => tan_sag_mid_focus_point.or(Some(paraxial_image_point)),
-            "rms-wavefront-best-focus-point" => rms_best_focus_point.or(Some(paraxial_image_point)),
-            "circle-of-least-confusion-point" => tan_sag_mid_focus_point.or(Some(paraxial_image_point)),
-            "defocus-zero-reference-point" => rms_best_focus_point.or(Some(paraxial_image_point)),
-            "weighted-tan-sag-focus-point" => weighted_tan_sag_focus_point.or(Some(paraxial_image_point)),
-            "per-wavelength-best-focus-point" => rms_best_focus_point.or(Some(paraxial_image_point)),
-            "target-surface-center" => Some(target_surface_origin),
-            _ => Some(chief_image_point),
-        },
+        "selectedImagePoint": selected_image_point,
         "selectedImagePointMode": chief_image_point_mode,
         "displayFit": display_fit,
         "wavefrontFit": wavefront_fit,

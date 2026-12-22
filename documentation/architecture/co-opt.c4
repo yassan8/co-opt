@@ -68,7 +68,41 @@ model {
     }
     component cli 'CLI（AI契約不要）' {
       technology 'Node.js 24'
-      description 'tools/cli/。モデルと条件を読み、JSONまたはCSV、終了コードを返す。'
+      description 'tools/cli/。モデルと条件を読みJSON・CSVを出力。Windows x64は波面RMSと最適化でNative Rust、Rayon、CubeCL／CUDAを選択可能。'
+    }
+    component cliEngine '07 Windows CLI の計算' {
+      technology 'Native Rust / Rayon / CubeCL'
+      description 'src-tauri/cli-engine/。CLIと同梱の子プロセス。光学計算、実行実績、CPUへの切り替えを担当する。'
+      source selectEngine 'CLIから方式を指定' {
+        description '未指定は従来のWASM。native はCPU、cuda はGPU併用、auto は同梱エンジンを優先。threads は1〜64。'
+      }
+      task prepare '共通APIとオフライン画面' {
+        description 'wavefront-rms は保存設計から直接実行。optimize はオフライン画面を使用。主光線の準備にはWASMも利用。'
+      }
+      verified pool 'RustとRayonの並列計算' {
+        description '同じ参照方式・照準条件を維持し、複数視野と瞳の行を並列処理。SLSQPは実行中の状態を保持する。'
+      }
+      verified cudaRays 'CubeCL／CUDAを選択' {
+        description '同軸球面・平面の波面追跡と対応するスポット照準・追跡・微分。GPU結果をCPUで抜き取り検証する。'
+      }
+      verified retry 'CPUによる再計算' {
+        description '開口境界や不安定な光線は個別に追跡。未対応の処方やドライバーエラー、照合失敗時は視野全体を計算。'
+      }
+      verified report '計算実績を出力' {
+        description 'execution にRayonの参加人数、CPUとGPUの処理件数、切り替え理由、SLSQPの呼び出し数。'
+      }
+      verified testCli '08 配布ZIPから確認' {
+        description '25視野のトリプレット。RMS差は10⁻⁸ λ以内で有効点数は一致。SLSQPの評価値、保存された視野・半径も検査。'
+      }
+      selectEngine -> prepare
+      prepare -> pool '標準入力と標準出力'
+      prepare -> report 'WASM'
+      pool -> cudaRays 'GPUを指定'
+      pool -> report 'CPU'
+      cudaRays -> retry '要再計算'
+      cudaRays -> report '採用'
+      retry -> report
+      report -> testCli
     }
     component mcp 'MCP（ローカル）' {
       description 'tools/mcp/。指定フォルダー内の保存設計をstdioで読み取り、共通APIを呼ぶ。'
@@ -1031,7 +1065,7 @@ model {
       description 'Windows x64とMac arm64でWebViewの計算とRust IPCのMTFを確認。'
     }
     task integration '07 CLI・MCP' {
-      description '配布ZIPを展開し、CLI・MCPで保存設計とオフライン画面の計算を確認。AI契約不要。'
+      description 'ZIPを展開し、CLI・MCPで保存設計とオフライン画面を確認。WindowsのCLIでは25視野の波面、CPU再計算、SLSQPを検査。'
     }
     task compare '08 同条件で比較' {
       description '入口ごとの結果、単位、サンプル数を照合。独立した基準値と実装間の一致を区別する。'
@@ -1072,7 +1106,7 @@ model {
   component audit '実装状況と不足点' {
     description '2026年12月19日。入口、計算、検証を分け、利用できる機能から次の課題をたどる。'
     verified access '07　CLI・MCPの9操作' {
-      description '保存設計の5操作、一覧、解析、最適化、連続操作。CLIはAI契約不要。MCPは同じ登録表からstdioで公開。'
+      description '保存設計の5操作、一覧、解析、最適化、連続操作。Windows CLIはNativeとGPUを選択可。MCPは既存のstdio。'
     }
     verified host '03・06　Native Rust' {
       description 'Windowsの24解析でNative Rust、うち5解析でRayonを観測。Tauriから直接実行。MCP中継は不要。'
@@ -1264,6 +1298,9 @@ model {
   current.gpu -> current.execution '照準採用数とFFTの方式'
   current.cli -> current.saved 'ファイルを読み取り'
   current.cli -> current.workspace '解析・最適化・連続操作'
+  current.cli -> current.cliEngine 'Windows x64で選択'
+  current.cliEngine -> current.gpu '対応する波面とスポット'
+  current.cliEngine -> current.execution '実行実績をJSONに記録'
   current.mcp -> current.workspace '同じ入力定義'
   current.workspace -> current.web '同梱版のコマンドAPI'
   current.web -> current.saved '設計と条件を入力'
@@ -1437,20 +1474,21 @@ views {
     rank same { current.cli, current.mcp, current.workspace }
     rank same { current.web, current.desktop, current.downloads }
     rank same { current.psf, current.saved }
-    rank same { current.wasm, current.rust, current.execution }
+    rank same { current.wasm, current.rust, current.cliEngine, current.execution }
     include user, codex, script, current.*
-    style current.cli, current.mcp, current.workspace, current.web, current.desktop, current.saved, current.downloads, current.psf, current.wasm, current.rust, current.gpu, current.execution, user, codex, script {
+    style current.cli, current.cliEngine, current.mcp, current.workspace, current.web, current.desktop, current.saved, current.downloads, current.psf, current.wasm, current.rust, current.gpu, current.execution, user, codex, script {
       textSize lg
       padding sm
     }
     style user, codex, script { color indigo }
-    style current.rust, current.wasm { color green }
+    style current.rust, current.wasm, current.cliEngine { color green }
     style current.execution { color slate }
     include current.saved with { navigateTo surfacePath }
     include current.web with { navigateTo phoneDesign }
     include current.psf with { navigateTo spectralPsf }
     include current.gpu with { navigateTo nativeFft }
     include current.execution with { navigateTo executionUi }
+    include current.cliEngine with { navigateTo windowsCli }
   }
   view phoneDesign of current.web {
     title '02・05・08｜スマホとPCで設計する'
@@ -1465,6 +1503,17 @@ views {
     }
     include evaluate with { navigateTo requirementPath }
     include proof with { navigateTo checks }
+  }
+  view windowsCli of current.cliEngine {
+    title '07｜Windows CLIの計算方式と実行実績'
+    description 'GPUの指定と使用を区別し、同じ処方と条件をCPUと照合する。'
+    autoLayout TopBottom 38 28
+    include *
+    style selectEngine, prepare, pool, cudaRays, retry, report, testCli {
+      textSize lg
+      padding sm
+    }
+    include testCli with { navigateTo checks }
   }
   view surfacePath of current.saved {
     title '02・05〜08｜保存設計から自由曲面を計算する'

@@ -63,6 +63,8 @@ jobs:
         env:
           COOPT_TAURI_TEST_MANIFEST: '1'
         run: node diagnostics/ci/rust.mjs src-tauri
+      - name: Test the CLI scalar engine and GPU fallback without a driver
+        run: cargo test --locked --manifest-path src-tauri/cli-engine/Cargo.toml
       - name: Keep developer profilers buildable outside the application bundle
         run: cargo check --locked --manifest-path src-tauri/Cargo.toml --example optimizer_profile --example spot_batch_profile
 

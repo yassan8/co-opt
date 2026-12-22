@@ -3970,6 +3970,7 @@ export async function runNativeOpdMap(
 
 export async function runNativeOpdRmsWaves(
   payload: NativeOpdRmsWavesRequest,
+  scalarHost?: import('../../analysis/cli-engine').CliCall,
 ): Promise<NativeOpdRmsWavesResponse> {
   await prepareVersionedTrace(payload);
   const normalizedPayload: NativeOpdRmsWavesRequest = {
@@ -3980,6 +3981,39 @@ export async function runNativeOpdRmsWaves(
       : pickImageSurfaceIndexNativeLike(Array.isArray((payload as any)?.opticalSystemRows) ? (payload as any).opticalSystemRows : []),
   } as NativeOpdRmsWavesRequest;
   payload = normalizedPayload;
+  let directScalar: typeof scalarHost;
+  if (scalarHost) {
+    const mode = normalizedPayload.referenceMode;
+    const supported = !isIdealParaxialOnlyNativeOpdSystem(normalizedPayload.opticalSystemRows)
+      && ['pistonTiltRemoved','raw'].includes(String(payload.opdDisplayMode || 'pistonTiltRemoved'))
+      && Number(payload.gridSize ?? 129) <= 2049;
+    if (supported && (mode === 'real-exit-pupil' || mode === 'exit-pupil' || mode === 'afocal-image-space')) {
+      const {prepareScalar,scalarOpd} = await import('../../analysis/cli-engine');
+      const {request} = await prepareScalar(scalarHost,async ()=>{
+        const data=await prepareOpdInput(payload as NativeOpdMapRequest);
+        // Match runNativeOpdMap's first-use boundary before the next height solve.
+        await prepareRayKernels();
+        return data;
+      });
+      const out = await scalarOpd(scalarHost,request);
+      if (out.referenceMode !== mode || out.usedObjectIndex !== request.objectIndex ||
+          out.targetSurface !== request.surfaceIndex || Math.abs(out.wavelengthUm-request.wavelengthUm)>1e-12 ||
+          !Number.isFinite(out.rmsWaves) || !(out.hitCount>0)) throw Error('Invalid native scalar OPD response.');
+      if (mode==='real-exit-pupil' && (!Number.isFinite(out.exitPupil?.positionFromLastSurfaceMm)
+          || !(out.referenceSphereRadiusMm>0) || !['real-chief-ray','paraxial-limit'].includes(out.exitPupil.source))) {
+        throw Error('EXIT_PUPIL_UNAVAILABLE / Invalid native real exit pupil.');
+      }
+      if (mode==='afocal-image-space' && !out.afocalPlane) throw Error('Missing native afocal plane.');
+      for (const key of ['chiefImagePoint','referenceSphereCenter','selectedImagePoint']) {
+        if (out[key]!=null) out[key]=normalizeNativePoint(out[key]);
+        else delete out[key];
+      }
+      return {...out,rayonWorkersObserved:out.rayonWorkers};
+    }
+    // Keep the original direct-RMS launch and the caller's explicit radius.
+    if (supported && (mode === 'image-sphere' || mode === 'optalix-direct')) directScalar = scalarHost;
+    else await scalarHost({op:'fallback',kernel:'opd'});
+  }
   if (normalizedPayload.referenceMode === "real-exit-pupil" || normalizedPayload.referenceMode === "exit-pupil" || normalizedPayload.referenceMode === "afocal-image-space") {
     const mapResponse = await runNativeOpdMap(normalizedPayload as NativeOpdMapRequest);
     const displayGrid = Array.isArray(mapResponse.displayOpdGrid)
@@ -4140,7 +4174,7 @@ export async function runNativeOpdRmsWaves(
       );
     }
 
-    const wasmOutRaw = runNativeWasm(JSON.stringify({
+    const rmsRequest = {
       opticalSystemRows: rowsForWasm,
       referenceOpticalSystemRows: referenceRowsForWasm,
       sourceRows,
@@ -4179,9 +4213,17 @@ export async function runNativeOpdRmsWaves(
       referenceMode,
       referenceSphereGeometry: payload?.referenceSphereGeometry,
       opdDisplayMode,
-    }));
+    };
+    const wasmOutRaw = directScalar
+      ? await (await import('../../analysis/cli-engine')).scalarOpd(directScalar,rmsRequest)
+      : runNativeWasm(JSON.stringify(rmsRequest));
     const wasmOut = (typeof wasmOutRaw === "string") ? JSON.parse(wasmOutRaw) : wasmOutRaw;
+    if (directScalar && (wasmOut.referenceMode !== referenceMode || wasmOut.usedObjectIndex !== objectIndex ||
+        wasmOut.targetSurface !== targetSurface || Math.abs(wasmOut.wavelengthUm-wavelengthUm)>1e-12 ||
+        !(wasmOut.hitCount>0) || !Number.isFinite(wasmOut.rmsWaves))) throw Error('Invalid native scalar OPD response.');
     return clampIdealParaxialNativeOpdRmsResponse(opticalSystemRows, {
+      ...(directScalar ? {rayonWorkersObserved:wasmOut.rayonWorkers, accelerator:wasmOut.accelerator,
+        fallback:wasmOut.fallback,cudaRays:wasmOut.cudaRays,cpuRetriedRays:wasmOut.cpuRetriedRays} : {}),
       backend: String(wasmOut?.backend || kernelBackend('-native-api')),
       chiefReferenceMode: String(wasmOut?.chiefReferenceMode || ""),
       chiefRayLaunchOrigin: wasmOut?.chiefRayLaunchOrigin && typeof wasmOut.chiefRayLaunchOrigin === "object"
@@ -4322,10 +4364,10 @@ export async function runNativeOpdRmsWaves(
       rmsBestFocusDiagnostics: wasmOut?.rmsBestFocusDiagnostics && typeof wasmOut.rmsBestFocusDiagnostics === "object"
         ? wasmOut.rmsBestFocusDiagnostics
         : undefined,
-      selectedImagePoint: wasmOut?.selectedImagePoint && typeof wasmOut.selectedImagePoint === "object"
+      selectedImagePoint: !directScalar && wasmOut?.selectedImagePoint && typeof wasmOut.selectedImagePoint === "object"
         ? normalizeNativePoint(wasmOut.selectedImagePoint)
         : undefined,
-      selectedImagePointMode: typeof wasmOut?.selectedImagePointMode === "string"
+      selectedImagePointMode: !directScalar && typeof wasmOut?.selectedImagePointMode === "string"
         ? wasmOut.selectedImagePointMode
         : undefined,
       rmsWaves: Number(wasmOut?.rmsWaves),

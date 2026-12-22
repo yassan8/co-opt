@@ -9,6 +9,8 @@ import JSZip from 'jszip';
 import { build as buildSite } from 'vite';
 import { assetsFor } from '../../src/distribution/assets.mjs';
 import { platform, version, staging } from './settings.mjs';
+import { buildNativeCli } from './cli-native.mjs';
+import { rustNotices } from './rust-notices.mjs';
 
 assert.match(process.versions.node, /^24\./, 'Use an official Node.js 24 binary for the release');
 const win = process.platform === 'win32';
@@ -17,6 +19,14 @@ const kit = zip.folder('co-opt-cli-mcp');
 function add(name, bytes, executable = false) {
   assert.ok(bytes.length && !kit.file(name), name);
   kit.file(name, bytes, { unixPermissions: executable ? 0o100755 : 0o100644 });
+}
+
+if (win) {
+  add('runtime/co-opt-engine.exe', buildNativeCli(), true);
+  add('legal/native-rust.txt', rustNotices({cli:true, gpu:true}));
+}
+for (const name of ['native-triplet', 'native-wavefront', 'native-optimize']) {
+  add('examples/' + name + '.json', readFileSync('tests/fixtures/' + name + '.json'));
 }
 
 const { outputFiles, metafile } = await build({
@@ -141,6 +151,20 @@ add('README.txt', [
   'analyze、optimize、workflow はインストール済みのEdge、Chrome、Playwright Chromiumのいずれかをオフラインで使います。',
   'The workspace uses a local sandboxed Edge, Chrome or Playwright Chromium in offline mode. Other commands need no browser.',
   run + ' analyze --model examples/model.json --conditions examples/psf.json --out psf.csv',
+  ...(win ? [
+    '',
+    'Windows x64 では --engine native でCPU並列、--engine cuda で対応する光線をGPUに送ります。',
+    '未指定時は従来どおりWASMです。GPUが利用できないときはCPUで再計算します。',
+    'Use --engine native for CPU, cuda for a GPU attempt with CPU fallback, wasm for comparison.',
+    'The engine uses one Rayon pool per command. Start with --threads 8 and compare with 1.',
+    run + ' inspect --model examples/native-triplet.json',
+    run + ' wavefront-rms --model examples/native-triplet.json --conditions examples/native-wavefront.json --engine native --threads 8 --out cpu.json',
+    run + ' wavefront-rms --model examples/native-triplet.json --conditions examples/native-wavefront.json --engine cuda --threads 8 --out gpu.json',
+    run + ' optimize --model examples/native-triplet.json --conditions examples/native-optimize.json --engine native --threads 8 --out optimized.json',
+    'JSONのexecutionで実績を確認します。threads は設定値、rayonWorkersObserved は1バッチで実際に参加した最大人数です。',
+    'Check execution.cuda, wavefront.cudaRays, slsqpSteps and fallbacks in the output JSON.',
+    'https://github.com/yassan8/co-opt/blob/main/documentation/architecture/cli-native.md',
+  ] : []),
   '',
   '出力先には新しいファイルを指定します。条件はこのサンプル専用です。自分の設計では波長、視野、像高、焦点距離、波面基準を確認してください。',
   'Use new output files. Review wavelengths, fields, image heights, focal lengths and wavefront references before using other models.',

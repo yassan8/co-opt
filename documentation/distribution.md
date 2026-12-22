@@ -18,7 +18,7 @@
 ## 自動で確認する内容
 
 - [CI](../.github/workflows/ci.yml)でRustと型、共通API、LikeC4、[光学の回帰試験](../diagnostics/ci/README.md)を検査する。WebとDesktop、CLI・MCPには同じ実行のWASMを渡す。
-- [各OSのビルド](../.github/workflows/desktop.yml)で、Tauriの画面とRust IPC、パッケージ内の実行形式とアーキテクチャを検査する。CLI・MCPはNode.js 24を同梱し、ZIPを展開してコマンドとstdio通信を試験する。環境にインストール済みのAIクライアントや有料のAPIは使わない。
+- [各OSのビルド](../.github/workflows/desktop.yml)で、Tauriの画面とRust IPC、パッケージ内の実行形式とアーキテクチャを検査する。CLI・MCPはNode.js 24を同梱し、ZIPを展開してコマンドとstdio通信を試験する。[Windows x64のCLI](architecture/cli-native.md)はRust実行ファイルと依存物の許諾文を同梱し、25視野の波面RMS、GPUを使えない場合のCPU計算、SLSQPの採択値まで検査する。GPUを実際に使ったかはCUDA対応実機で別に確認する。環境にインストール済みのAIクライアントや有料のAPIは使わない。
 - [配布物の照合](../scripts/release/manifest.mjs)で両OSの版、コミット、光学エンジン、ファイル名、サイズ、SHA-256を確認する。同じワークフローの同じ実行回からだけ集める。再実行時は「Re-run all jobs」で全体をやり直す。
 - [配布画面](https://yassan8.github.io/co-opt/download/?lang=ja)はGitHub Releasesの最新安定版を参照し、必要な配布物の名前・URL・ハッシュを確認する。正式版がないときはWebとソースからの手順を案内する。
 

@@ -1,3 +1,4 @@
+import { cliKernel, cliSlsqp } from '../src/analysis/cli-engine';
 import { preloadRustRayTracingWasm } from '../rust-wasm/ts/raytracing/rust-raytracing-wasm';
 import { currentExecution } from '../src/shared/execution';
 
@@ -78,11 +79,13 @@ export async function runSlsqp(options: Options) {
     if (!Kernel) throw Error('Rust SLSQP unavailable. co-opt を最新版に更新して再読み込みしてください。');
     if (!rows.length) throw Error('SLSQP: 有効な評価・制約がありません。 / No active operands.');
     const owner = currentExecution();
-    const engine = api?.native ? 'native-rust' : 'rust-wasm';
+    const host = cliKernel();
+    const engine = host || api?.native ? 'native-rust' : 'rust-wasm';
     const eq = rows.filter(r => r.kind === 'equality').length;
     const box = Float64Array.from(bounds.flatMap(b => [b?.min ?? -Infinity, b?.max ?? Infinity]));
-    const state = new Kernel(Float64Array.from(x), box, Float64Array.from(scales),
-        eq, Math.min(iterations, 0x7fffffff), 1e-11);
+    const limit = Math.min(iterations, 0x7fffffff);
+    const state = host ? await cliSlsqp(host,x,box,scales,eq,limit,1e-11) :
+        new Kernel(Float64Array.from(x), box, Float64Array.from(scales),eq,limit,1e-11);
     let mode = 11, iteration = 0, accepted = 0, evaluations = 0, backtracks = 0, restorations = 0, invalid = 0;
     let first: Sample | null = null, best: Sample | null = null, trial: Sample | null = null;
     const empty = new Float64Array(0);
@@ -108,7 +111,7 @@ export async function runSlsqp(options: Options) {
         let input = encode(first);
         while (true) {
             if (stopped()) { mode = 12; break; }
-            const reply = state.advance(input);
+            const reply = await state.advance(input);
             [mode, iteration, accepted, evaluations, backtracks, restorations, invalid] = reply;
             if (evaluations === 1) owner?.add({stage: 'Solver', engine});
             if (mode >= 0 && mode !== 1) break;
@@ -132,7 +135,7 @@ export async function runSlsqp(options: Options) {
             let point: Sample = last;
             const violation = (p: Sample) => p.evaluation.constraints.reduce((v,c) => v + Math.max(0,c),0);
             for (let i = 0; i < (mode === 9 ? 8 : 3) && !stopped(); i++) {
-                const candidate = Array.from(state.refine(Float64Array.from(point.x), encode(point)));
+                const candidate = Array.from(await state.refine(Float64Array.from(point.x), encode(point)));
                 if (!candidate.length || candidate.every((v,j) => v === point.x[j])) break;
                 refinements++;
                 const sample = slsqpSample(rows, candidate, await evaluate(candidate, true));
@@ -152,7 +155,7 @@ export async function runSlsqp(options: Options) {
         if (!(error as {__cooptStop?: boolean})?.__cooptStop) throw error;
         mode = 12;
     } finally {
-        state.free();
+        await state.free();
     }
     return {
         first, best: best as Sample | null,

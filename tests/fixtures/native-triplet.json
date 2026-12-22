@@ -1,0 +1,129 @@
+{
+  "configurations": {
+    "activeConfigId": 1,
+    "configurations": [
+      {
+        "id": 1,
+        "name": "Triplet 25 fields",
+        "schemaVersion": "0.1",
+        "systemData": {"referenceFocalLength":"","paraxialWorkingFNumber":4.599999999999999,"entrancePupilDiameterMm":10.880434780570054,"opdReferenceMode":"real-exit-pupil"},
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {"id":1,"wavelength":0.4861327,"weight":1,"primary":"","angle":0},
+              {"id":2,"wavelength":0.5875618,"weight":1,"primary":"Primary Wavelength","angle":0},
+              {"id":3,"wavelength":0.6562725,"weight":1,"primary":"","angle":0}
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {"id":1,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":0},
+              {"id":2,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":0.5},
+              {"id":3,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":1},
+              {"id":4,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":1.5},
+              {"id":5,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":2},
+              {"id":6,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":2.5},
+              {"id":7,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":3},
+              {"id":8,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":3.5},
+              {"id":9,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":4},
+              {"id":10,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":4.5},
+              {"id":11,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":5},
+              {"id":12,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":5.5},
+              {"id":13,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":6},
+              {"id":14,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":6.5},
+              {"id":15,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":7},
+              {"id":16,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":7.5},
+              {"id":17,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":8},
+              {"id":18,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":8.5},
+              {"id":19,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":9},
+              {"id":20,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":9.5},
+              {"id":21,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":10},
+              {"id":22,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":10.5},
+              {"id":23,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":11},
+              {"id":24,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":11.5},
+              {"id":25,"enabled":true,"position":"Angle","xHeightAngle":0,"yHeightAngle":12}
+            ]
+          }
+        ],
+        "opticalSubsystems": [
+          {
+            "id": "sequential",
+            "name": "クック型トリプレット",
+            "source": "rows",
+            "pathId": "main",
+            "visible": true,
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ],
+            "rows": [
+              {"id":0,"object type":"Object","surfType":"Spherical","radius":"INF","thickness":"INF","material":"AIR","semidia":15,"apertureShape":"Circular","configurationSurfaceId":"triplet-s0","conic":0,"comment":"無限遠物体"},
+              {
+                "id": 1,
+                "object type": "",
+                "surfType": "Spherical",
+                "radius": 22.748,
+                "thickness": 5.639,
+                "material": "N-BK7",
+                "semidia": 9,
+                "apertureShape": "Circular",
+                "configurationSurfaceId": "triplet-s1",
+                "conic": 0,
+                "comment": "正レンズ・前面",
+                "lensCellControls": {
+                  "radius": {"mode":"V"}
+                }
+              },
+              {"id":2,"object type":"","surfType":"Spherical","radius":-84.25,"thickness":5.17,"material":"AIR","semidia":9,"apertureShape":"Circular","configurationSurfaceId":"triplet-s2","conic":0,"comment":"正レンズ・後面"},
+              {"id":3,"object type":"","surfType":"Spherical","radius":-24.01,"thickness":3.5,"material":"N-F2","semidia":8,"apertureShape":"Circular","configurationSurfaceId":"triplet-s3","conic":0,"comment":"負レンズ・前面"},
+              {"id":4,"object type":"","surfType":"Spherical","radius":31.07,"thickness":2.17,"material":"AIR","semidia":8,"apertureShape":"Circular","configurationSurfaceId":"triplet-s4","conic":0,"comment":"負レンズ・後面"},
+              {"id":5,"object type":"Stop","surfType":"Spherical","radius":"INF","thickness":2.6,"material":"AIR","semidia":4.15,"apertureShape":"Circular","configurationSurfaceId":"triplet-s5","conic":0,"comment":"絞り"},
+              {"id":6,"object type":"","surfType":"Spherical","radius":54.78,"thickness":5.15,"material":"N-BK7","semidia":8,"apertureShape":"Circular","configurationSurfaceId":"triplet-s6","conic":0,"comment":"後群正レンズ・前面"},
+              {"id":7,"object type":"","surfType":"Spherical","radius":-21.02,"thickness":38.77,"material":"AIR","semidia":8,"apertureShape":"Circular","configurationSurfaceId":"triplet-s7","conic":0,"comment":"後群正レンズ・後面"},
+              {"id":8,"object type":"Image","surfType":"Spherical","radius":"INF","thickness":0,"material":"AIR","semidia":21.633,"apertureShape":"Circular","configurationSurfaceId":"triplet-s8","conic":0,"comment":"像面"}
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "systemRequirements": [
+    {"enabled":true,"id":1,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"1","param3":"65"},
+    {"enabled":true,"id":2,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"2","param3":"65"},
+    {"enabled":true,"id":3,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"3","param3":"65"},
+    {"enabled":true,"id":4,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"4","param3":"65"},
+    {"enabled":true,"id":5,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"5","param3":"65"},
+    {"enabled":true,"id":6,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"6","param3":"65"},
+    {"enabled":true,"id":7,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"7","param3":"65"},
+    {"enabled":true,"id":8,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"8","param3":"65"},
+    {"enabled":true,"id":9,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"9","param3":"65"},
+    {"enabled":true,"id":10,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"10","param3":"65"},
+    {"enabled":true,"id":11,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"11","param3":"65"},
+    {"enabled":true,"id":12,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"12","param3":"65"},
+    {"enabled":true,"id":13,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"13","param3":"65"},
+    {"enabled":true,"id":14,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"14","param3":"65"},
+    {"enabled":true,"id":15,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"15","param3":"65"},
+    {"enabled":true,"id":16,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"16","param3":"65"},
+    {"enabled":true,"id":17,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"17","param3":"65"},
+    {"enabled":true,"id":18,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"18","param3":"65"},
+    {"enabled":true,"id":19,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"19","param3":"65"},
+    {"enabled":true,"id":20,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"20","param3":"65"},
+    {"enabled":true,"id":21,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"21","param3":"65"},
+    {"enabled":true,"id":22,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"22","param3":"65"},
+    {"enabled":true,"id":23,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"23","param3":"65"},
+    {"enabled":true,"id":24,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"24","param3":"65"},
+    {"enabled":true,"id":25,"configId":1,"op":"=","target":0,"tol":0,"weight":1,"sqpRole":"objective","fieldScope":"DEFAULT","wavelengthScope":"DEFAULT","operand":"OPD_RMS_WAVES","param1":"2","param2":"25","param3":"65"}
+  ]
+}

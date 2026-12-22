@@ -72,10 +72,17 @@ async function execute({ job, detail, includeModel }) {
   return reply;
 }
 
-export async function runWorkspace(op,model,identity,conditions,external) {
+export async function runWorkspace(op,model,identity,conditions,external,nativeCall) {
   const steps = workspaceJob(op,conditions);
   const timeoutMs = conditions.timeoutMs ?? 180000;
   return withOfflinePage(async (page,browser)=>{
+    if (nativeCall) await page.exposeBinding('__cooptNumerics',({frame},packet)=>{
+      const main = page.mainFrame();
+      const allowed = main.url()===site+'/index.html' && (frame===main ||
+        (frame.parentFrame()===main && frame.url()===site+'/index.html?coopt_optimize_window=1&coopt_command_view=1'));
+      if (!allowed) throw Error('Unexpected CLI workspace origin.');
+      return nativeCall(packet);
+    });
     const job = { ...steps,model,timeoutMs };
     const response = await page.evaluate(execute,{ job,detail:conditions.detail,includeModel:conditions.includeModel });
     const session = { runtime:'offline-web',browser:browser.version() };

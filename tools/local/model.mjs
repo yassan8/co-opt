@@ -69,7 +69,7 @@ export async function runLocal(op, file, conditions, options = {}) {
   if (definition.workspace && !versioned) {
     const input=definition.conditions.parse(conditions);
     const { runWorkspace }=await import('./workspace.mjs');
-    return runWorkspace(op,model,identity,input,options.signal);
+    return runWorkspace(op,model,identity,input,options.signal,options.nativeCall);
   }
   const { runSavedAnalysis } = await import('../../src/analysis/saved-design.mjs');
   return runSavedAnalysis({ op, model, conditions }, identity, options);

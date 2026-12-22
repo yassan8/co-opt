@@ -1,0 +1,9 @@
+{
+  "method": "slsqp",
+  "maxIterations": 3,
+  "grid": 32,
+  "autoDiff": false,
+  "detail": "full",
+  "includeModel": true,
+  "timeoutMs": 180000
+}

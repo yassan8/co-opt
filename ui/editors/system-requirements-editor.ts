@@ -1,3 +1,4 @@
+import { cliRmsRows } from '../../src/analysis/cli-engine';
 import { priorityWeight, requirementTableScore } from '../../optimization/requirement-score';
 import { withMeritContext } from '../../optimization/merit-context';
 /**
@@ -3835,6 +3836,11 @@ class SystemRequirementsEditor {
     const updates: any[] = [];
     const reqCurrentById = new Map<string, number>();
     const lensRevisions = new Map(live.map(row=>[String(row?.id),row?._lensEvaluationRevision]));
+    const nativeRms = cliRmsRows(live, (row,index)=>this._buildScopedOperandObjects(row,{
+      operand:row.operand, configId:this._normalizeConfigId(row.configId,systemConfig,activeConfigId),
+      __reqRowId:row.id, __reqRowIndex:index,
+      param1:row.param1, param2:row.param2, param3:row.param3, param4:row.param4, param5:row.param5
+    }), (scoped,report)=>editor.calculateOperandValueAsync(scoped,report));
     try {
     rows: for (let i = 0; i < live.length; i++) {
       if (revision !== this._projectRevision) break;
@@ -3910,7 +3916,9 @@ class SystemRequirementsEditor {
           blocked.set(i, n > 0 ? 'S'+n : String(issue.surfaceId));
         };
         const wavefront = ['OPD_RMS_WAVES','OPD_RMS_UM','ZERN_COEFF'].includes(operand);
-        const parallel = await editor.parallelSurfaceConditions?.(scopedOperands, capture);
+        const measurements = nativeRms && (operand==='OPD_RMS_WAVES'||operand==='OPD_RMS_UM')
+          ? await nativeRms(i,scopedOperands) : undefined;
+        const parallel = measurements ? undefined : await editor.parallelSurfaceConditions?.(scopedOperands, capture);
         if (!parallel) blocked.clear();
         for (const scoped of scopedOperands) {
           if (revision !== this._projectRevision) break rows;
@@ -3918,9 +3926,16 @@ class SystemRequirementsEditor {
           let opd: ConditionValue['opd'];
           let failure: string | undefined;
           try {
-            candidate = parallel ? parallel[cells.length] : typeof editor.calculateOperandValueAsync === 'function'
-              ? await editor.calculateOperandValueAsync(scoped, wavefront ? (meta: ConditionValue['opd']) => { opd = meta; } : undefined)
-              : editor.calculateOperandValue(scoped);
+            if (measurements) {
+              const reading = measurements[cells.length];
+              if ('error' in reading) throw reading.error;
+              candidate = reading.value;
+              opd = reading.opd;
+            } else {
+              candidate = parallel ? parallel[cells.length] : typeof editor.calculateOperandValueAsync === 'function'
+                ? await editor.calculateOperandValueAsync(scoped, wavefront ? (meta: ConditionValue['opd']) => { opd = meta; } : undefined)
+                : editor.calculateOperandValue(scoped);
+            }
           } catch (error) {
             capture(cells.length,error);
             if (wavefront) failure = error instanceof Error ? error.message : String(error);

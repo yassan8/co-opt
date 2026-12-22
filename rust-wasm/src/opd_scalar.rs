@@ -1,0 +1,268 @@
+//! Scalar OPD evaluation for local hosts. Chief ray, pupil geometry, reference
+//! and transmitted-ray tests come from the same solver that draws the map.
+//! Do not send millions of grid cells through a JavaScript or IPC boundary.
+#[path = "opd_device.rs"]
+mod device;
+use super::{solve_linear, PackedMeta};
+pub use device::Device;
+use rayon::prelude::*;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+
+#[derive(Default)]
+struct Workers {
+    seen: AtomicU64,
+    active: AtomicUsize,
+    peak: AtomicUsize,
+}
+
+pub(super) struct Job<'a> {
+    workers: &'a Workers,
+    device: Device,
+    gpu: std::sync::OnceLock<Result<(usize, usize), &'static str>>,
+    seen: AtomicU64,
+}
+
+impl Job<'_> {
+    fn work<R>(&self, f: impl FnOnce() -> R) -> R {
+        if let Some(index) = rayon::current_thread_index() {
+            let bit = 1u64.checked_shl(index as u32).unwrap_or(0);
+            self.seen.fetch_or(bit, Relaxed);
+            self.workers.seen.fetch_or(bit, Relaxed);
+        }
+        let now = self.workers.active.fetch_add(1, Relaxed) + 1;
+        self.workers.peak.fetch_max(now, Relaxed);
+        let result = f();
+        self.workers.active.fetch_sub(1, Relaxed);
+        result
+    }
+}
+
+/// Execute independent fields on the host pool. Failures stay attached to the
+/// original index. In particular, never treat a failed field as zero RMS.
+pub fn batch(requests: &[Value], device: Device) -> Result<Value, String> {
+    if requests.is_empty() || requests.len() > 64 || rayon::current_num_threads() > 64 {
+        return Err("Expected 1..64 fields and 1..64 workers".into());
+    }
+    let mut pixels = 0;
+    for request in requests {
+        let n = request["gridSize"].as_u64().ok_or("Missing pupil grid")?;
+        if !(17..=2049).contains(&n)
+            || !matches!(
+                request["referenceMode"].as_str(),
+                Some(
+                    "exit-pupil"
+                        | "real-exit-pupil"
+                        | "afocal-image-space"
+                        | "image-sphere"
+                        | "optalix-direct"
+                )
+            )
+            || !matches!(
+                request["opdDisplayMode"].as_str(),
+                Some("raw" | "pistonTiltRemoved")
+            )
+            || request.get("pupilTransfer").is_some()
+            || request.get("angularAnalysis").is_some()
+            || request["opticalSystemRows"]
+                .as_array()
+                .is_none_or(|r| r.is_empty() || r.len() > 4096)
+        {
+            return Err("Unsupported scalar wavefront request".into());
+        }
+        pixels += n * n;
+    }
+    // Bound simultaneous grids independently of requested CPU concurrency.
+    if pixels > 8_500_000 {
+        return Err("Scalar pupil batch too large".into());
+    }
+    let workers = Workers::default();
+    let results: Vec<_> = requests
+        .par_iter()
+        .map(|req| {
+            let job = Job {
+                workers: &workers,
+                device,
+                gpu: Default::default(),
+                seen: AtomicU64::new(0),
+            };
+            let result = super::run_opd_internal(req, None, None, None, Some(&job));
+            match result {
+                Ok(mut data) => {
+                    match job.gpu.get() {
+                        Some(Ok((rays, retries))) => {
+                            data["accelerator"] = json!("cubecl-cuda");
+                            data["cudaRays"] = json!(rays);
+                            data["cpuRetriedRays"] = json!(retries);
+                        }
+                        Some(Err(reason)) => data["fallback"] = json!(reason),
+                        None => {}
+                    }
+                    data["rayonWorkers"] = json!(job.seen.load(Relaxed).count_ones());
+                    data
+                }
+                Err(error) => json!({"error":error}),
+            }
+        })
+        .collect();
+    Ok(json!({
+        "results": results, "workers": workers.seen.load(Relaxed).count_ones(),
+        "peak": workers.peak.load(Relaxed), "threads": rayon::current_num_threads(),
+    }))
+}
+
+pub(super) type Ray = [f64; 6];
+pub(super) type State = [f64; 8];
+pub(super) type Hit = ([f64; 5], Option<State>);
+
+#[derive(Clone, Copy)]
+pub(super) struct Sample {
+    pub x: f64,
+    pub y: f64,
+    pub waves: f64,
+    pub reference_um: Option<f64>,
+}
+
+pub(super) struct Reduction {
+    pub rms: f64,
+    pub requested: usize,
+    pub valid: usize,
+    pub corrected: usize,
+    pub reference_rms: Option<f64>,
+    pub fit: Value,
+}
+
+// Reduction order is independent of scheduling, including the fit and
+// residual pass. Squaring the residuals avoids cancellation on nearly flat OPDs.
+fn reduce(
+    rows: Vec<Vec<Sample>>,
+    requested: usize,
+    tilt: bool,
+    piston: bool,
+) -> Result<Reduction, String> {
+    let mut normal = [[0.; 3]; 3];
+    let mut rhs = [0.; 3];
+    let mut corrected = 0;
+    let mut reference_sum = 0.;
+    let mut count = 0;
+    for sample in rows.iter().flatten() {
+        count += 1;
+        if let Some(um) = sample.reference_um {
+            corrected += 1;
+            reference_sum += um * um;
+        }
+        if tilt {
+            let basis = [1., sample.x, sample.y];
+            for i in 0..3 {
+                rhs[i] += basis[i] * sample.waves;
+                for j in 0..3 {
+                    normal[i][j] += basis[i] * basis[j];
+                }
+            }
+        }
+    }
+    if count == 0 {
+        return Err("No valid OPD samples".into());
+    }
+    let coeff = if tilt && count > 3 {
+        solve_linear(normal.iter().map(|r| r.to_vec()).collect(), rhs.to_vec())
+    } else {
+        None
+    };
+    let values = rows.iter().flatten().map(|s| match &coeff {
+        Some(c) => s.waves - (c[0] + c[1] * s.x + c[2] * s.y),
+        None => s.waves,
+    });
+    let rms = super::finite_opd_rms(values, piston).ok_or("No finite OPD samples")?;
+    if !rms.is_finite() {
+        return Err("Nonfinite wavefront RMS".into());
+    }
+    Ok(Reduction {
+        rms, requested, valid:count, corrected,
+        reference_rms: (corrected>0).then(||(reference_sum/corrected as f64).sqrt()),
+        fit: coeff.map(|c|json!({"sampleCount":count,"basis":"pistonTilt","piston":c[0],"tiltX":c[1],"tiltY":c[2]})).unwrap_or_default(),
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn evaluate(
+    job: &Job,
+    n: usize,
+    cells: bool,
+    tilt: bool,
+    piston: bool,
+    packed: &PackedMeta,
+    target: usize,
+    stop: usize,
+    object_n: f64,
+    launch: impl Fn(f64, f64) -> Option<Ray> + Sync,
+    finish: impl Fn(usize, usize, Ray, Hit) -> Result<Option<Sample>, String> + Sync,
+) -> Result<Reduction, String> {
+    let coordinate = |i: usize| {
+        if cells {
+            -1. + (2. * i as f64 + 1.) / n as f64
+        } else {
+            -1. + 2. * i as f64 / (n - 1) as f64
+        }
+    };
+    let trace = |ray: &Ray| {
+        let mut checks = super::OpdTraceCheckpoints::new(None, Some(stop), target.checked_sub(1));
+        let hit = super::trace_single_ray_hit_point_with_meta_core_impl(
+            ray,
+            target,
+            object_n,
+            &packed.row_meta,
+            &packed.row_params,
+            &packed.row_origins,
+            &packed.row_inv_rots,
+            &packed.row_rots,
+            packed.row_count,
+            Some(&mut checks),
+        );
+        (hit, checks.previous_state)
+    };
+    if !matches!(job.device, Device::Cpu) {
+        match device::evaluate(
+            job, n, packed, target, object_n, coordinate, &launch, &trace, &finish,
+        ) {
+            Ok(field) => {
+                let _ = job.gpu.set(Ok((field.gpu_rays, field.retries)));
+                return reduce(field.rows, field.requested, tilt, piston);
+            }
+            Err(reason) => {
+                let _ = job.gpu.set(Err(reason));
+            }
+        }
+    }
+    let rows = (0..n)
+        .into_par_iter()
+        .map(|y| {
+            job.work(|| {
+                let v = coordinate(y);
+                let mut row = Vec::with_capacity(n);
+                let mut requested = 0;
+                for x in 0..n {
+                    let u = coordinate(x);
+                    if u * u + v * v > 1.0 + 1e-9 {
+                        continue;
+                    }
+                    requested += 1;
+                    let Some(ray) = launch(u, v) else { continue };
+                    let hit = trace(&ray);
+                    if let Some(sample) = finish(x, y, ray, hit)? {
+                        row.push(sample);
+                    }
+                }
+                Ok::<_, String>((requested, row))
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut requested = 0;
+    let mut transmitted = Vec::with_capacity(n);
+    for row in rows {
+        let (pixels, samples) = row?;
+        requested += pixels;
+        transmitted.push(samples);
+    }
+    reduce(transmitted, requested, tilt, piston)
+}

@@ -3909,7 +3909,8 @@ class MeritFunctionEditor {
 
             const input=zernikeRequest(opticalSystemData,sourceRows,objectRows,objectIndex0,wavelengthUm,gridSize,
                 operand.__trialWavefrontSystem ?? wavefrontSystemData(operand.configId));
-            const opdResp=await ipcMod.runNativeOpdRmsWaves(input);
+            const {cliKernel}=await import('../../src/analysis/cli-engine');
+            const opdResp=await ipcMod.runNativeOpdRmsWaves(input,cliKernel());
             this.executionOwner?.response('Wavefront (OPD)', opdResp);
             reportReference(report, opdResp);
             const rmsWaves = opdResp?.rmsWaves;

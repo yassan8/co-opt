@@ -11,7 +11,7 @@ function table(op, data) {
     spectrumUnit: row.spectrum === 'source' ? 'source' : 'nm',
     documentSha256: data.model.documentSha256,
   }));
-  if (op === 'wavefront-rms') rows = data.results.map(({ model, conditions: c, rms, samples }) => ({
+  if (op === 'wavefront-rms') rows = data.results.map(({ model, conditions: c, rms, samples, diagnostics }) => ({
     configurationId: model.configurationId, field: c.field, wavelengthNm: c.wavelengthNm,
     rmsWaves: rms.value, rmsUm: rms.opticalPathRmsUm, gridSize: c.gridSize, validSamples: samples.valid,
     pupilRadiusMm: c.pupilRadiusMm, pupilSampling: c.pupilSampling, imageSurface: c.imageSurface,
@@ -27,6 +27,13 @@ function table(op, data) {
       pointMm:c.afocalPlane?.pointMm, normal:c.afocalPlane?.normal,
     }:{}),
     backend: c.backend, documentSha256: model.documentSha256,
+    ...(data.execution ? {
+      requestedEngine:data.execution.requested, threadLimit:data.execution.threads,
+      rayonWorkersObserved:diagnostics?.rayonWorkersObserved ?? 0, accelerator:diagnostics?.accelerator,
+      cudaRays:diagnostics?.cudaRays ?? 0, cpuRetriedRays:diagnostics?.cpuRetriedRays ?? 0,
+      fallback:diagnostics?.fallback ?? (data.execution.fallbacks['native-engine-unavailable'] ? 'native-engine-unavailable'
+        : data.execution.threads && !c.backend.startsWith('native-rust') ? 'wasm-opd-unsupported' : ''),
+    } : {}),
   }));
   if (!rows?.length) throw new Error('No rows available for CSV.');
   const keys = Object.keys(rows[0]);

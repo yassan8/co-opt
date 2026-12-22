@@ -37,11 +37,13 @@ export async function runSavedAnalysis({ op, model, conditions }, identity = {},
   if (op === 'wavefront-rms') {
     const entries = waveConditions.parse(Array.isArray(conditions) ? conditions : [conditions]);
     const results = [];
-    for (const condition of entries) {
+    const evaluate = async condition => {
       options.signal?.throwIfAborted();
       guard(condition.configurationId);
-      results.push(await analyzeSavedDesignWavefront(model, condition, identity));
-    }
+      return analyzeSavedDesignWavefront(model, condition, identity, options.nativeCall);
+    };
+    if (options.nativeCall) results.push(...await Promise.all(entries.map(evaluate)));
+    else for (const condition of entries) results.push(await evaluate(condition));
     return { apiVersion: ANALYSIS_API_VERSION, results };
   }
   if (op === 'mtf') {

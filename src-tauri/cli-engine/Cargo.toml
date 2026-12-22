@@ -1,0 +1,18 @@
+[package]
+name = "co-opt-engine"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+cuda = ["dep:co-opt-gpu", "co-opt-gpu/cuda"]
+cubecl-cuda = ["dep:co-opt-gpu", "co-opt-gpu/cubecl-cuda"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+surface_origins = { path = "../../rust-wasm", features = ["native-rayon"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+rayon = "1.10"
+
+[target.'cfg(windows)'.dependencies]
+co-opt-gpu = { path = "../../crates/co-opt-gpu", optional = true }

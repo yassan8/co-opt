@@ -71,13 +71,13 @@ Webの表への共通CSV保存は、入出力を共通化する段階で検討�
 | [自由曲面・瞳・設計感度](surface-pupil-ad.md) | 版を明示して使用。基底と変形、NURBS高さ・XYZ、円と輪帯、重み付きスポット・波面、方向別一次写像、製造性、複数構成の共通変数、前進モードADとKKT-SQP。Web・CLI・MCPはWASM、DesktopはNative。 | 旧設計は従来方式を維持。Windowsで4入口を照合。Apple Siliconでの実機照合と、非対応の面・解析を個別に進める。 |
 | [特殊面を含む通常の解析](surface-pupil-ad.md#特殊面を含む通常の解析) | XY、Biconic、Forbes Q、NURBSなどを共通Rustで追跡。標準スポットは全視野を表示。像高から求めた入射方向を保ち、照準後に実開口で判定する。評価・制約と解析で方向別の入射瞳を照合する。ガウス求積はスポット・OPDで選択する。 | LikeC4 の `surfaceEditing` → `surfaceAnalysis`。面種ごとの通過点・波面・収差と、等価な球面での再現を確認。 |
 | [自由曲面の最適化と評価・制約](surface-pupil-ad.md#自由曲面の最適化と評価・制約) | LDEのVで可変項目を指定し、評価・制約で数値変数の範囲と目標を指定。拡張データエディタで面係数とその範囲を編集。通常の最適化で実面の輪帯・格子スポットを評価。無限遠・像高指定の同軸配置と円形絞りに対応する処方では、従来面と特殊面のスポットを共通のRust計算で照合。基底曲率 c とXY係数 A を個別に可変化。KKT-SQPで平面からの初期候補と16変数までの光線ごとの感度を使い、最終設計を再検証。［KKT-SQP（面係数の試算）］は拡張データのVと専用の試算条件を使い、瞳積分と制約を確認後、利用者が適用した候補だけを設計へ反映。 | LikeC4 の `surfaceEditing` → `optimizerWorkflow`。クックトリプレットのS1を切り替えて8視野×3波長を再評価。通常のCIはAL-GN、面種変更、ファイルを読み替えたときの照準を検査する。[全18面種×6方式の試験](surface-pupil-ad.md#s1-matrix)に加え、上限40回、非ゼロ係数、大域探索2周も個別に実行できる。 |
-| [SLSQPによる連続変数の最適化](slsqp.md) | Modern Fortran版を共通Rustに移植。WebとCLIはWASM、DesktopはNative。等式・不等式と上下限を扱い、採択した点を光学評価で再確認。Pythonは不要。 | LikeC4 の `optimizerWorkflow`。数理問題、クックトリプレットの有効焦点距離、停止・保存、配布時の許諾文を検査。 |
+| [SLSQPによる連続変数の最適化](slsqp.md) | Modern Fortran版を共通Rustに移植。WebはWASM、DesktopはNative。Windows CLIは両方を選択できる。等式・不等式と上下限を扱い、採択した点を光学評価で再確認。Pythonは不要。 | LikeC4 の `optimizerWorkflow`。数理問題、クックトリプレットの有効焦点距離、停止・保存、配布時の許諾文を検査。 |
 | [通過瞳と特殊面の編集](surface-pupil-ad.md) | LDEで面種、拡張データエディタで係数・TeXの式・設計値を確認。「設定 → 瞳のガウス求積」で境界を選ぶ。 | LikeC4の `surfaceEditing` → `surfaceShapeReview` と `pupilAiming`。絞りへの照準は168本中失敗0本、透過141本、遮蔽27本。 |
 | [同心ゾーンと屈折力](zone-power.md) | 拡張データエディタで半径・係数・目標Dptrを設定。球面収差図と評価・制約で面／単レンズ／光学系全体を区別。 | 共通の zonePower を4経路で共有。ゾーン屈折力は各高さで目標Dptrに合わせ、最も厳しい点で判定。境界移動の勾配、単レンズ、像面位置、デフォーカスを検算。 |
 | [レンズ図面](../manual/ja/lens-drawing.html) | JIS B 0090-1・-10を参照。外径と有効径を区別し、単体図と接合組立図をA4 PDFと実寸DXFで出力。DXFは寸法・表付き、輪郭、回転用半断面を選択。接合N枚は組立図と単体図の計N+1枚。既定は個別DXFをZIPにまとめ、文字はFreeCAD向けの輪郭線。編集可能なTEXTも選択可。 | 共通Rustの `sagMap` で `sectionYMm` を指定すると X=0 の断面だけを取得。通常の格子出力も維持。CADの横軸は+Z、縦軸は+Y。平面は直線、球面は原則として円弧、非球面は同じSAG値のポリライン。製造承認は対象外。 |
 | [面のSAG](surface-pupil-ad.md#面のsag) | 確定した面のローカル座標で基底面と変形を合わせて評価。 | LikeC4の `surfaceShapeReview`。Rustの `sagMap` から等高線・XY断面・全格子CSVを作成。 |
 | [通過瞳の精度と速度](surface-v1/transmitted-speed.md) | [共通APIの瞳条件](surface-v1/transmitted-pupil.md)で3構成×8視野。Optilandの独立積分と24/24一致。 | `pupilIntegration` → `pupilAcceleration` → `pupilVerification`。同じ960点で軸外21条件の中央値合計がNative 29.62倍、WASM 33.13倍。 |
-| CLI | `tools/cli/`。設計確認、波面RMS、MTF、自由曲面、19計算器、一覧、24解析、最適化、連続操作。JSON・CSV。AI契約不要。 | オフライン画面での計算から直接APIに移す候補を、処理時間と使用頻度から選ぶ。 |
+| [CLI](cli-native.md) | `tools/cli/`。設計確認、波面RMS、MTF、自由曲面、19計算器、一覧、24解析、最適化、連続操作。Windows x64はNative RustとRayon、対応する光線にCubeCL／CUDAを選択できる。 | LikeC4の `windowsCli`。25視野の値、採択後の評価、実際の計算経路を配布ZIPで検査する。 |
 | MCP | `tools/mcp/`。CLIと同じ9操作をstdioで提供。指定した設計ディレクトリ内のJSONだけ読み取る。 | 既存のクライアント設定を維持する。新サーバーの起動後に一覧を更新する。 |
 | [スマホ設計・数値制約](phone-design.md) | Webの表示設定、基本レンズ表、[変数の範囲](phone-design.md#lens-limits)、[許容値リスト](phone-design.md#許容値リスト)、焦点距離。数値での制約指定と結像シミュレーションのSVG原図と拡大。中央のe-SFRを共通Rustで計算。 | Webのタッチ操作と保存後の再評価をCIで確認。実機の操作性も別途確認する。 |
 | [離散変数グループ](../discrete-groups.md)・[候補の生成式](../candidate-generation.md) | 1行で複数面を切り替え、感度選抜・同時交換・連続再最適化・再探索を行う。GUIとCLIが同じ処理を使う。 | 3種の市販レンズと2種のスペーサーを全列挙し、保存後の測定値・必須制約・行の対応を確認する。 |
@@ -90,7 +90,7 @@ LikeC4の「実装を確認した入口と計算経路」から「05・06 実際
 
 ### Desktopの標準経路
 
-Desktopは標準でNative Rustを使い、処理の大きさに応じてRayonを用いる。MCPは外部の自動化に限定し、DesktopからMCPへの中継は開発しない。画面の準備と結果の合成にはTypeScriptも使う。Webとオフライン解析では同じ光学計算のRust-WASMを使う。
+Desktopは標準でNative Rustを使い、処理の大きさに応じてRayonを用いる。MCPは外部の自動化に限定し、DesktopからMCPへの中継は開発しない。画面の準備と結果の合成にはTypeScriptも使う。Webとオフライン解析はRust-WASMを共用する。WindowsのCLIは `--engine native` または `--engine cuda` で同梱のRustプロセスを呼べる。保存設計の波面RMS、評価行のOPD、対象のスポット、SLSQPに適用する。既存のMCP起動設定はそのまま使える。
 
 [実行経路・検証方法・速度表](native-validation.md)では、直列、Rayon、CubeCL、cuFFTの同一入力試験と、解析画面全体の検証を分けて記録する。LikeC4では実装図の「04 Windows GPU」から比較図を開ける。
 
