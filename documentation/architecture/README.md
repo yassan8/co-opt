@@ -88,6 +88,10 @@ Webの表への共通CSV保存は、入出力を共通化する段階で検討�
 
 LikeC4の「実装を確認した入口と計算経路」から「05・06 実際の計算経路」を開くと、実行から画面表示・自動検査までを追える。
 
+### Webの自動評価
+
+「評価・制約」を閉じていてもメイン画面の評価値合計を更新する。波面RMSは[共通Rustで視野別に集計](execution-ui.md#波面rmsの自動評価)し、Web Workerから数値と参照条件を返す。光学配置は視野の区切りで入力を受け付け、同じ更新の重複描画を省く。
+
 ### Desktopの標準経路
 
 Desktopは標準でNative Rustを使い、処理の大きさに応じてRayonを用いる。MCPは外部の自動化に限定し、DesktopからMCPへの中継は開発しない。画面の準備と結果の合成にはTypeScriptも使う。Webとオフライン解析はRust-WASMを共用する。WindowsのCLIは `--engine native` または `--engine cuda` で同梱のRustプロセスを呼べる。保存設計の波面RMS、評価行のOPD、対象のスポット、SLSQPに適用する。既存のMCP起動設定はそのまま使える。
@@ -162,6 +166,7 @@ WindowsのDesktop版でのみ、WebView2の共有バッファを使う短い計�
 - [ステータスバーの合計](../../src/ui/components/RequirementTotal.tsx)は表と同じ[採択時の各行](../../src/app/optimizer-lens-preview.ts)から[丸め前の寄与](../../optimization/requirement-score.ts)を集計する。無効な行、重み0の行、メモは除く。未計算・FAILまたは有効な行がない場合は「—」。表を開く前は同じ入力の初期評価を最適化画面と共有する。読み込んだファイルの評価値を再利用しない。
 - 光学配置の3D断面は未設定・空欄なら180°を使う。入力された0°は有効な設定として保存する。
 
+- 光学配置の[十字光線](execution-ui.md#光学配置の十字光線)は各視野で物理絞りに照準する。他の面で遮られる場合も、通過した範囲をそのまま表示する。
 #### ガラスの交換と採否の表示
 
 [硝材探索と実測](glass-vector-study.md)とLikeC4の `glassVectorExperiment` に、全候補と学習上位5件の切り替え、開口更新後の次点再検査を記載。既存設計では全候補を使う。最適化ウインドウとコンソール `OPT 10 SQP GLASS TOP5`、CLI・MCPの `rankGlass` で同じ設定を指定できる。[共通Rust](../../rust-wasm/src/glass_priority.rs) が順位を計算し、[共通の比較処理](../../optimization/glass-selection.ts) で実際の光線追跡に基づいて採択する。

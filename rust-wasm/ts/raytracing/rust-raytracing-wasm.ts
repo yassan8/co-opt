@@ -99,6 +99,7 @@ export type RustRayTracingWasm = {
   surface_v1_wasm_json?: (reqJson: string) => any;
   run_nonsequential_trace_wasm_json?: (reqJson: string) => any;
   run_native_opd_rms_waves_wasm_json?: (reqJson: string) => any;
+  run_opd_scalar_wasm_json?: (reqJson: string) => any;
   compute_native_opd_grid_rms_waves_wasm_json?: (reqJson: string) => any;
   trace_single_ray_hit_point_with_meta?: (
     ray: Float64Array,
@@ -665,6 +666,7 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           run_native_seidel_wasm_json: mod.run_native_seidel_wasm_json,
           run_native_opd_map_wasm_json: mod.run_native_opd_map_wasm_json,
           run_native_opd_rms_waves_wasm_json: mod.run_native_opd_rms_waves_wasm_json,
+          run_opd_scalar_wasm_json: mod.run_opd_scalar_wasm_json,
           candidate_generation_json: mod.candidate_generation_json,
           surface_v1_wasm_json: mod.surface_v1_wasm_json,
           run_nonsequential_trace_wasm_json: mod.run_nonsequential_trace_wasm_json,

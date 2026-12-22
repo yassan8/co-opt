@@ -12,8 +12,8 @@ export function cliKernel(): CliCall | undefined {
 
 // Image-height inversion has a warm start. Prepare the fields in the same
 // order as the saved-design API, then dispatch the expensive pupil work together.
-const preparation = new WeakMap<CliCall,Promise<void>>();
-export function prepareScalar<T>(call:CliCall, prepare:()=>Promise<T>) {
+const preparation = new WeakMap<object,Promise<void>>();
+export function prepareScalar<T>(call:object, prepare:()=>Promise<T>) {
   const ready = (preparation.get(call) ?? Promise.resolve()).then(prepare);
   preparation.set(call,ready.then(()=>{},()=>{}));
   return ready;
@@ -87,11 +87,12 @@ export function scalarOpd(call: CliCall, request: any): Promise<any> {
 // during finite differences. Only independent adjacent RMS rows are safe to
 // precompute. MATH, reporting and constraint scoring retain their table order.
 type Measurement = { value?:unknown, opd?:any, error?:unknown };
-export function cliRmsRows(
+export function prefetchRmsRows(
   rows:any[], expand:(row:any,index:number)=>any[],
-  measure:(input:any,report:(opd:any)=>void)=>Promise<unknown>
+  measure:(input:any,report:(opd:any)=>void)=>Promise<unknown>,
+  limit:number, signal?:AbortSignal
 ) {
-  if (!cliKernel()) return;
+  if (limit < 1) return;
   const pending = new Map<number, Measurement[]>();
   const read = async(input:any):Promise<Measurement>=>{
     let opd;
@@ -106,18 +107,21 @@ export function cliRmsRows(
     if (existing?.length===inputs.length) return existing;
     const batch = inputs.slice();
     const ranges = [];
-    for (let j=index+1; j<rows.length && batch.length<64; j++) {
+    for (let j=index+1; j<rows.length && batch.length<limit; j++) {
       const row=rows[j];
       if (!row || row.rowType==='memo' || row.enabled===false || Number(row.weight)<=0 ||
           row.configId!==rows[index].configId || !/^OPD_RMS_(?:UM|WAVES)$/.test(row.operand)) break;
       let next;
       try { next=expand(row,j); } catch { break; }
-      if (!next.length || batch.length+next.length>64) break;
+      if (!next.length || batch.length+next.length>limit) break;
       ranges.push({j, start:batch.length, count:next.length});
       batch.push(...next);
     }
     const results:Measurement[]=[];
-    for (let i=0; i<batch.length; i+=64) results.push(...await Promise.all(batch.slice(i,i+64).map(read)));
+    for (let i=0; i<batch.length; i+=limit) {
+      signal?.throwIfAborted();
+      results.push(...await Promise.all(batch.slice(i,i+limit).map(read)));
+    }
     for (const {j,start,count} of ranges) pending.set(j,results.slice(start,start+count));
     return results.slice(0,inputs.length);
   };

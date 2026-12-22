@@ -16,7 +16,6 @@ if (typeof window !== 'undefined') {
 import * as rayParaxial from './ray-paraxial.ts';
 import { asphericSagDerivative, asphericSurfaceZ, toricSurfaceZ, toricSagDerivatives } from '../../optical/surface-math.ts';
 import {
-  getWASMSystem as getWASMSystemService,
   getLegacyWasmModule,
   isRayTracingWasmStrict
 } from '../../core/wasm-service.ts';
@@ -76,10 +75,8 @@ function __rtIsImageSurfaceRow(row) {
   });
 }
 
-// --- WASM fast-path cache (avoid per-call getWASMSystem() overhead) ---
-let __wasmSystemCached = null;
-let __wasmSystemLastCheckAt = 0;
-const __WASM_SYSTEM_RECHECK_MS = 1000;
+// The service holds the active module in memory. Check it directly instead
+// of querying the clock on every surface when no legacy module is loaded.
 
 let __wasmSagRt10Fn = null;
 let __wasmIntersectRt10Fn = null;
@@ -339,13 +336,6 @@ function __logOpdBackendOnce(kind: 'rustWasm' | 'cWasm' | 'js', detail = '') {
   }
 }
 
-function __nowMs() {
-  try {
-    if (typeof performance !== 'undefined' && typeof performance.now === 'function') return performance.now();
-  } catch (_) {}
-  return Date.now();
-}
-
 function __preferRustRayTracingByDefault() {
   try {
     const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
@@ -401,30 +391,10 @@ function __readWasmVec3(module, ptr) {
   }
 }
 
-function __getWasmSystemCached() {
-  if (__wasmSystemCached) return __wasmSystemCached;
-  const t = __nowMs();
-  if ((t - __wasmSystemLastCheckAt) < __WASM_SYSTEM_RECHECK_MS) return null;
-  __wasmSystemLastCheckAt = t;
-  try {
-    const wasmSystem = getWASMSystemService?.();
-    const wasmModule = getLegacyWasmModule(wasmSystem);
-    if (wasmModule) {
-      __wasmSystemCached = wasmModule;
-      return wasmModule;
-    }
-  } catch (_) {}
-  return null;
-}
-
-function __getWasmModuleCached() {
-  return __getWasmSystemCached();
-}
-
 function __getWasmSagRt10Fn() {
   if (__wasmSagRt10Fn) return __wasmSagRt10Fn;
   try {
-    const wasmModule = __getWasmModuleCached();
+    const wasmModule = getLegacyWasmModule();
     const fn = wasmModule?._aspheric_sag_rt10;
     if (typeof fn === 'function') {
       __wasmSagRt10Fn = fn;
@@ -437,7 +407,7 @@ function __getWasmSagRt10Fn() {
 function __getWasmIntersectRt10Fn() {
   if (__wasmIntersectRt10Fn) return __wasmIntersectRt10Fn;
   try {
-    const wasmModule = __getWasmModuleCached();
+    const wasmModule = getLegacyWasmModule();
     const fn = wasmModule?._intersect_aspheric_rt10;
     if (typeof fn === 'function') {
       __wasmIntersectRt10Fn = fn;
@@ -496,7 +466,7 @@ function __getWasmIntersectRt10Fn() {
 function __getWasmIntersectRt10WithRetryFn() {
   if (__wasmIntersectRt10WithRetryFn) return __wasmIntersectRt10WithRetryFn;
   try {
-    const wasmModule = __getWasmModuleCached();
+    const wasmModule = getLegacyWasmModule();
     const fn = wasmModule?._intersect_aspheric_rt10_with_retry;
     if (typeof fn === 'function') {
       __wasmIntersectRt10WithRetryFn = fn;
@@ -509,7 +479,7 @@ function __getWasmIntersectRt10WithRetryFn() {
 function __getWasmBatchIntersectRt10Fn() {
   if (__wasmBatchIntersectRt10Fn) return __wasmBatchIntersectRt10Fn;
   try {
-    const wasmModule = __getWasmModuleCached();
+    const wasmModule = getLegacyWasmModule();
     const fn = wasmModule?._batch_intersect_aspheric_rt10;
     if (typeof fn === 'function') {
       __wasmBatchIntersectRt10Fn = fn;
@@ -522,7 +492,7 @@ function __getWasmBatchIntersectRt10Fn() {
 function __getWasmBatchMat3MulVec3Fn() {
   if (__wasmBatchMat3MulVec3Fn) return __wasmBatchMat3MulVec3Fn;
   try {
-    const wasmModule = __getWasmModuleCached();
+    const wasmModule = getLegacyWasmModule();
     const fn = wasmModule?._batch_mat3_mul_vec3;
     if (typeof fn === 'function') {
       __wasmBatchMat3MulVec3Fn = fn;
@@ -535,7 +505,7 @@ function __getWasmBatchMat3MulVec3Fn() {
 function __getWasmTraceRayBatchFullFn() {
   if (__wasmTraceRayBatchFullFn) return __wasmTraceRayBatchFullFn;
   try {
-    const wasmModule = __getWasmModuleCached();
+    const wasmModule = getLegacyWasmModule();
     const fn = wasmModule?._trace_ray_batch_full;
     if (typeof fn === 'function') {
       __wasmTraceRayBatchFullFn = fn;
@@ -1116,7 +1086,7 @@ function __batchMat3MulVec3TryWasm(matrix, flatInput, count) {
   try {
     if (!Array.isArray(matrix) || count <= 0) return null;
     const wasmFn = __getWasmBatchMat3MulVec3Fn();
-    const wasmModule = __getWasmModuleCached();
+    const wasmModule = getLegacyWasmModule();
     if (typeof wasmFn !== 'function' || !wasmModule) return __batchMat3MulVec3Js(matrix, flatInput, count);
     const mem = __ensureWasmBatchMatBuffers(wasmModule, count);
     if (!mem) return __batchMat3MulVec3Js(matrix, flatInput, count);
@@ -1201,7 +1171,7 @@ function dot(a, b) {
 
   // Try WASM first
   try {
-    const wasmModule = __getWasmModuleCached();
+    const wasmModule = getLegacyWasmModule();
     const fn = wasmModule?._vector_dot;
     if (typeof fn === 'function') {
       return fn(a.x, a.y, a.z, b.x, b.y, b.z);
@@ -1220,7 +1190,7 @@ export function normalize(a) {
   
   // Try WASM first (グローバルから取得)
   try {
-    const wasmModule = __getWasmModuleCached();
+    const wasmModule = getLegacyWasmModule();
     const fn = wasmModule?._vector_normalize;
     if (typeof fn === 'function') {
       const { ptr } = __getWasmTmpVec3(wasmModule);
@@ -1673,7 +1643,7 @@ export function intersectAsphericSurfaceBatch(rays, params, mode = "even", maxIt
     }
 
     const wasmBatch = disableWasmRayTracing ? null : __getWasmBatchIntersectRt10Fn();
-    const wasmModule = disableWasmRayTracing ? null : __getWasmModuleCached();
+    const wasmModule = disableWasmRayTracing ? null : getLegacyWasmModule();
     if (wasmBatch && wasmModule?.HEAPF64) {
       const mem = __ensureWasmBatchIntersectBuffers(wasmModule, list.length);
       if (mem?.raysPtr && mem?.outPtr) {
@@ -4980,7 +4950,7 @@ function __traceRayEvalBatch_wasmFull(opticalSystemRows, rays, n0, targetSurface
     if (!list.length) return null;
 
     const wasmFn = __getWasmTraceRayBatchFullFn();
-    const wasmModule = __getWasmModuleCached();
+    const wasmModule = getLegacyWasmModule();
     if (typeof wasmFn !== 'function' || !wasmModule?.HEAPF64 || !wasmModule?.HEAP32) return null;
 
     const effectiveSystemRows = (options && Array.isArray(options.__effectiveSystemRows))

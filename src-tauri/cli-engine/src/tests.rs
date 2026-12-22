@@ -53,6 +53,15 @@ fn scalar_matches_map_and_retains_field_order() {
         assert!(a["error"].is_null(), "{a}");
         assert_eq!(a["rmsWaves"], b["rmsWaves"]);
         assert_eq!(a["usedObjectIndex"], req["objectIndex"]);
+        let grid = surface_origins::run_native_opd_map_wasm_json(req.to_string()).unwrap();
+        for key in [
+            "currentReferenceSphereRadiusMm",
+            "primaryReferenceSphereRadiusMm",
+            "primaryReferenceGeometryApplied",
+        ] {
+            assert!(a.get(key).is_some(), "missing {key}: field {i}");
+            assert_eq!(a[key], grid[key], "{key}: field {i}");
+        }
         let map = surface_origins::run_native_opd_rms_waves_wasm_json(req.to_string()).unwrap();
         for key in [
             "hitCount",

@@ -2664,6 +2664,22 @@ export function run_nonsequential_trace_wasm_json(request_json) {
 }
 
 /**
+ * Only for callers that need RMS and reference metadata. A Web worker
+ * processes one field at a time without allocating or exporting map grids.
+ * @param {string} req_json
+ * @returns {any}
+ */
+export function run_opd_scalar_wasm_json(req_json) {
+    const ptr0 = passStringToWasm0(req_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.run_opd_scalar_wasm_json(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * @param {Float64Array} spokes
  * @param {number} stop
  * @param {number} radius

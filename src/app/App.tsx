@@ -33,6 +33,7 @@ import { beginExecution, currentExecution, computationFailed } from '../shared/e
 import { WIN_ANALYSIS_GROUPS, WIN_ANALYSIS_ITEMS } from './analysis-menu';
 import { traversePrescription } from '../../optical/traverse-prescription';
 import { edgeFlatWidth, setEdgeFlatWidth } from '../../data/lens-edge-flat';
+import { yieldAnalysis } from '../shared/analysis-task';
 import { applyLayoutVisibility, layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility, type LayoutFeature } from './optical-layout-visibility';
 import { hasAutoRadii } from '../../data/auto-aperture';
 import { opticalSubsystems, primaryTraceRows, subsystemColors, surfaceIdentity } from '../../data/optical-subsystems';
@@ -129,7 +130,7 @@ import { clearOptimizerStop, exportFreeCadDocument, readDesktopSetting, releaseW
 import { isTauriRuntime } from "../../src/desktop/runtime.ts";
 import { hasOpticalHost, invokeOptics } from "../desktop/ipc/optical-invoke";
 import { getOrCreateCooptWindowSyncSenderId } from "../../core/window-facade.ts";
-import { calculateSurfaceOrigins, transformPointToGlobal, transformPointToLocal, traceRay, traceRayHitPoint } from "../../raytracing/core/ray-tracing.ts";
+import { calculateSurfaceOrigins, transformPointToLocal, traceRay, traceRayHitPoint } from "../../raytracing/core/ray-tracing.ts";
 import { calculateParaxialData, enrichRowsWithResolvedRindex } from "../../raytracing/core/ray-paraxial.ts";
 import { calculateChiefRayNewton } from "../../evaluation/aberrations/transverse-aberration.ts";
 import type { AreaPattern, LayoutPupilPattern } from "../../optical/layout-pupil";
@@ -642,138 +643,6 @@ function selectCrossRaysForAxis(rays: any[], desiredCount: number, axis: 'YZ' | 
   return selected.slice(0, desiredCount);
 }
 
-function appendDirectStopCardinalRenderRays(
-  sourceRays: any[],
-  opticalSystemRows: any[],
-  wavelengthUm: number,
-  requestedRayCount: number,
-): any[] {
-  const rays = Array.isArray(sourceRays) ? [...sourceRays] : [];
-  if (requestedRayCount === 1) return rays; // Chief only, no stop-rim fallback.
-  if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length < 2) return rays;
-
-  const stopSurfaceIndex = opticalSystemRows.findIndex((row: any) => {
-    const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? '';
-    return String(raw).trim().toLowerCase().replace(/[\s_-]+/g, '') === 'stop';
-  });
-  // This direct construction is exact when Stop is the first physical plane.
-  // More complex pre-stop optics continue to use the normal pupil solver.
-  if (stopSurfaceIndex !== 1) return rays;
-
-  let stopSurfaceInfo: any = null;
-  try {
-    const surfaceInfos = withRustRenderSurfaceOrigins(() => calculateSurfaceOrigins(opticalSystemRows));
-    stopSurfaceInfo = Array.isArray(surfaceInfos) ? surfaceInfos[stopSurfaceIndex] : null;
-  } catch (_) {}
-  if (!stopSurfaceInfo) return rays;
-
-  const stopRow = opticalSystemRows[stopSurfaceIndex] || {};
-  const circularRadius = Number(stopRow?.semidia ?? stopRow?.semiDiameter);
-  const halfWidth = Number(stopRow?.apertureWidth) / 2;
-  const halfHeight = Number(stopRow?.apertureHeight) / 2;
-  const radiusX = Number.isFinite(halfWidth) && halfWidth > 0
-    ? halfWidth
-    : (Number.isFinite(circularRadius) && circularRadius > 0 ? circularRadius : 0);
-  const radiusY = Number.isFinite(halfHeight) && halfHeight > 0
-    ? halfHeight
-    : (Number.isFinite(circularRadius) && circularRadius > 0 ? circularRadius : 0);
-  if (!(radiusX > 0) || !(radiusY > 0)) return rays;
-
-  const targetSurfaceIndex = (() => {
-    const imageIndex = opticalSystemRows.findIndex((row: any) => {
-      const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? '';
-      return String(raw).trim().toLowerCase().replace(/[\s_-]+/g, '').startsWith('image');
-    });
-    return imageIndex >= 0 ? imageIndex : opticalSystemRows.length - 1;
-  })();
-  const axisCountRaw = Math.max(3, Math.floor(Number(requestedRayCount) || 3));
-  const axisCount = axisCountRaw % 2 === 0 ? axisCountRaw + 1 : axisCountRaw;
-  const sideSamples = Math.max(1, Math.floor((axisCount - 1) / 2));
-  const objectsWithNonChief = new Set<number>();
-  const chiefByObject = new Map<number, any>();
-  rays.forEach((ray: any) => {
-    const objectIndexRaw = Number(ray?.objectIndex ?? ray?.originalRay?.objectIndex ?? 0);
-    const objectIndex = Number.isFinite(objectIndexRaw) ? objectIndexRaw : 0;
-    const type = String(ray?.originalRay?.type ?? ray?.type ?? '').trim().toLowerCase();
-    if (type === 'chief') chiefByObject.set(objectIndex, ray);
-    else objectsWithNonChief.add(objectIndex);
-  });
-
-  const rustReady = !!getRustRayTracingWasmSync();
-  const traceOptions = {
-    allowNonStrict: true,
-    useRustWasm: rustReady,
-    requireRustWasm: false,
-    disableWasmRayTracing: false,
-    __renderDirectStopFallback: true,
-  };
-  chiefByObject.forEach((chief: any, objectIndex: number) => {
-    if (objectsWithNonChief.has(objectIndex)) return;
-    const chiefPath = Array.isArray(chief?.rayPath) ? chief.rayPath : [];
-    const startPoint = chief?.originalRay?.origin
-      ?? chief?.originalRay?.position
-      ?? chief?.originalRay?.pos
-      ?? chiefPath[0];
-    if (!isFiniteRenderPoint(startPoint)) return;
-
-    const targets: Array<{ x: number; y: number; type: string; side: string; stopX: number; stopY: number }> = [];
-    for (let sample = 1; sample <= sideSamples; sample += 1) {
-      const fraction = sample / sideSamples;
-      const x = radiusX * fraction;
-      const y = radiusY * fraction;
-      targets.push(
-        { x: -x, y: 0, type: sample === sideSamples ? 'left_marginal' : 'horizontal_cross', side: 'left', stopX: -x, stopY: 0 },
-        { x, y: 0, type: sample === sideSamples ? 'right_marginal' : 'horizontal_cross', side: 'right', stopX: x, stopY: 0 },
-        { x: 0, y: -y, type: sample === sideSamples ? 'lower_marginal' : 'vertical_cross', side: 'lower', stopX: 0, stopY: -y },
-        { x: 0, y, type: sample === sideSamples ? 'upper_marginal' : 'vertical_cross', side: 'upper', stopX: 0, stopY: y },
-      );
-    }
-
-    targets.forEach((target) => {
-      const stopTarget = buildRenderGlobalPointFromLocal({ x: target.x, y: target.y, z: 0 }, stopSurfaceInfo);
-      if (!isFiniteRenderPoint(stopTarget)) return;
-      const dx = Number(stopTarget.x) - Number(startPoint.x);
-      const dy = Number(stopTarget.y) - Number(startPoint.y);
-      const dz = Number(stopTarget.z) - Number(startPoint.z);
-      const length = Math.hypot(dx, dy, dz);
-      if (!(length > 1e-12)) return;
-      const direction = { x: dx / length, y: dy / length, z: dz / length };
-      const rayPath = traceRay(
-        opticalSystemRows,
-        { pos: startPoint, dir: direction, wavelength: wavelengthUm },
-        1.0,
-        null,
-        targetSurfaceIndex,
-        traceOptions,
-      );
-      if (!Array.isArray(rayPath) || rayPath.length <= 1) return;
-      rays.push({
-        ...chief,
-        rayPath,
-        type: target.type,
-        side: target.side,
-        __cooptDirectStopFallback: true,
-        __cooptStopXCoord: target.stopX,
-        __cooptStopYCoord: target.stopY,
-        originalRay: {
-          ...(chief?.originalRay || {}),
-          type: target.type,
-          side: target.side,
-          origin: startPoint,
-          position: startPoint,
-          pos: startPoint,
-          direction,
-          dir: direction,
-          __cooptDirectStopFallback: true,
-          __cooptStopXCoord: target.stopX,
-          __cooptStopYCoord: target.stopY,
-        },
-      });
-    });
-  });
-  return rays;
-}
-
 function normalizeExactSectionCandidates(
   candidates: Array<{ rayStart: any; type: string; side: string; rayPath: any[] }>,
   axis: 'YZ' | 'XZ' | 'BOTH',
@@ -911,19 +780,6 @@ function getRenderTargetPointFromRayPath(rayPath: any[], opticalSystemRows: any[
 
 function isFiniteRenderPoint(point: any): boolean {
   return Number.isFinite(Number(point?.x)) && Number.isFinite(Number(point?.y)) && Number.isFinite(Number(point?.z));
-}
-
-function buildRenderGlobalPointFromLocal(localPoint: any, surfaceInfo: any): any {
-  if (!surfaceInfo || !isFiniteRenderPoint({
-    x: localPoint?.x,
-    y: localPoint?.y,
-    z: Number.isFinite(Number(localPoint?.z)) ? localPoint.z : 0,
-  })) return null;
-  return transformPointToGlobal({
-    x: Number(localPoint.x),
-    y: Number(localPoint.y),
-    z: Number.isFinite(Number(localPoint.z)) ? Number(localPoint.z) : 0,
-  }, surfaceInfo, true);
 }
 
 function getRenderStopSurfaceInfo(opticalSystemRows: any[]): { index: number; center: { x: number; y: number; z: number } } | null {
@@ -1250,15 +1106,30 @@ function layoutFieldAimingRows(rows: any[]) {
   });
 }
 
-function buildExactLayoutRays(
+// Keep a field's chief, pupil fit and ray fan together. Between fields let
+// the browser process input and abandon any draw replaced by a newer one.
+async function forEachLayoutField(rows: any[], current: () => boolean, visit: (row: any, index: number) => void) {
+  let start = performance.now();
+  for (let i = 0; i < rows.length; i++) {
+    if (i && performance.now() - start >= 12) {
+      await yieldAnalysis();
+      if (!current()) return;
+      start = performance.now();
+    }
+    visit(rows[i], i);
+  }
+}
+
+async function buildExactLayoutRays(
   objectRows: any[],
   opticalSystemRows: any[],
   wavelengthUm: number,
   conjugateType: 'infinite' | 'finite',
   axis: 'YZ' | 'XZ' | 'BOTH',
   rayCount: number,
+  current: () => boolean,
   layoutAreaPattern?: AreaPattern,
-): any[] {
+): Promise<any[]> {
   if (!Array.isArray(objectRows) || objectRows.length === 0) return [];
   if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) return [];
 
@@ -1296,9 +1167,13 @@ function buildExactLayoutRays(
   const aimingRows = layoutFieldAimingRows(opticalSystemRows);
   const finiteAim = conjugateType === 'finite' && objectRows.some(isRenderImageHeightObjectRow)
     ? prepareFiniteLayoutAim(aimingRows, surfaceInfos, wavelengthUm, targetSurfaceIndex) : null;
-  objectRows.forEach((row: any, objectIndex: number) => {
+  await forEachLayoutField(objectRows, current, (row: any, objectIndex: number) => {
     const imageHeight = isRenderImageHeightObjectRow(row);
-    if (!imageHeight && !layoutAreaPattern) return;
+    // Angle and finite-object fans count samples per axis. Image height
+    // and area patterns use one total count. All share the chief ray.
+    const perAxis = layoutRayCount % 2 ? layoutRayCount : layoutRayCount + 1;
+    const samples = !imageHeight && !layoutAreaPattern && axis === 'BOTH'
+      ? 2 * perAxis - 1 : layoutRayCount;
     try {
       const resolvedObjectIndex = Number.isFinite(Number(row?.objectIndex))
         ? Number(row.objectIndex)
@@ -1365,7 +1240,7 @@ function buildExactLayoutRays(
         }
       );
       const chiefOnlyRayStarts = launch(1);
-      const rayStarts = layoutRayCount === 1 ? chiefOnlyRayStarts : launch(layoutRayCount);
+      const rayStarts = samples === 1 ? chiefOnlyRayStarts : launch(samples);
       if (!Array.isArray(rayStarts) || rayStarts.length === 0) {
         objectDebug.push(objectDiag);
         return;
@@ -1438,8 +1313,8 @@ function buildExactLayoutRays(
         return candidate;
       });
       const chiefStartP = chiefStart?.startP || { x: 0, y: 0, z: 0 };
-      const chiefPlaneU = Number(chiefStartCandidate?.planeCoords?.u ?? chiefStart?.planeCoords?.u);
-      const chiefPlaneV = Number(chiefStartCandidate?.planeCoords?.v ?? chiefStart?.planeCoords?.v);
+      const chiefPlaneU = Number(chiefStartCandidate?.planeCoords?.u ?? chiefStart?.planeCoords?.u ?? 0);
+      const chiefPlaneV = Number(chiefStartCandidate?.planeCoords?.v ?? chiefStart?.planeCoords?.v ?? 0);
 
       tracedRayStarts.forEach((rayStart: any, rayIndex: number) => {
         if (!rayStart?.startP || !rayStart?.dir) {
@@ -1580,14 +1455,15 @@ function buildExactLayoutRays(
   return rays;
 }
 
-function buildExactLowCountRenderRaysForObjects(
+async function buildExactLowCountRenderRaysForObjects(
   objectRows: any[],
   opticalSystemRows: any[],
   wavelengthUm: number,
   conjugateType: 'infinite' | 'finite',
   axis: 'YZ' | 'XZ' | 'BOTH',
   rayCount: number,
-): any[] {
+  current: () => boolean,
+): Promise<any[]> {
   if (!Array.isArray(objectRows) || objectRows.length === 0) return [];
   if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) return [];
 
@@ -1659,7 +1535,7 @@ function buildExactLowCountRenderRaysForObjects(
 
   const rays: any[] = [];
   let onAxisSectionStopInterval: { min: number; max: number } | null = null;
-  objectRows.forEach((row: any, index: number) => {
+  await forEachLayoutField(objectRows, current, (row: any, index: number) => {
     const objectIndex = row.objectIndex ?? index;
     try {
       const resolvedRow = isRenderImageHeightObjectRow(row)
@@ -6800,12 +6676,23 @@ const collectLegacyCrossRays = async (
         };
       } catch (_) {}
 
-      // Always use exact rays for render window
+      const request = renderDrawRequestSeqRef.current;
+      const current = () => request === renderDrawRequestSeqRef.current;
       const indexedFields = normalizedObjectRows.map((row, objectIndex) => ({ ...row, objectIndex }));
-      // A 2D pupil must not go through the fan's side balancing or ray count limit.
-      if (pattern !== 'cross') {
-        const rays = buildExactLayoutRays(indexedFields, opticalSystemRows, primaryWavelength,
-          isInfiniteSystem ? 'infinite' : 'finite', 'BOTH', effectiveRayCount, pattern);
+      // A physical stop defines the fan for every field. Never limit it
+      // to the first field's footprint or interpolate already traced paths.
+      // Only designs without a stop need the legacy entrance-plane fan.
+      if (pattern !== 'cross' || findStopSurface(opticalSystemRows)) {
+        const rays = await buildExactLayoutRays(indexedFields, opticalSystemRows, primaryWavelength,
+          isInfiniteSystem ? 'infinite' : 'finite', pattern === 'cross' ? axis : 'BOTH',
+          effectiveRayCount, current, pattern === 'cross' ? undefined : pattern);
+        if (!current()) return [];
+        const classification = w.__COOPT_LAST_RENDER_IMAGEHEIGHT_CLASSIFICATION;
+        if (classification) {
+          classification.exactImageHeightRayCount = rays.filter(ray => ray.__cooptImageHeightExactRender).length;
+          classification.objectDebug = (rays as any).__cooptExactRenderDebug ?? [];
+        }
+        recordCooptPerfSample('collectLegacyCrossRays.total', performance.now() - totalStartMs);
         const colored = attachRenderObjectColorSlots(rays, normalizedObjectRows);
         renderLegacyCrossRaysCache.set(cacheKey, cloneRenderLegacyCrossRays(colored));
         clampRenderCacheSize(renderLegacyCrossRaysCache, RENDER_LEGACY_CROSS_RAYS_CACHE_LIMIT);
@@ -6813,22 +6700,26 @@ const collectLegacyCrossRays = async (
       }
       const exactImageHeightRows = indexedFields.filter((row: any) => isRenderImageHeightObjectRow(row));
       const exactNonImageHeightRows = indexedFields.filter((row: any) => !isRenderImageHeightObjectRow(row));
-      const exactImageHeightRays = buildExactLayoutRays(
+      const exactImageHeightRays = await buildExactLayoutRays(
         exactImageHeightRows,
         opticalSystemRows,
         primaryWavelength,
         isInfiniteSystem ? 'infinite' : 'finite',
         axis,
         effectiveRayCount,
+        current,
       );
-      const exactLowCountRays = buildExactLowCountRenderRaysForObjects(
+      if (!current()) return [];
+      const exactLowCountRays = await buildExactLowCountRenderRaysForObjects(
         exactNonImageHeightRows,
         opticalSystemRows,
         primaryWavelength,
         isInfiniteSystem ? 'infinite' : 'finite',
         axis,
         effectiveRayCount,
+        current,
       );
+      if (!current()) return [];
       const mergedExactRays = [
         ...(Array.isArray(exactImageHeightRays) ? exactImageHeightRays : []),
         ...(Array.isArray(exactLowCountRays) ? exactLowCountRays : []),
@@ -6837,14 +6728,16 @@ const collectLegacyCrossRays = async (
 
       // Fallback exact generation path for windows where object rows are sparse/unavailable.
       if ((!Array.isArray(allExactRays) || allExactRays.length === 0) && normalizedObjectRows.length > 0) {
-        const fallbackExactRays = buildExactLowCountRenderRaysForObjects(
+        const fallbackExactRays = await buildExactLowCountRenderRaysForObjects(
           normalizedObjectRows,
           opticalSystemRows,
           primaryWavelength,
           isInfiniteSystem ? 'infinite' : 'finite',
           axis,
           effectiveRayCount,
+          current,
         );
+        if (!current()) return [];
         allExactRays = Array.isArray(fallbackExactRays) ? fallbackExactRays : [];
       }
 
@@ -6855,7 +6748,7 @@ const collectLegacyCrossRays = async (
         return [];
       }
 
-      const normalizedAllRaysRaw = allExactRays.map((ray: any) => {
+      const normalizedAllRays = allExactRays.map((ray: any) => {
         const inferredObjectIndex = Number.isFinite(Number(ray?.objectIndex))
           ? Number(ray.objectIndex)
           : (Number.isFinite(Number(ray?.originalRay?.objectIndex))
@@ -6869,72 +6762,6 @@ const collectLegacyCrossRays = async (
             type: ray?.originalRay?.type || ray?.type,
             side: ray?.originalRay?.side || ray?.side,
             objectIndex: inferredObjectIndex,
-          },
-        };
-      });
-      const stopSurfaceIndex = opticalSystemRows.findIndex((row: any) => {
-        const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? '';
-        return String(raw).trim().toLowerCase().replace(/[\s_-]+/g, '') === 'stop';
-      });
-      const getStopPoint = (ray: any) => stopSurfaceIndex >= 0
-        ? getRenderTargetPointFromRayPath(ray?.rayPath, opticalSystemRows, stopSurfaceIndex)
-        : null;
-      const onAxisRays = normalizedAllRaysRaw.filter((ray: any) => Number(ray?.objectIndex) === 0);
-      const onAxisStopPoints = onAxisRays.map(getStopPoint).filter((point: any) => (
-        point && Number.isFinite(Number(point.x)) && Number.isFinite(Number(point.y))
-      ));
-      const onAxisStopLimits = onAxisStopPoints.length > 0
-        ? {
-            minX: Math.min(...onAxisStopPoints.map((point: any) => Number(point.x))),
-            maxX: Math.max(...onAxisStopPoints.map((point: any) => Number(point.x))),
-            minY: Math.min(...onAxisStopPoints.map((point: any) => Number(point.y))),
-            maxY: Math.max(...onAxisStopPoints.map((point: any) => Number(point.y))),
-          }
-        : null;
-      const chiefByObject = new Map<number, any>();
-      normalizedAllRaysRaw.forEach((ray: any) => {
-        const type = String(ray?.originalRay?.type ?? ray?.type ?? '').trim().toLowerCase();
-        if (type === 'chief') chiefByObject.set(Number(ray.objectIndex), ray);
-      });
-      const normalizedAllRays = normalizedAllRaysRaw.map((ray: any) => {
-        const objectIndex = Number(ray?.objectIndex);
-        if (ray.__cooptImageHeightExactRender || !onAxisStopLimits || objectIndex === 0) return ray;
-        const stopPoint = getStopPoint(ray);
-        const chief = chiefByObject.get(objectIndex);
-        const chiefStopPoint = getStopPoint(chief);
-        if (!stopPoint || !chiefStopPoint) return ray;
-        let fraction = 1;
-        (['x', 'y'] as const).forEach((coordinateAxis) => {
-          const coordinate = Number(stopPoint[coordinateAxis]);
-          const chiefCoordinate = Number(chiefStopPoint[coordinateAxis]);
-          const minLimit = coordinateAxis === 'x' ? onAxisStopLimits.minX : onAxisStopLimits.minY;
-          const maxLimit = coordinateAxis === 'x' ? onAxisStopLimits.maxX : onAxisStopLimits.maxY;
-          const limitedCoordinate = Math.max(minLimit, Math.min(maxLimit, coordinate));
-          const span = coordinate - chiefCoordinate;
-          if (Number.isFinite(coordinate) && Number.isFinite(chiefCoordinate) && Math.abs(span) > 1e-12) {
-            fraction = Math.min(fraction, Math.max(0, Math.min(1, (limitedCoordinate - chiefCoordinate) / span)));
-          }
-        });
-        if (fraction >= 1 - 1e-9) return ray;
-        const chiefPath = Array.isArray(chief?.rayPath) ? chief.rayPath : [];
-        const rayPath = Array.isArray(ray?.rayPath) ? ray.rayPath : [];
-        const pointCount = Math.min(chiefPath.length, rayPath.length);
-        if (pointCount < 2) return ray;
-        const constrainedPath = Array.from({ length: pointCount }, (_, pointIndex) => ({
-          ...rayPath[pointIndex],
-          x: Number(chiefPath[pointIndex].x) + (Number(rayPath[pointIndex].x) - Number(chiefPath[pointIndex].x)) * fraction,
-          y: Number(chiefPath[pointIndex].y) + (Number(rayPath[pointIndex].y) - Number(chiefPath[pointIndex].y)) * fraction,
-          z: Number(chiefPath[pointIndex].z) + (Number(rayPath[pointIndex].z) - Number(chiefPath[pointIndex].z)) * fraction,
-        }));
-        return {
-          ...ray,
-          rayPath: constrainedPath,
-          __cooptStopXCoord: Number(chiefStopPoint.x) + (Number(stopPoint.x) - Number(chiefStopPoint.x)) * fraction,
-          __cooptStopYCoord: Number(chiefStopPoint.y) + (Number(stopPoint.y) - Number(chiefStopPoint.y)) * fraction,
-          originalRay: {
-            ...(ray.originalRay || {}),
-            __cooptStopXCoord: Number(chiefStopPoint.x) + (Number(stopPoint.x) - Number(chiefStopPoint.x)) * fraction,
-            __cooptStopYCoord: Number(chiefStopPoint.y) + (Number(stopPoint.y) - Number(chiefStopPoint.y)) * fraction,
           },
         };
       });
@@ -7634,13 +7461,6 @@ const collectLegacyCrossRays = async (
         return false;
       }
       if (!isLatestRenderDrawRequest(requestId)) return false;
-      const scenePrepStartMs = performance.now();
-      const sceneForDraw = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
-      if (sceneForDraw) {
-        sceneForDraw.userData.renderSectionAxis = axis;
-        sceneForDraw.userData.projectSectionRays = projectSectionRays;
-      }
-      if (sceneForDraw) sceneForDraw.userData.renderCompareActive = compareEnabled;
       const renderObjectRows = !compareEnabled ? getRenderObjectRows(hostWindow, rows) : [];
       const renderSourceRows = !compareEnabled ? getRenderSourceRows(hostWindow) : [];
       const imageSemidiaWarning = !compareEnabled ? getRenderImageSemidiaWarning(rows, renderObjectRows) : null;
@@ -7653,6 +7473,47 @@ const collectLegacyCrossRays = async (
         : null;
       if(!isLatestRenderDrawRequest(requestId))return false;
       const rowsForRender=special?.rows??sectionRows;
+      // Retain the last complete section until the matching rays are ready.
+      // Ray tracing can yield across frames or be superseded by a new edit.
+      let rayCollectMs = 0;
+      let sectionRays: any[] = [];
+      if (!compareEnabled && !shouldSkipRayGeneration) {
+        const collectStartMs = performance.now();
+        const legacyCrossRays = special?attachRenderObjectColorSlots(special.rays,renderObjectRows):await collectLegacyCrossRays(
+          rowsForRender,
+          axis,
+          Array.isArray(renderObjectRows) ? renderObjectRows : [],
+          {
+            rayCountOverride: effectiveRayCountOverride,
+            pattern: layoutPatternRef.current,
+          }
+        );
+        const groupedSectionRays = new Map<number, any[]>();
+        (Array.isArray(legacyCrossRays) ? legacyCrossRays : []).forEach((ray: any) => {
+          const rawObjectIndex = Number(ray?.objectIndex ?? ray?.originalRay?.objectIndex ?? 0);
+          const objectIndex = Number.isFinite(rawObjectIndex) ? rawObjectIndex : 0;
+          if (!groupedSectionRays.has(objectIndex)) groupedSectionRays.set(objectIndex, []);
+          groupedSectionRays.get(objectIndex)!.push(ray);
+        });
+        const requestedSectionRayCount = Math.max(1, Math.floor(Number(effectiveRayCountOverride) || 1));
+        const sectionAxisRayCount = requestedSectionRayCount > 1 && requestedSectionRayCount % 2 === 0
+          ? requestedSectionRayCount + 1
+          : requestedSectionRayCount;
+        sectionRays = special||layoutPatternRef.current !== 'cross' ? legacyCrossRays : Array.from(groupedSectionRays.entries())
+          .sort((a, b) => a[0] - b[0])
+          .flatMap(([, group]) => selectCrossRaysForAxis(group, sectionAxisRayCount, axis));
+        rayCollectMs += performance.now() - collectStartMs;
+        if (!isLatestRenderDrawRequest(requestId)) {
+          return false;
+        }
+      }
+      const scenePrepStartMs = performance.now();
+      const sceneForDraw = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
+      if (sceneForDraw) {
+        sceneForDraw.userData.renderSectionAxis = axis;
+        sceneForDraw.userData.projectSectionRays = projectSectionRays;
+      }
+      if (sceneForDraw) sceneForDraw.userData.renderCompareActive = compareEnabled;
       layoutRowsRef.current = rowsForRender;
       const visibleRange = shownSurfaces(layoutRangeRef.current, rowsForRender.length);
       if (sceneForDraw) {
@@ -7662,7 +7523,6 @@ const collectLegacyCrossRays = async (
       setSurfaceLayoutInfo(special?.summary??null);
       if(sceneForDraw)sceneForDraw.userData.surfaceLayout=special?.summary;
       renderImageSemidiaWarningRef.current = imageSemidiaWarning;
-      let rayCollectMs = 0;
       let rayDrawMs = 0;
       let renderAngleStatusSuffix = '';
       clearLayoutDrawing(sceneForDraw);
@@ -7774,34 +7634,6 @@ const collectLegacyCrossRays = async (
       }
 
       if (!compareEnabled && !shouldSkipRayGeneration) {
-        const collectStartMs = performance.now();
-        const legacyCrossRays = special?attachRenderObjectColorSlots(special.rays,renderObjectRows):await collectLegacyCrossRays(
-          rowsForRender,
-          axis,
-          Array.isArray(renderObjectRows) ? renderObjectRows : [],
-          {
-            rayCountOverride: effectiveRayCountOverride,
-            pattern: layoutPatternRef.current,
-          }
-        );
-        const groupedSectionRays = new Map<number, any[]>();
-        (Array.isArray(legacyCrossRays) ? legacyCrossRays : []).forEach((ray: any) => {
-          const rawObjectIndex = Number(ray?.objectIndex ?? ray?.originalRay?.objectIndex ?? 0);
-          const objectIndex = Number.isFinite(rawObjectIndex) ? rawObjectIndex : 0;
-          if (!groupedSectionRays.has(objectIndex)) groupedSectionRays.set(objectIndex, []);
-          groupedSectionRays.get(objectIndex)!.push(ray);
-        });
-        const requestedSectionRayCount = Math.max(1, Math.floor(Number(effectiveRayCountOverride) || 1));
-        const sectionAxisRayCount = requestedSectionRayCount > 1 && requestedSectionRayCount % 2 === 0
-          ? requestedSectionRayCount + 1
-          : requestedSectionRayCount;
-        const sectionRays = special||layoutPatternRef.current !== 'cross' ? legacyCrossRays : Array.from(groupedSectionRays.entries())
-          .sort((a, b) => a[0] - b[0])
-          .flatMap(([, group]) => selectCrossRaysForAxis(group, sectionAxisRayCount, axis));
-        rayCollectMs += performance.now() - collectStartMs;
-        if (!isLatestRenderDrawRequest(requestId)) {
-          return false;
-        }
         try {
           const showDrawCrossCoordinateReport = (w as any).__cooptShowDrawCrossCoordinateReport;
           if (typeof showDrawCrossCoordinateReport === 'function') {
@@ -8160,19 +7992,9 @@ const collectLegacyCrossRays = async (
       let render3DTransverseRadiusMm = 0;
       if (!shouldSkipRayGeneration) {
 
-        const primaryWavelength = (typeof w.getPrimaryWavelength === 'function')
-          ? (Number(w.getPrimaryWavelength()) || 0.5876)
-          : 0.5876;
-        // A finite system whose Stop is the first physical plane needs no
-        // iterative pupil solve for cardinal rays. If the combined sampler
-        // returned only chiefs, aim directly at uniformly sampled Stop points
-        // and trace those rays through the same exact surface sequence.
-        const legacyCrossRays = special||layoutPatternRef.current !== 'cross' ? collectedCrossRays : appendDirectStopCardinalRenderRays(
-          collectedCrossRays,
-          rowsForRender,
-          primaryWavelength,
-          Number(effectiveRayCountOverride ?? renderRayCountRef.current ?? 1),
-        );
+        // A clipped fan stays clipped. A second launch from the chief's
+        // position would turn an infinite field into a finite source.
+        const legacyCrossRays = collectedCrossRays;
         rendered3DRayCount = legacyCrossRays.length;
         for (const ray of legacyCrossRays) {
           const rayPath = Array.isArray(ray?.rayPath)
@@ -8192,7 +8014,6 @@ const collectLegacyCrossRays = async (
             objectCount: Array.isArray(renderObjectRows) ? renderObjectRows.length : 0,
             collectedRayCount: rendered3DRayCount,
             initialCollectedRayCount: collectedCrossRays.length,
-            directStopFallbackRayCount: legacyCrossRays.filter((ray: any) => ray?.__cooptDirectStopFallback === true).length,
             transverseRadiusMm: render3DTransverseRadiusMm,
             types: legacyCrossRays.reduce((counts: Record<string, number>, ray: any) => {
               const type = String(ray?.originalRay?.type ?? ray?.type ?? 'unknown');
@@ -8227,7 +8048,7 @@ const collectLegacyCrossRays = async (
         if (typeof w.fitCameraToOpticalSystem === 'function') {
           // Restore the oblique 3D view after a section view. The assembly
           // overlay then fits the complete path while preserving that direction.
-          w.fitCameraToOpticalSystem();
+          w.fitCameraToOpticalSystem({ deferRender: true });
         } else if (typeof w.fitCameraToScene === 'function') {
           w.fitCameraToScene();
         } else if (typeof w.adjustCameraView === 'function') {
@@ -8249,6 +8070,7 @@ const collectLegacyCrossRays = async (
       const scene = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
       const camera = w.camera || (typeof w.getCamera === 'function' ? w.getCamera() : null);
       if (renderer && scene && camera && typeof renderer.render === 'function') {
+        applyLayoutVisibility(scene, readLayoutVisibility());
         renderer.render(scene, camera);
       }
       timingStages.push({ label: 'render', ms: performance.now() - renderStartMs });
@@ -8938,6 +8760,11 @@ const collectLegacyCrossRays = async (
         if (rows.length === 0 || (stamp && stamp === handledStamp) || typeof w.__cooptRenderWindowRedraw !== 'function') {
           return false;
         }
+        // The host sync may already be tracing this exact update when the
+        // main module finishes loading. Do not replay the same initial mesh.
+        if (stamp && renderRedrawInFlightRef.current && stamp === renderPendingSyncStampRef.current
+          && buildRenderSyncSignature(rows, objectRows) === buildRenderSyncSignature(
+            renderActiveRowsRef.current ?? [], renderActiveObjectRowsRef.current ?? [])) return true;
         if (systemConfig) {
           try { w.__cooptPendingRenderSystemConfig = systemConfig; } catch (_) {}
         }
@@ -11507,7 +11334,6 @@ const collectLegacyCrossRays = async (
           <MainToolbar />
           <ConfigurationSection />
           <SourceObjectSection />
-          <RequirementsSection />
         </div>
       </>
     );
@@ -12374,7 +12200,6 @@ const collectLegacyCrossRays = async (
           <ConfigurationSection />
           <SourceObjectSection />
           <DesignIntentSection />
-          <RequirementsSection />
           <LegacyPanels />
         </div>
       </>

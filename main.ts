@@ -2228,7 +2228,7 @@ function drawOptimizedRaysFromObjects(opticalSystemRows) {
 /**
  * Fit camera to show the optical system properly
  */
-function fitCameraToOpticalSystem() {
+function fitCameraToOpticalSystem(options?: { deferRender?: boolean }) {
     
     try {
         const camera = getCamera?.();
@@ -2291,8 +2291,8 @@ function fitCameraToOpticalSystem() {
         }
         camera.updateProjectionMatrix();
         
-        // Force render
-        if (renderer) {
+        // The layout window can apply its layer settings before drawing.
+        if (renderer && !options?.deferRender) {
             renderer.render(scene, camera);
         }
         

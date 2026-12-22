@@ -1560,8 +1560,9 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
         }
         if (g?.__cooptOptimizerIsRunning !== true) {
             const retiring = g.systemRequirementsEditor?.cancelForProjectLoad?.();
-            if (retiring) {
-                try { await retiring; } catch (_) {}
+            const background = g.__cooptCancelDisplayRequirements?.();
+            if (retiring || background) {
+                await Promise.allSettled([retiring, background]);
                 if (isStaleLoadSession()) return false;
             }
             g.__cooptOpticalSystemRowsOverride = null;

@@ -1,11 +1,7 @@
 #![recursion_limit = "512"]
 
-#[cfg(feature="native-rayon")]
 pub mod opd_scalar;
-#[cfg(feature="native-rayon")]
 type ScalarJob<'a> = opd_scalar::Job<'a>;
-#[cfg(not(feature="native-rayon"))]
-type ScalarJob<'a> = ();
 
 mod angular;
 mod afocal;
@@ -10089,7 +10085,7 @@ fn run_opd_internal(
     normalized_optical_rows: Option<&[Value]>,
     shared_packed_meta: Option<&PackedMeta>,
     psf_grid: Option<&mut PsfPupil>,
-    _scalar: Option<&ScalarJob<'_>>,
+    scalar: Option<&ScalarJob<'_>>,
 ) -> Result<Value, String> {
     let req_obj = req
         .as_object()
@@ -12914,8 +12910,7 @@ fn run_opd_internal(
             "target-surface-center" => Some(target_surface_origin),
             _ => Some(chief_image_point),
         };
-    #[cfg(feature="native-rayon")]
-    if let Some(job) = _scalar {
+    if let Some(job) = scalar {
         let denominator = if opd_wave_normalization == "trace" { wavelength_um } else { opd_reference_wavelength_um };
         let result = opd_scalar::evaluate(
             job, grid_size, pupil_grid_sampling == "cell-centered",
@@ -12957,7 +12952,7 @@ fn run_opd_internal(
             return Err("EXIT_PUPIL_EMPTY / No complete set of corrected rays".into());
         }
         return Ok(serde_json::json!({
-            "backend":"native-rust:opd-rms",
+            "backend": if cfg!(target_arch = "wasm32") { "rust-wasm:opd-rms" } else { "native-rust:opd-rms" },
             "rmsWaves":result.rms, "gridSize":grid_size, "displayFit":result.fit,
             "sampleCount":if reference_mode == "exit-pupil" { result.valid } else { result.requested },
             "hitCount":result.valid, "referenceCorrectedSampleCount":result.corrected,
@@ -12967,14 +12962,18 @@ fn run_opd_internal(
             "effectivePupilRadiusMm":effective_sampling_radius, "pupilSamplingMode":effective_pupil_sampling_mode,
             "chiefReferenceMode":chief_reference_mode,"selectedImagePoint":selected_image_point,
             "referenceMode":reference_mode,"referenceSphereWavelengthUsed":reference_sphere_wavelength_used,
+            "primaryReferenceGeometryApplied":primary_reference_geometry_applied,
+            "currentReferenceSphereRadiusMm":current_reference_sphere_radius_mm,
+            "primaryReferenceSphereRadiusMm":primary_reference_sphere_radius_mm,
             "exitPupil":exit_pupil, "afocalPlane":afocal_plane,"imageSpaceIndex":image_space_n,
             "referenceSphereRadiusMm":selected_reference_geometry.as_ref().map(|(_,radius,_)| *radius),
             "referenceSphereCenter":selected_reference_geometry.as_ref().map(|(p,_,_)| *p),
             "chiefImagePoint":chief_image_point, "selectedImagePointMode":chief_image_point_mode,
             "message": if use_infinite_mode && effective_pupil_sampling_mode=="entrance" &&
                 result.valid as f64 / (result.requested as f64) < 0.35 {
-                "Native Rust OPD RMS (sparse entrance OPD samples)"
-            } else { "Native Rust OPD RMS" }
+                if cfg!(target_arch = "wasm32") { "Rust-WASM OPD RMS (sparse entrance OPD samples)" }
+                else { "Native Rust OPD RMS (sparse entrance OPD samples)" }
+            } else if cfg!(target_arch = "wasm32") { "Rust-WASM OPD RMS" } else { "Native Rust OPD RMS" }
         }));
     }
     let mut sample_count = 0usize;
@@ -14060,6 +14059,19 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<KernelValue, Ker
     } else {
         run_native_opd_map_value(&req)
     }.map_err(|message| wire::error(&message))?;
+    wire::object(&response)
+}
+
+/// Only for callers that need RMS and reference metadata. A Web worker
+/// processes one field at a time without allocating or exporting map grids.
+#[cfg(not(feature = "native-rayon"))]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn run_opd_scalar_wasm_json(req_json: String) -> Result<KernelValue, KernelError> {
+    let req: Value = serde_json::from_str(&req_json)
+        .map_err(|e| wire::error(&format!("invalid request json: {}", e)))?;
+    opd_scalar::validate(&req).map_err(|message| wire::error(&message))?;
+    let response = run_opd_internal(&req, None, None, None, Some(&()))
+        .map_err(|message| wire::error(&message))?;
     wire::object(&response)
 }
 

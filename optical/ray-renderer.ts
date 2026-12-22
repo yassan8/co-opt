@@ -1,5 +1,5 @@
 import { annularPupil } from '../src/shared/spot-sampling';
-import { lensApertureShape } from '../data/lens-aperture.ts';
+import { apertureHalfSize, lensApertureShape } from '../data/lens-aperture.ts';
 /**
  * Ray rendering utilities for optical system visualization
  */
@@ -559,7 +559,7 @@ function solveRayDirectionToStopPointFast(
     opticalSystemRows,
     wavelengthUm,
     traceBackend: 'ts' | 'rust' = 'rust',
-    solveOptions: { toleranceMm?: number; maxIter?: number; eps?: number; maxNewtonStep?: number; maxSlope?: number } = {}
+    solveOptions: { toleranceMm?: number; maxIter?: number; eps?: number; maxNewtonStep?: number; maxSlope?: number; layoutProbe?: boolean } = {}
 ) {
     const stopIdx = Number(stopSurfaceIndex);
     if (!Number.isInteger(stopIdx) || stopIdx < 0) {
@@ -628,7 +628,14 @@ function solveRayDirectionToStopPointFast(
             { wavelength: wavelengthUm, pos: { ...centerPoint }, dir: buildDirFromSlopes(u + eps, v) },
             { wavelength: wavelengthUm, pos: { ...centerPoint }, dir: buildDirFromSlopes(u, v + eps) }
         ];
-        const sampled = traceRayHitPointBatchForRender(opticalSystemRows, raysForSample, 1.0, stopIdx, traceBackend);
+        // A marginal ray may transmit even if one of its Newton probes misses.
+        // Only the probes bypass apertures. The complete layout ray is checked below.
+        const sampled = solveOptions.layoutProbe
+            ? traceRayHitPointBatch(opticalSystemRows, raysForSample, 1, stopIdx, {
+                ...(traceBackend === 'rust' ? RENDER_RUST_TRACE_OPTIONS : RENDER_TS_TRACE_OPTIONS),
+                __stopOriginProbe: true,
+            })
+            : traceRayHitPointBatchForRender(opticalSystemRows, raysForSample, 1.0, stopIdx, traceBackend);
         const hit = normalizeHitPoint(Array.isArray(sampled) ? sampled[0] : null);
         if (!hit) {
             u *= 0.8;
@@ -690,15 +697,15 @@ function solveRayDirectionToStopPointFast(
         v += dv;
     }
 
-    // Not converged; use best-effort direction from the selected backend.
-    return finalizeResult(bestDir);
+    // Do not substitute an unrelated ray for the requested layout sample.
+    return solveOptions.layoutProbe ? null : finalizeResult(bestDir);
 }
 
 function solveChiefRayDirectionToStopCenterFast(centerPoint, stopCenter3d, stopSurfaceIndex, opticalSystemRows, wavelengthUm, traceBackend: 'ts' | 'rust' = 'rust') {
     return solveRayDirectionToStopPointFast(centerPoint, stopCenter3d, stopSurfaceIndex, opticalSystemRows, wavelengthUm, traceBackend);
 }
 
-export function solveRayOriginToStopPointFast(initialOrigin, dirVector, stopTarget3d, stopSurfaceIndex, opticalSystemRows, wavelengthUm, traceBackend: 'ts' | 'rust' = 'rust') {
+export function solveRayOriginToStopPointFast(initialOrigin, dirVector, stopTarget3d, stopSurfaceIndex, opticalSystemRows, wavelengthUm, traceBackend: 'ts' | 'rust' = 'rust', tolMm = 1e-3) {
     const stopIdx = Number(stopSurfaceIndex);
     if (!Number.isInteger(stopIdx) || stopIdx < 0) {
         return null;
@@ -718,7 +725,6 @@ export function solveRayOriginToStopPointFast(initialOrigin, dirVector, stopTarg
     }
 
     const eps = 1e-3;
-    const tolMm = 1e-3;
     const maxIter = 20;
     const maxStep = 10.0;
     const targetX = Number(stopTarget3d.x);
@@ -1217,6 +1223,21 @@ function generateCenteredGridOffsets(rayCount, halfExtent) {
 
 type StopOffset = { offsetU: number; offsetV: number };
 
+// The layout fan samples the physical opening, in local stop coordinates.
+// A short numerical inset avoids treating the boundary itself as a vignette.
+// Keep it below a micrometre even when the stop is large.
+function layoutCrossOffsets(count: number, axis: 'vertical' | 'horizontal' | 'both',
+    stop: any, radius: number): StopOffset[] {
+    const extent = (key: 'semiX' | 'semiY') => {
+        const size = lensApertureShape(stop) === 'circular' ? radius : apertureHalfSize(stop, key) ?? radius;
+        return size - Math.min(1e-7, size * 1e-7);
+    };
+    const x = extent('semiX'), y = extent('semiY');
+    return generateUniformCrossOffsets(count, 1, axis).map(p => ({
+        offsetU: p.offsetU * x, offsetV: p.offsetV * y,
+    }));
+}
+
 /**
  * Trace requested pupil samples, fitting only the cross to the transmitted
  * range on each side of the chief. Neither the aperture nor the incident
@@ -1236,7 +1257,7 @@ function fitLayoutStopSamples(
         }));
         // Seed at the chief: a stop radius is not an entrance pupil radius.
         const starts = solveRayOriginsToStopPointsFastBatch(
-            samples.map(() => origin), samples.map(() => dir), targets, stop, rows, wavelength, backend, tolerance,
+            samples.map(() => origin), samples.map(() => dir), targets, stop, rows, wavelength, backend, tolerance, fitCross,
         );
         const rays = starts.map(pos => ({ pos, dir, wavelength }));
         const hits = traceRayHitPointBatchForRender(rows, rays, 1, stop, backend);
@@ -5309,9 +5330,9 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
         // appear ineffective. ImageHeight is the only mode that intentionally carries an
         // explicit chief-ray direction override from its solve result.
         let chiefDirUsed = chiefDirOverride || chiefDir;
-        // For an infinite ImageHeight field the inverse solve already fixed
-        // the incident direction. Re-aim only origins, never the field angle.
-        const fitLayoutPupil = options?.fitLayoutPupil === true && (hasImageHeightChiefRayOverride || !!options.layoutAreaPattern)
+        // Both a prescribed angle and an inverse image-height solve fix
+        // the direction at infinity. Aim origins independently for each field.
+        const fitLayoutPupil = options?.fitLayoutPupil === true && stopConfig.hasStop
             && options?.exactCrossBeamSampling === true && isInfiniteObject && aimThroughStop;
         const versionedBeam = isInfiniteObject && aimThroughStop && opticalSystemRows.some(newShape);
         if (!fitLayoutPupil && !versionedBeam && chiefDirOverride && aimThroughStop && chiefRayOrigin && stopSurfaceCenter3d && Number.isInteger(stopSurfaceIndex)) {
@@ -5470,7 +5491,8 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
                     stopConfig.index,
                     opticalSystemRows,
                     options?.wavelength ?? options?.wavelengthUm ?? 0.5876,
-                    originSolveTraceBackend
+                    originSolveTraceBackend,
+                    fitLayoutPupil && !options.layoutAreaPattern ? 1e-8 : undefined,
                 );
                 if (refined && Number.isFinite(refined.x) && Number.isFinite(refined.y) && Number.isFinite(refined.z)) {
                     startP = anchorStartToChiefEmissionPlane(refined);
@@ -5576,6 +5598,8 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
             }
             const offsets = options.layoutAreaPattern
                 ? layoutPupilOffsets(options.layoutAreaPattern, rayCount, halfExtentForExactCross)
+                : fitLayoutPupil
+                ? layoutCrossOffsets(rayCount, crossType, opticalSystemRows[stopConfig.index], scaledStopRadius)
                 : useExactCrossBeamSampling
                 ? generateUniformCrossOffsets(rayCount, halfExtentForExactCross, crossType)
                 : (pattern === 'annular'
@@ -5688,7 +5712,8 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
                         obj.__cooptImageHeightSolve?.layoutPupilCenter ?? stopPlaneCenter3d, targetOffsetUAxis, targetOffsetVAxis,
                         stopConfig.index, targetSurfaceIndex, opticalSystemRows,
                         options.wavelength ?? options.wavelengthUm ?? 0.5876,
-                        originSolveTraceBackend, Math.min(1e-7, rimInset / 4), !options.layoutAreaPattern);
+                        originSolveTraceBackend, Math.min(options.layoutAreaPattern ? 1e-7 : 1e-8, rimInset / 4),
+                        !options.layoutAreaPattern);
                 }
                 const initialOrigins = offsets.map((coord) => ({
                     x: emissionOrigin.x + coord.offsetU * startOffsetUAxis.x + coord.offsetV * startOffsetVAxis.x,
@@ -6035,6 +6060,8 @@ function generateRaysForRectangleObject(obj, opticalSystemRows, rayCount, patter
         
         const pointEmission = true; // Rectangle objects now emit from their central point
 
+        const layoutCross = canAimAtStop && stopConfig.hasStop && useChiefRayAnalysis && aimThroughStop
+            && options.fitLayoutPupil && options.exactCrossBeamSampling && !options.layoutAreaPattern;
         const resolveRectangleChiefDirection = () => {
             const fallbackDeltaZ = Number(surf.thickness) || 10.0;
             if (hasImageHeightChiefRayOverride) {
@@ -6050,6 +6077,12 @@ function generateRaysForRectangleObject(obj, opticalSystemRows, rayCount, patter
             if (canAimAtStop) {
                 const centerPoint = { x: centerX, y: centerY, z: actualObjectZ };
                 const stopCenter3d = { x: stopCenter.x, y: stopCenter.y, z: stopZ };
+                if (layoutCross) {
+                    const dir = solveRayDirectionToStopPointFast(centerPoint, stopCenter3d, stopConfig.index,
+                        opticalSystemRows, wavelengthUm, options.originSolveTraceBackend,
+                        { toleranceMm: 1e-8, layoutProbe: true });
+                    if (dir) return dir;
+                }
                 const chiefDirResult = findFiniteSystemChiefRayDirection(
                     centerPoint,
                     stopCenter3d,
@@ -6169,6 +6202,8 @@ function generateRaysForRectangleObject(obj, opticalSystemRows, rayCount, patter
             const halfExtentForExactCross = Math.max(1e-6, stopSamplingRadius * pupilScale);
             const offsets = options.layoutAreaPattern
                 ? layoutPupilOffsets(options.layoutAreaPattern, rayCount, halfExtentForExactCross * (1 - 1e-7))
+                : layoutCross
+                ? layoutCrossOffsets(rayCount, exactCrossType, opticalSystemRows[stopConfig.index], halfExtentForExactCross)
                 : useExactCrossBeamSampling
                 ? generateUniformCrossOffsets(rayCount, halfExtentForExactCross, exactCrossType)
                 : (pattern === 'annular'
@@ -6223,8 +6258,10 @@ function generateRaysForRectangleObject(obj, opticalSystemRows, rayCount, patter
                             opticalSystemRows,
                             wavelengthUm,
                             localOffset ? options.originSolveTraceBackend : undefined,
-                            localOffset ? { toleranceMm: 1e-7 } : undefined
+                            layoutCross ? { toleranceMm: 1e-8, layoutProbe: true }
+                                : localOffset ? { toleranceMm: 1e-7 } : undefined
                         );
+                        if (layoutCross && !solved) return;
                         if (solved) {
                             dirVector = solved;
                         }
