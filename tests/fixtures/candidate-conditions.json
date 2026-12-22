@@ -11,6 +11,7 @@
             {
               "name": "R",
               "column": "sequential/front.radius",
+              "reference": "12.92",
               "source": {
                 "kind": "digits"
               },
@@ -29,6 +30,7 @@
             {
               "name": "T",
               "column": "sequential/front.thickness",
+              "reference": "2.7",
               "source": {
                 "kind": "digits"
               },
@@ -43,6 +45,7 @@
             {
               "name": "G",
               "column": "sequential/back.thickness",
+              "reference": "26",
               "source": {
                 "kind": "digits"
               },

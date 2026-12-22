@@ -12,7 +12,7 @@
 6. ［候補表に反映］で編集表へ転記し、必要なら現在候補を選び［一括適用］する。［表を置換］で元の候補が残れば選択を維持し、残らなければ先頭候補を選ぶ。［表に追加］では既存行も残るため、生成条件を満たした行だけで探索する場合は［表を置換］を使う。
 7. [交換と再最適化](discrete-groups.md#交換と再最適化)を設定し、通常の最適化画面から実行する。候補生成の距離は選別のためだけに使う。採否は光線追跡・元の評価表・必須制約で決める。候補表に登録した寸法は連続再最適化の対象から外れる。
 
-**保存時の注意**　設計JSONに登録済みの候補・選択行・生成条件を保存する。式の変数名は保存した面IDに結び付く。プレビュー中の未適用の条件は保存しない。CSVは結果の候補表を受け渡す。CSVだけでは生成条件を復元できない。再生成時の `BASE` はその時点の表、既定の `REF` はその時点の現在候補を使う。再現用には入力設計と条件も残す。
+**保存時の注意**　設計JSONに登録済みの候補・選択行・生成条件を保存する。式の変数名は保存した面IDに結び付く。プレビュー中の未適用の条件は保存しない。CSVは結果の候補表を受け渡す。CSVだけでは生成条件を復元できない。再生成時の `BASE` はその時点の表、既定の `REF` はその時点の現在候補を使う。元の寸法からの順位を維持したいときは、生成変数ごとに `reference` を明記する。`BASE` やカタログ列を使う場合は入力設計も残す。
 
 ## 候補源
 
@@ -55,6 +55,13 @@
 node tools/cli/main.mjs workflow --model tests/fixtures/candidate-unit.json --conditions tests/fixtures/candidate-conditions.json --out unit-result.json
 ```
 
+[配布版](https://yassan8.github.io/co-opt/download/?lang=ja)のCLIでも展開後に同じ例を実行できる。Macでは `./co-opt` を使う。
+
+```powershell
+.\co-opt.cmd inspect --model examples/candidate-unit.json
+.\co-opt.cmd workflow --model examples/candidate-unit.json --conditions examples/candidate-conditions.json --out unit-result.json
+```
+
 条件ファイルの `steps` はWebの `window.coopt.run` と共用。最初の `discrete-groups` 操作の `results[0].data.preview` に順位と探索記録、`results[0].data.csv` にCSV、末尾の `save` の `data` に設計が入る。`previewOnly:true` にすると元の設計は変わらない。打ち切り結果を設計へ反映するときだけ `acceptPartial:true` にする。`generator.rules` を省略すると登録済みの条件を再使用する。最適化は同じワークフローで `save` の直前に `{"op":"optimize"}` を加えるか、保存した設計を [CLIの optimize](discrete-groups.md#cli-と-web-ワークフロー) に渡す。
 
 次は製造時の丸めと「厚さ＋間隔＝28.7 mm」を両立する条件。列の正式名は手元の候補表CSVから転記する。依存先の変数が確定してから式を評価するので、変数の記載順を入れ替えても計算できる。
@@ -75,6 +82,6 @@ node tools/cli/main.mjs workflow --model tests/fixtures/candidate-unit.json --co
 }
 ```
 
-[もう一つの設定例](../tests/fixtures/candidate-conditions.json)は半径・厚さ・間隔の3列について0～9を各1回使用する。全変数は正。半径10～19 mmは小数2桁の4桁で、曲率差を0.01 mm⁻¹で正規化。厚さは小数2桁の3桁、間隔は小数1桁の3桁。10! 通りを独立に照合すると適合は181440通り。先頭は14.67、3.08、25.9 mm。上位10件の順位と3列が一致した。これは一般の `counts` と `totalDigits` を設定した一例。
+[もう一つの設定例](../tests/fixtures/candidate-conditions.json)は半径・厚さ・間隔の3列について0～9を各1回使用する。全変数は正。再生成しても同じ順位を得られるよう、基準値を前面半径12.92 mm、中心厚2.7 mm、後方の間隔26 mmに固定した。半径10～19 mmは小数2桁の4桁で、曲率差を0.01 mm⁻¹で正規化。厚さは小数2桁の3桁、間隔は小数1桁の3桁。10! 通りを独立に照合すると適合は181440通り。先頭は14.67、3.08、25.9 mm。上位10件の順位と3列が一致した。これは一般の `counts` と `totalDigits` を設定した一例。
 
 実装は [Rustの候補生成](../rust-wasm/src/candidates/mod.rs)、[入力定義](../data/candidate-schema.ts)、[ワーカーと結果の登録](../data/candidate-preview.ts)。[GUIとワークフローの回帰試験](../tests/candidate-rules.spec.ts)では、適合候補なし、誤った式、停止、途中結果の確認、保存と再読込、同時交換も検査する。

@@ -25,7 +25,7 @@ if (win) {
   add('runtime/co-opt-engine.exe', buildNativeCli(), true);
   add('legal/native-rust.txt', rustNotices({cli:true, gpu:true}));
 }
-for (const name of ['native-triplet', 'native-wavefront', 'native-optimize']) {
+for (const name of ['native-triplet', 'native-wavefront', 'native-optimize', 'candidate-unit', 'candidate-conditions']) {
   add('examples/' + name + '.json', readFileSync('tests/fixtures/' + name + '.json'));
 }
 
@@ -151,6 +151,11 @@ add('README.txt', [
   'analyze、optimize、workflow はインストール済みのEdge、Chrome、Playwright Chromiumのいずれかをオフラインで使います。',
   'The workspace uses a local sandboxed Edge, Chrome or Playwright Chromium in offline mode. Other commands need no browser.',
   run + ' analyze --model examples/model.json --conditions examples/psf.json --out psf.csv',
+  '',
+  '離散変数グループの候補生成と保存  /  Generate and save linked lens candidates',
+  run + ' inspect --model examples/candidate-unit.json',
+  run + ' workflow --model examples/candidate-unit.json --conditions examples/candidate-conditions.json --out unit-result.json',
+  'https://github.com/yassan8/co-opt/blob/main/documentation/candidate-generation.md',
   ...(win ? [
     '',
     'Windows x64 では --engine native でCPU並列、--engine cuda で対応する光線をGPUに送ります。',

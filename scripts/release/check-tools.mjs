@@ -2,7 +2,7 @@
 // extracted executable, including paths containing spaces and non-ASCII text.
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { assetsFor } from '../../src/distribution/assets.mjs';
 import { platform, version, staging } from './settings.mjs';
@@ -34,6 +34,32 @@ const launch = (...args) => win
   ? execFileSync(process.env.ComSpec, ['/d', '/c', 'co-opt.cmd', ...args], opts)
   : execFileSync(join(cwd, 'co-opt'), args, opts);
 if (win) checkNativeCli(cwd,launch);
+
+// Run twice via the packaged launcher. The first generation replaces the
+// current catalog row. Explicit references must keep the original ranking.
+const candidateModel = 'examples/candidate-unit.json';
+const candidateSetup = JSON.parse(launch('inspect', '--model', candidateModel)).configurations[0];
+assert.equal(candidateSetup.fieldCount, 3);
+assert.equal(candidateSetup.wavelengthsNm.length, 3);
+const generated = JSON.parse(launch('workflow', '--model', candidateModel, '--conditions', 'examples/candidate-conditions.json'));
+const original = generated.results[0].data;
+assert.equal(original.preview.stats.workLimitReached, false);
+assert.equal(original.preview.rows.length, 10);
+assert.deepEqual(original.preview.rows[0].row, ['14.67','3.08','N-BK7','0','25.9']);
+for (const {digits} of original.preview.rows) assert.equal([...digits.join('')].sort().join(''), '0123456789');
+const checkAgain = {detail:'full', steps:[
+  {op:'discrete-groups', exportCsv:'Stock lens'},
+  {op:'discrete-groups', generator:{id:'Stock lens', previewOnly:true}},
+]};
+writeFileSync(join(cwd, 'saved-table.json'), JSON.stringify(generated.results[1].data), {flag:'wx'});
+writeFileSync(join(cwd, 'check-table.json'), JSON.stringify(checkAgain), {flag:'wx'});
+const reopened = JSON.parse(launch('inspect', '--model', 'saved-table.json')).configurations[0];
+assert.equal(reopened.fieldCount, candidateSetup.fieldCount);
+assert.deepEqual(reopened.wavelengthsNm, candidateSetup.wavelengthsNm);
+const check = JSON.parse(launch('workflow', '--model', 'saved-table.json', '--conditions', 'check-table.json'));
+assert.equal(check.results[0].data.csv, original.csv);
+assert.deepEqual(check.results[1].data.preview.rows, original.preview.rows);
+console.log('Saved and regenerated 10 linked candidates in rank order');
 const e1 = 'examples/surface-e1.json';
 const [setup] = JSON.parse(launch('inspect', '--model', e1)).configurations;
 assert.deepEqual(setup.wavelengthsNm, [550]);
