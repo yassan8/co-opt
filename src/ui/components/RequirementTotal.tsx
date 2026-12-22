@@ -10,11 +10,12 @@ type Row = Record<string, any>;
 // share the pre-run evaluation with Optimize. Never write to the saved design.
 export function RequirementTotal() {
   const [rows, setRows] = useState<Row[]>([]);
+  const [progress, setProgress] = useState('');
   const running = useLensOptimizationRunning();
   const {preview, visibleRows} = useVisibleRequirements(rows);
 
   useEffect(() => {
-    if (running) return; // previews use the rows from the start of the run
+    if (running) { setProgress(''); return; } // previews use the rows from the start of the run
     const host = window as any;
     let latest: {input:string} | undefined;
     let timer: number | undefined;
@@ -27,8 +28,10 @@ export function RequirementTotal() {
       setRows([...editor.getData()]);
       return true;
     };
+    const onProgress = (event: Event) => setProgress((event as CustomEvent<string>).detail);
     const reset = () => {
       window.clearTimeout(timer);
+      setProgress('');
       latest = undefined;
       setRows([]);
     };
@@ -60,6 +63,7 @@ export function RequirementTotal() {
     const inputs = ['coopt:project-replaced','coopt:system-configurations-updated','coopt:configuration-changed'];
     const outputs = ['coopt:requirements-data-changed','coopt:requirements-updated'];
     window.addEventListener('coopt:project-replacing',reset);
+    window.addEventListener('coopt:requirements-progress',onProgress);
     inputs.forEach(name=>window.addEventListener(name,refresh));
     outputs.forEach(name=>window.addEventListener(name,tableChanged));
     refresh();
@@ -67,14 +71,16 @@ export function RequirementTotal() {
       closed = true;
       window.clearTimeout(timer);
       window.removeEventListener('coopt:project-replacing',reset);
+      window.removeEventListener('coopt:requirements-progress',onProgress);
       inputs.forEach(name=>window.removeEventListener(name,refresh));
       outputs.forEach(name=>window.removeEventListener(name,tableChanged));
     };
   }, [running]);
 
   const {score} = requirementTableScore(visibleRows);
+  const pending = !running && !!progress && !Number.isFinite(score);
   return <output className="win-statusbar-pane requirements-total" data-preview={!!preview}
-    title={Number.isFinite(score) ? String(score) : undefined}>
-    {uiText('Total score')} <strong>{formatRequirementScore(score)}</strong>
+    aria-busy={pending} title={Number.isFinite(score) ? String(score) : undefined}>
+    {uiText('Total score')} <strong>{pending ? uiText('Calculating…') + ' ' + progress : formatRequirementScore(score)}</strong>
   </output>;
 }

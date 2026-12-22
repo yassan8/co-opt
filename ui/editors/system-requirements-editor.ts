@@ -1,4 +1,6 @@
-import { cliRmsRows } from '../../src/analysis/cli-engine';
+import { cliKernel, prefetchRmsRows } from '../../src/analysis/cli-engine';
+import { rmsWorkerLimit } from '../../src/desktop/ipc/opd-rms-pool';
+import { hasOpticalHost } from '../../src/desktop/ipc/optical-invoke';
 import { priorityWeight, requirementTableScore } from '../../optimization/requirement-score';
 import { withMeritContext } from '../../optimization/merit-context';
 /**
@@ -113,6 +115,7 @@ class SystemRequirementsEditor {
   private _pendingEvaluation: {evaluateDisabled:boolean; displayOnly:boolean} | null = null;
   _evaluationPromise: Promise<void> | null;
   private _projectRevision = 0;
+  private _wavefrontRead?: AbortController;
   inspector: InspectorManager;
   _renderBody: any;
   _renderRow: any;
@@ -3743,6 +3746,7 @@ class SystemRequirementsEditor {
   // before clearing the old lens's field-angle and ray caches.
   cancelForProjectLoad(): Promise<void> | null {
     this._projectRevision++;
+    this._wavefrontRead?.abort();
     if (this._evalTimer) clearTimeout(this._evalTimer);
     this._evalTimer = null;
     this._pendingEvaluation = null;
@@ -3765,8 +3769,9 @@ class SystemRequirementsEditor {
     // Automatic reads share the evaluator with the local optimizer.
     // Explicit measurements (including an awaited progress callback) are
     // kept callable. Only the background reads wait for the committed lens.
-    const background = options?.displayOnly || reason === 'optimize-window-prerun'
+    const background = options?.displayOnly || reason.startsWith('load-file') || reason === 'optimize-window-prerun'
       || reason === 'pending' || reason === 'scheduled' || reason === 'scheduled-deferred';
+    const read = this._wavefrontRead = background ? new AbortController() : undefined;
     const measure = async () => {
     if (revision !== this._projectRevision) return;
     try {
@@ -3836,14 +3841,21 @@ class SystemRequirementsEditor {
     const updates: any[] = [];
     const reqCurrentById = new Map<string, number>();
     const lensRevisions = new Map(live.map(row=>[String(row?.id),row?._lensEvaluationRevision]));
-    const nativeRms = cliRmsRows(live, (row,index)=>this._buildScopedOperandObjects(row,{
+    const fieldLimit = cliKernel() ? 64 : hasOpticalHost() ? 0 : rmsWorkerLimit();
+    // Publish completed table positions only. Prefetched fields and an old
+    // design's score must not appear to be committed measurements.
+    const showProgress = !!read && live.some(row =>
+      row?.enabled !== false && /^OPD_RMS_(?:UM|WAVES)$/.test(row?.operand) && Number(row?.param3) >= 128);
+    const reportProgress = (detail: string) => window.dispatchEvent(new CustomEvent('coopt:requirements-progress', {detail}));
+    const rmsRows = prefetchRmsRows(live, (row,index)=>this._buildScopedOperandObjects(row,{
       operand:row.operand, configId:this._normalizeConfigId(row.configId,systemConfig,activeConfigId),
       __reqRowId:row.id, __reqRowIndex:index,
       param1:row.param1, param2:row.param2, param3:row.param3, param4:row.param4, param5:row.param5
-    }), (scoped,report)=>editor.calculateOperandValueAsync(scoped,report));
+    }), (scoped,report)=>editor.calculateOperandValueAsync(scoped,report,read?.signal), fieldLimit, read?.signal);
     try {
     rows: for (let i = 0; i < live.length; i++) {
       if (revision !== this._projectRevision) break;
+      if (showProgress) reportProgress(i + '/' + live.length);
       const row = live[i];
       if (!row || typeof row !== 'object') continue;
 
@@ -3916,8 +3928,8 @@ class SystemRequirementsEditor {
           blocked.set(i, n > 0 ? 'S'+n : String(issue.surfaceId));
         };
         const wavefront = ['OPD_RMS_WAVES','OPD_RMS_UM','ZERN_COEFF'].includes(operand);
-        const measurements = nativeRms && (operand==='OPD_RMS_WAVES'||operand==='OPD_RMS_UM')
-          ? await nativeRms(i,scopedOperands) : undefined;
+        const measurements = rmsRows && (operand==='OPD_RMS_WAVES'||operand==='OPD_RMS_UM')
+          ? await rmsRows(i,scopedOperands) : undefined;
         const parallel = measurements ? undefined : await editor.parallelSurfaceConditions?.(scopedOperands, capture);
         if (!parallel) blocked.clear();
         for (const scoped of scopedOperands) {
@@ -3933,7 +3945,7 @@ class SystemRequirementsEditor {
               opd = reading.opd;
             } else {
               candidate = parallel ? parallel[cells.length] : typeof editor.calculateOperandValueAsync === 'function'
-                ? await editor.calculateOperandValueAsync(scoped, wavefront ? (meta: ConditionValue['opd']) => { opd = meta; } : undefined)
+                ? await editor.calculateOperandValueAsync(scoped, wavefront ? (meta: ConditionValue['opd']) => { opd = meta; } : undefined, read?.signal)
                 : editor.calculateOperandValue(scoped);
             }
           } catch (error) {
@@ -4024,6 +4036,7 @@ class SystemRequirementsEditor {
       if (yieldEvery > 0 && i % yieldEvery === 0) await this._yieldToUI();
     }
     } finally {
+      if (showProgress) reportProgress('');
       try {
         if (g && tableMode && g.__cooptMeritFastMode === tableMode) g.__cooptMeritFastMode = prevFast;
         if (g) g.__COOPT_EVALUATING_REQUIREMENTS = prevReqFlag;
@@ -4097,6 +4110,7 @@ class SystemRequirementsEditor {
     // Publish the promise before measure can itself trigger another read.
     const pass = background ? withMeritContext(measure) : Promise.resolve().then(measure);
     this._evaluationPromise = pass.finally(() => {
+      this._wavefrontRead = undefined;
       const pending = this._pendingEvaluation;
       this._pendingEvaluation = null;
       this._evaluationPromise = null;
@@ -4440,17 +4454,35 @@ const __cooptInitSystemRequirementsEditor = (): boolean => {
 try {
   if (typeof window !== 'undefined') {
     (window as any).__cooptInitSystemRequirementsEditor = __cooptInitSystemRequirementsEditor;
+    let reader: SystemRequirementsEditor | undefined;
     (window as any).__cooptEvaluateCommittedRequirements = async (rows: any[], displayOnly = false) => {
       const detached = new SystemRequirementsEditor(structuredClone(rows));
-      await detached.evaluateAndUpdateNow({ reason: 'optimize-final-score', forceSilent: true, silent: true, displayOnly });
-      return detached.getData();
+      if (displayOnly) reader = detached;
+      try {
+        await detached.evaluateAndUpdateNow({ reason: 'optimize-final-score', forceSilent: true, silent: true, displayOnly });
+        return detached.getData();
+      } finally {
+        if (reader === detached) reader = undefined;
+      }
     };
     // Only the main status bar and the optimizer's pre-run monitor provide an
     // input fingerprint. Never reuse a diagnostic request or a final evaluation.
     let display: {key:string; result:Promise<any[]>} | undefined;
-    window.addEventListener('coopt:project-replaced',()=>{ display=undefined; });
+    const cancelDisplay = () => {
+      display = undefined;
+      const retiring = reader?.cancelForProjectLoad();
+      reader = undefined;
+      return retiring;
+    };
+    (window as any).__cooptCancelDisplayRequirements = cancelDisplay;
+    window.addEventListener('coopt:project-replacing',cancelDisplay);
+    window.addEventListener('coopt:project-replaced',cancelDisplay);
+    window.addEventListener('coopt:optimizer-lens-preview', event => {
+      if ((event as CustomEvent).detail?.phase === 'start') cancelDisplay();
+    });
     (window as any).__cooptDisplayRequirements = (rows:any[], key:string) => {
       if (display?.key === key) return display.result;
+      cancelDisplay();
       const result = (window as any).__cooptEvaluateCommittedRequirements(rows, true) as Promise<any[]>;
       display = {key,result};
       result.catch(()=>{ if (display?.result === result) display=undefined; });

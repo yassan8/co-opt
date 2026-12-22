@@ -29,9 +29,11 @@ export function layoutFeature(object: Object3D): LayoutFeature | undefined {
 // Mask only drawing/picking. Other render modes still own object.visible and camera fitting.
 const originalMasks = new WeakMap<Object3D, number>();
 export function applyLayoutVisibility(root: Object3D, visibility: LayoutVisibility) {
+  let changed = false;
   function visit(object: Object3D, inherited?: LayoutFeature) {
     const feature = layoutFeature(object) ?? inherited;
     if (feature) {
+      const mask = object.layers.mask;
       if (!visibility[feature]) {
         if (!originalMasks.has(object)) originalMasks.set(object, object.layers.mask);
         object.layers.disableAll();
@@ -39,8 +41,10 @@ export function applyLayoutVisibility(root: Object3D, visibility: LayoutVisibili
         object.layers.mask = originalMasks.get(object)!;
         originalMasks.delete(object);
       }
+      if (object.layers.mask !== mask) changed = true;
     }
     for (const child of object.children) visit(child, feature);
   }
   visit(root);
+  return changed;
 }

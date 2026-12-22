@@ -536,6 +536,12 @@ export function run_native_seidel_wasm_json(req_json: string): any;
 
 export function run_nonsequential_trace_wasm_json(request_json: string): any;
 
+/**
+ * Only for callers that need RMS and reference metadata. A Web worker
+ * processes one field at a time without allocating or exporting map grids.
+ */
+export function run_opd_scalar_wasm_json(req_json: string): any;
+
 export function scan_aperture_spokes_with_meta(spokes: Float64Array, stop: number, radius: number, row_meta: Int32Array, row_params: Float64Array, row_origins: Float64Array, row_inv_rots: Float64Array, row_rots: Float64Array, row_count: number): Float64Array;
 
 export function sensitivity_rss(impacts: Float64Array): Float64Array;
@@ -870,6 +876,7 @@ export interface InitOutput {
     readonly run_native_psf_from_opd_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_native_seidel_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_nonsequential_trace_wasm_json: (a: number, b: number) => [number, number, number];
+    readonly run_opd_scalar_wasm_json: (a: number, b: number) => [number, number, number];
     readonly scan_aperture_spokes_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
     readonly sensitivity_rss: (a: number, b: number) => [number, number];
     readonly slsqp_advance: (a: number, b: number, c: number) => [number, number];

@@ -145,6 +145,110 @@ test('OPD · failed stop aim is visible and does not become a zero RMS',async({p
   await expect(info).toHaveCount(0);
 });
 
+
+// A normal sequential triplet can exercise the same budget and reference
+// modes as a large private prescription without shipping any of its rows.
+test('OPD · background workers preserve field order, units and the dependent formula', async ({page}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator,'hardwareConcurrency',{value:8});
+    Object.defineProperty(navigator,'deviceMemory',{value:2});
+    (window as any).opdFields = [];
+    (window as any).opdProgress = [];
+    window.addEventListener('coopt:requirements-progress', e => (window as any).opdProgress.push((e as CustomEvent).detail));
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (value: any, opts?: any) {
+      if (typeof value === 'string' && value.includes('"opticalSystemRows"')) {
+        const job = JSON.parse(value);
+        (window as any).opdFields.push([job.objectIndex,job.gridSize]);
+      }
+      return post.call(this,value,opts);
+    };
+  });
+  const workers: string[] = [];
+  page.on('worker', worker => { if (worker.url().includes('opd-rms-worker')) workers.push(worker.url()); });
+  await prepare(page, doc => {
+    cfg(doc).systemData.opdReferenceMode=real;
+    const base={enabled:true,configId:cfg(doc).id,op:'=',target:0,tol:0,weight:1,sqpRole:'objective',
+      fieldScope:'DEFAULT',wavelengthScope:'DEFAULT',operand:'OPD_RMS_WAVES',param1:'2',param3:'128'};
+    doc.systemRequirements=[{...base,id:1,param2:'3'}, {...base,id:2,param2:'1'},
+      {...base,id:3,param2:'2',operand:'OPD_RMS_UM'},
+      {...base,id:4,operand:'REQMATH',param1:'1',param2:'-',param3:'2'}];
+  });
+  const output = page.locator('output.requirements-total');
+  await expect(output).toHaveAttribute('title',/\d/);
+  await expect(output).toHaveAttribute('aria-busy','false');
+  expect(workers).toHaveLength(2);
+  const result = await page.evaluate(async () => {
+    const w=window as any;
+    const rows=w.loadSystemConfigurations().systemRequirements;
+    const score=Number(document.querySelector('output.requirements-total')!.getAttribute('title'));
+    const initial=w.opdFields.slice();
+    localStorage.setItem('coopt.opticalWorkerMode','off');
+    const direct=await w.__cooptEvaluateCommittedRequirements(rows);
+    const [waves]=await w.__cooptEvaluateCommittedRequirements([{...rows[2],operand:'OPD_RMS_WAVES'}]);
+    localStorage.setItem('coopt.opticalWorkerMode','auto');
+    const parallel=await w.__cooptEvaluateCommittedRequirements(rows);
+    return {score,initial,fields:w.opdFields,progress:w.opdProgress,direct,parallel, waves:waves.current};
+  });
+  expect(result.progress).toContain('0/4');
+  expect(result.progress.at(-1)).toBe('');
+  // Use distinct fields. Repeated fields can reuse an exact background
+  // reading even when their requested units are different.
+  const fields = [[2,128],[0,128],[1,128]];
+  expect(result.initial).toEqual(fields);
+  expect(result.fields).toEqual([...fields,...fields]);
+  const values=result.parallel.map((row:any)=>row.current);
+  expect(values.every(Number.isFinite)).toBe(true);
+  expect(values[0]).toBeGreaterThan(0);
+  expect(values[0]).not.toEqual(values[1]);
+  expect(values[2]).toBeCloseTo(result.waves*.5875618,10);
+  expect(values[3]).toBeCloseTo(values[0]-values[1],10);
+  expect(result.direct.map((row:any)=>row.current)).toEqual(values);
+  expect(result.score).toBeCloseTo(result.parallel.reduce((sum:number,r:any)=>sum+r._contribution,0),10);
+});
+
+test('OPD · switching projects terminates a busy read and cannot publish its score',async({page})=>{
+  await page.addInitScript(()=>{
+    const w=window as any;
+    w.busyOpd=0;
+    w.abortedOpd=0;
+    // Hold the worker message until the design is replaced. This avoids
+    // relying on a specific machine's speed or on very large pupil grids.
+    const held=new WeakSet<Worker>();
+    const send=Worker.prototype.postMessage, stop=Worker.prototype.terminate;
+    Worker.prototype.postMessage=function(value:any,opts?:any) {
+      if(typeof value==='string' && value.includes('"opticalSystemRows"')) {
+        held.add(this);
+        w.busyOpd++;
+        return;
+      }
+      return send.call(this,value,opts);
+    };
+    Worker.prototype.terminate=function(){
+      if(held.has(this)) w.abortedOpd++;
+      stop.call(this);
+    };
+  });
+  let next:any;
+  await prepare(page,doc=>{
+    cfg(doc).systemData.opdReferenceMode=real;
+    const base={enabled:true,id:1,configId:cfg(doc).id,op:'=',target:0,tol:0,weight:1,
+      fieldScope:'DEFAULT',wavelengthScope:'DEFAULT'};
+    next=structuredClone(doc);
+    next.systemRequirements=[{...base,operand:'HFOV'}];
+    doc.systemRequirements=[{...base,operand:'OPD_RMS_WAVES',param1:'2',param2:'3',param3:'128'}];
+  });
+  await page.waitForFunction(()=>(window as any).busyOpd===1);
+  const output=page.locator('output.requirements-total');
+  await expect(output).toHaveAttribute('aria-busy','true');
+  await page.evaluate(model=>window.__loadAllDataObjectIntoApp(model,{filename:'new-triplet.json'}),next);
+  await expect(output).toHaveAttribute('aria-busy','false');
+  await expect(output).toHaveAttribute('title',/\d/);
+  const after=await page.evaluate(()=>[(window as any).busyOpd,(window as any).abortedOpd,
+    (window as any).loadSystemConfigurations().systemRequirements[0].operand]);
+  expect(after).toEqual([1,1,'HFOV']);
+});
+
 for(const method of ['kkt-sqp','al-gn','slsqp']){
   test('OPD · '+method+' tracks the real exit pupil and leaves a fixed image alone',async({page})=>{
     await open(page,'optimize');

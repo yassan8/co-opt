@@ -149,7 +149,7 @@ model {
     }
     component wasm 'Web・保存設計の計算経路' {
       technology 'TypeScript / Rust WASM'
-      description 'evaluation/、raytracing/、rust-wasm/。KKT-SQPのスポット微分はRust-WASMとWeb Workers。照準残差が1 µmを超える視野は数値微分を併用。'
+      description '評価・制約の波面RMSは共通Rustのopd_scalarで集計。Webは最大4個のWorkerで視野を分担し、モデル切替時に自動評価を中断。KKT-SQPのスポット微分はRust-WASMとWeb Workers。照準残差が1 µmを超える視野は数値微分を併用。'
     }
     component psf '02 PSF・多視野PSF' {
       description '同じ光学条件で波長別の計算経路を選択。実際の方式とワーカーの記録を返す。'
@@ -317,7 +317,7 @@ model {
       description '適用後は同じ構成を各ウインドウで共有。元に戻す、やり直す、再読込に対応。'
     }
     verified layout '光学配置' {
-      description '逐次系と折り返し光路のコバ、立体、局所断面を描画。光線は実面で追跡し、透過・遮蔽・照準失敗を区別。立体・注記だけの変更では同じ光線を再利用。3DのXYZと等角表示は視点を変更し、基準グリッドは部品の背景に投影。3Dのスケールも同じ方眼の10マスに合わせて回転。'
+      description '逐次系と折り返し光路のコバ、立体、局所断面を描画。光線は実面で追跡し、透過・遮蔽・照準失敗を区別。十字光線は視野ごとに絞り中心と上下左右の端に照準し、別の開口で遮られた光線は延長しない。立体・注記だけの変更では同じ光線を再利用。3DのXYZと等角表示は視点を変更し、基準グリッドは部品の背景に投影。3Dのスケールも同じ方眼の10マスに合わせて回転。'
     }
     verified results 'スポット・OPD・球面収差' {
       description '初期表示は通常の計算。瞳の計算法を切り替えると、求積の通過面積率や制限面も確認できる。'

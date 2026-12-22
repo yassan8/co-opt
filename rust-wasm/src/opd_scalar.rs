@@ -1,14 +1,19 @@
-//! Scalar OPD evaluation for local hosts. Chief ray, pupil geometry, reference
+//! Scalar OPD evaluation for native hosts and WebAssembly workers. Chief ray, pupil geometry, reference
 //! and transmitted-ray tests come from the same solver that draws the map.
 //! Do not send millions of grid cells through a JavaScript or IPC boundary.
+#[cfg(feature = "native-rayon")]
 #[path = "opd_device.rs"]
 mod device;
 use super::{solve_linear, PackedMeta};
+#[cfg(feature = "native-rayon")]
 pub use device::Device;
+#[cfg(feature = "native-rayon")]
 use rayon::prelude::*;
 use serde_json::{json, Value};
+#[cfg(feature = "native-rayon")]
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 
+#[cfg(feature = "native-rayon")]
 #[derive(Default)]
 struct Workers {
     seen: AtomicU64,
@@ -16,6 +21,7 @@ struct Workers {
     peak: AtomicUsize,
 }
 
+#[cfg(feature = "native-rayon")]
 pub(super) struct Job<'a> {
     workers: &'a Workers,
     device: Device,
@@ -23,6 +29,7 @@ pub(super) struct Job<'a> {
     seen: AtomicU64,
 }
 
+#[cfg(feature = "native-rayon")]
 impl Job<'_> {
     fn work<R>(&self, f: impl FnOnce() -> R) -> R {
         if let Some(index) = rayon::current_thread_index() {
@@ -38,6 +45,38 @@ impl Job<'_> {
     }
 }
 
+#[cfg(not(feature = "native-rayon"))]
+pub(super) type Job<'a> = ();
+
+pub(super) fn validate(request: &Value) -> Result<u64, String> {
+    let n = request["gridSize"].as_u64().ok_or("Missing pupil grid")?;
+    if !(17..=2049).contains(&n)
+        || !matches!(
+            request["referenceMode"].as_str(),
+            Some(
+                "exit-pupil"
+                    | "real-exit-pupil"
+                    | "afocal-image-space"
+                    | "image-sphere"
+                    | "optalix-direct"
+            )
+        )
+        || !matches!(
+            request["opdDisplayMode"].as_str(),
+            Some("raw" | "pistonTiltRemoved")
+        )
+        || request.get("pupilTransfer").is_some()
+        || request.get("angularAnalysis").is_some()
+        || request["opticalSystemRows"]
+            .as_array()
+            .is_none_or(|r| r.is_empty() || r.len() > 4096)
+    {
+        return Err("Unsupported scalar wavefront request".into());
+    }
+    Ok(n)
+}
+
+#[cfg(feature = "native-rayon")]
 /// Execute independent fields on the host pool. Failures stay attached to the
 /// original index. In particular, never treat a failed field as zero RMS.
 pub fn batch(requests: &[Value], device: Device) -> Result<Value, String> {
@@ -46,30 +85,7 @@ pub fn batch(requests: &[Value], device: Device) -> Result<Value, String> {
     }
     let mut pixels = 0;
     for request in requests {
-        let n = request["gridSize"].as_u64().ok_or("Missing pupil grid")?;
-        if !(17..=2049).contains(&n)
-            || !matches!(
-                request["referenceMode"].as_str(),
-                Some(
-                    "exit-pupil"
-                        | "real-exit-pupil"
-                        | "afocal-image-space"
-                        | "image-sphere"
-                        | "optalix-direct"
-                )
-            )
-            || !matches!(
-                request["opdDisplayMode"].as_str(),
-                Some("raw" | "pistonTiltRemoved")
-            )
-            || request.get("pupilTransfer").is_some()
-            || request.get("angularAnalysis").is_some()
-            || request["opticalSystemRows"]
-                .as_array()
-                .is_none_or(|r| r.is_empty() || r.len() > 4096)
-        {
-            return Err("Unsupported scalar wavefront request".into());
-        }
+        let n = validate(request)?;
         pixels += n * n;
     }
     // Bound simultaneous grids independently of requested CPU concurrency.
@@ -221,6 +237,7 @@ pub(super) fn evaluate(
         );
         (hit, checks.previous_state)
     };
+    #[cfg(feature = "native-rayon")]
     if !matches!(job.device, Device::Cpu) {
         match device::evaluate(
             job, n, packed, target, object_n, coordinate, &launch, &trace, &finish,
@@ -234,29 +251,34 @@ pub(super) fn evaluate(
             }
         }
     }
+    let trace_row = |y| {
+        let v = coordinate(y);
+        let mut row = Vec::with_capacity(n);
+        let mut requested = 0;
+        for x in 0..n {
+            let u = coordinate(x);
+            if u * u + v * v > 1.0 + 1e-9 {
+                continue;
+            }
+            requested += 1;
+            let Some(ray) = launch(u, v) else { continue };
+            let hit = trace(&ray);
+            if let Some(sample) = finish(x, y, ray, hit)? {
+                row.push(sample);
+            }
+        }
+        Ok::<_, String>((requested, row))
+    };
+    #[cfg(feature = "native-rayon")]
     let rows = (0..n)
         .into_par_iter()
-        .map(|y| {
-            job.work(|| {
-                let v = coordinate(y);
-                let mut row = Vec::with_capacity(n);
-                let mut requested = 0;
-                for x in 0..n {
-                    let u = coordinate(x);
-                    if u * u + v * v > 1.0 + 1e-9 {
-                        continue;
-                    }
-                    requested += 1;
-                    let Some(ray) = launch(u, v) else { continue };
-                    let hit = trace(&ray);
-                    if let Some(sample) = finish(x, y, ray, hit)? {
-                        row.push(sample);
-                    }
-                }
-                Ok::<_, String>((requested, row))
-            })
-        })
+        .map(|y| job.work(|| trace_row(y)))
         .collect::<Vec<_>>();
+    #[cfg(not(feature = "native-rayon"))]
+    let rows = {
+        let _ = job;
+        (0..n).map(trace_row).collect::<Vec<_>>()
+    };
     let mut requested = 0;
     let mut transmitted = Vec::with_capacity(n);
     for row in rows {

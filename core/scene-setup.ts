@@ -402,11 +402,17 @@ export function setupAnimationLoop(
  * submitting the full optical scene, including while this window is hidden. */
 export function observeLayout({scene, camera, renderer, controls}: SceneComponents): void {
     let pending = 0;
+    let invalidatedAt = 0;
     const requestDraw = () => {
+        // An explicit draw after the last scene or camera change already
+        // includes it. Keep later invalidations, including resize and orbit.
+        invalidatedAt = renderer.info.render.frame;
         if (pending) return;
         pending = requestAnimationFrame(() => {
             pending = 0;
-            if (renderer.domElement.isConnected) renderer.render(scene, camera);
+            if (renderer.domElement.isConnected && renderer.info.render.frame === invalidatedAt) {
+                renderer.render(scene, camera);
+            }
         });
     };
     controls.addEventListener('change', requestDraw);

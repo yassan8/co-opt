@@ -2798,7 +2798,8 @@ class MeritFunctionEditor {
         return diagramResult({key,samples:await samples,wavelength,coordinate});
     }
 
-    async calculateOperandValueAsync(operand: any, report?: ReportOpd): Promise<number> {
+    async calculateOperandValueAsync(operand: any, report?: ReportOpd, signal?: AbortSignal): Promise<number> {
+        signal?.throwIfAborted();
         if (!requirementWasm() && !(globalThis as any).__cooptDisableRequirementRustFirst) {
             await preloadRustRayTracingWasm();
         }
@@ -2961,7 +2962,7 @@ class MeritFunctionEditor {
             case 'OPD_RMS_UM': {
                 const strict = needsWavefrontKernel(operand.configId);
                 if (disableRequirementRustFirst && !strict) return syncOperand();
-                const nativeVal = await this.calculateOpdRmsWavesViaNativeAsync(operand, opticalSystemData, report);
+                const nativeVal = await this.calculateOpdRmsWavesViaNativeAsync(operand, opticalSystemData, report, signal);
                 if (nativeVal != null && Number.isFinite(nativeVal)) return nativeVal;
                 if (strict) throw Error('OPD_INVALID / Check the field, wavelength and image plane.');
                 return syncOperand();
@@ -3880,7 +3881,7 @@ class MeritFunctionEditor {
         }
     }
 
-    async calculateOpdRmsWavesViaNativeAsync(operand: any, opticalSystemData: any[], report?: ReportOpd): Promise<number | null> {
+    async calculateOpdRmsWavesViaNativeAsync(operand: any, opticalSystemData: any[], report?: ReportOpd, signal?: AbortSignal): Promise<number | null> {
         try {
             const ipcMod = await import('../../src/desktop/ipc/client.ts');
             if (!ipcMod || typeof ipcMod.runNativeOpdRmsWaves !== 'function') {
@@ -3910,13 +3911,14 @@ class MeritFunctionEditor {
             const input=zernikeRequest(opticalSystemData,sourceRows,objectRows,objectIndex0,wavelengthUm,gridSize,
                 operand.__trialWavefrontSystem ?? wavefrontSystemData(operand.configId));
             const {cliKernel}=await import('../../src/analysis/cli-engine');
-            const opdResp=await ipcMod.runNativeOpdRmsWaves(input,cliKernel());
+            const opdResp=await ipcMod.runNativeOpdRmsWaves(input,cliKernel(),{scalarOnly:true,signal});
             this.executionOwner?.response('Wavefront (OPD)', opdResp);
             reportReference(report, opdResp);
             const rmsWaves = opdResp?.rmsWaves;
             if (rmsWaves == null || !Number.isFinite(rmsWaves) || !(opdResp.hitCount>0)) return null;
             return operand.operand === 'OPD_RMS_UM' ? rmsWaves * wavelengthUm : rmsWaves;
         } catch (error) {
+            signal?.throwIfAborted();
             if (needsWavefrontKernel(operand.configId)) throw error;
             return null;
         }

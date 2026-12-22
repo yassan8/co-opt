@@ -36,6 +36,12 @@ async function popup(page:Page, kind:string) {
     return w.__cooptMainReady && w.getWASMSystem?.()?.isWASMReady;
   });
   await expect(child.locator('.execution-panel')).toHaveCount(1);
+  if (kind === 'system-data' || kind === 'render') {
+    // A hidden editor starts its own full merit evaluation in each child.
+    // The main window owns that work, even while the layout is visible.
+    await expect(child.locator('#table-system-requirements')).toHaveCount(0);
+    expect(await child.evaluate(() => !!(window as any).systemRequirementsEditor)).toBe(false);
+  }
   return child;
 }
 

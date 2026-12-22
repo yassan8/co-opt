@@ -148,6 +148,7 @@ export const run_native_paraxial_metrics_wasm_json: (a: number, b: number) => [n
 export const run_native_psf_from_opd_wasm_json: (a: number, b: number) => [number, number, number];
 export const run_native_seidel_wasm_json: (a: number, b: number) => [number, number, number];
 export const run_nonsequential_trace_wasm_json: (a: number, b: number) => [number, number, number];
+export const run_opd_scalar_wasm_json: (a: number, b: number) => [number, number, number];
 export const scan_aperture_spokes_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
 export const sensitivity_rss: (a: number, b: number) => [number, number];
 export const slsqp_advance: (a: number, b: number, c: number) => [number, number];

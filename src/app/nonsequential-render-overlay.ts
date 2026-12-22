@@ -1116,6 +1116,10 @@ export function installNonSequentialRenderOverlay(): () => void {
         drawnTopology = key;
       }
       const previous = scene.getObjectByName('coopt-optical-subsystems');
+      if (!ownsLayout && !previous && !latestPayload && !scene.getObjectByName(GROUP_NAME)) {
+        if (applyLayoutVisibility(scene, visibility)) renderScene();
+        return;
+      }
       if (scene.userData.renderCompareActive) {
         if (previous) { previous.removeFromParent(); disposeObject(previous); }
         clearNonSequentialOverlay();
@@ -1252,15 +1256,18 @@ export function installNonSequentialRenderOverlay(): () => void {
     }, attempt === 0 ? 0 : 75);
   };
 
+  // A plain sequential prescription is already drawn by the base renderer.
+  // An empty group would trigger another full WebGL pass on every sync.
+  const needsOverlay = (design: CoherentAssemblyDesign) =>
+    !!design.connections?.length || !!design.portRoutes?.some(route => route.enabled !== false)
+    || design.components?.some(component => component.kind !== 'sequential-group');
+
   const deliver = (payload: OverlayPayload) => {
     if (!payload?.design) return;
     if (selectedConnectionId && !payload.design.connections.some((connection) => connection.id === selectedConnectionId)) {
       selectedConnectionId = null;
     }
-    const hasConnections = Array.isArray(payload.design.connections) && payload.design.connections.length > 0;
-    const hasPhysicalComponents = Array.isArray(payload.design.components)
-      && payload.design.components.some((component) => component.kind !== 'sequential-group');
-    if (!hasRenderableNonSequentialContent(payload.design) && !hasConnections && !hasPhysicalComponents) {
+    if (!needsOverlay(payload.design) && !payload.result?.segments?.length) {
       latestPayload = null;
       lastRoutedFitKey = null;
       publishPortRoutedRenderStatus({ active: false, state: 'idle', rayCount: 0, routeCount: 0 });
@@ -1280,7 +1287,8 @@ export function installNonSequentialRenderOverlay(): () => void {
     }
     // Draw the intended connections immediately. A subsequent physical trace
     // adds solid ray segments without making the layout overlay wait.
-    latestPayload = { result: null, design: snapshot.design, revision: snapshot.design.revision ?? 0 };
+    latestPayload = needsOverlay(snapshot.design)
+      ? { result: null, design: snapshot.design, revision: snapshot.design.revision ?? 0 } : null;
     const enabledRouteCount = (snapshot.design.portRoutes ?? []).filter((route) => route.enabled !== false).length;
     publishPortRoutedRenderStatus({
       active: enabledRouteCount > 0,
