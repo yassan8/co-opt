@@ -112,6 +112,22 @@ async function verifyOptimizer({ triplet, iterations, grid, mac, filename='Cooke
       rayCount:4096,ringCount:10,pattern:'annular',wavelengthMode:'all'
     });
     const stop=performance.now();
+    // Cross the same plotting boundary as the OPD window, outside the timer.
+    // The chosen backend is not proof that any GPU result was accepted.
+    const chart=document.createElement('div');
+    chart.style.cssText='position:absolute;left:-1200px;width:460px;height:320px';
+    document.body.append(chart);
+    try {
+      const plot=await window.showWavefrontDiagram('heatmap','opd',257,7,{
+        containerElement:chart,wavelength:587.5618/1000,opdReferenceMode:'real-exit-pupil',
+        opdDisplayMode:'pistonTiltRemoved',throwOnError:true,showAlert:false,
+      });
+      const meta=plot?.nativeMeta;
+      if(!meta || meta.backend!==wave[7].backend || meta.accelerator!==wave[7].accelerator ||
+          (meta.cudaRays??0)!==(wave[7].cudaRays??0) || !(meta.rayonWorkersObserved>0)) {
+        throw Error('OPD chart lost the native execution result: '+JSON.stringify(meta));
+      }
+    } finally { chart.remove(); }
     analysis={wave,waveMs:mid-stamp,spotMs:stop-mid,spot:spot.series.map(s=>({
       rms:s.rmsUm,valid:s.points?.length,wavelength:s.wavelengthUm})),
       spotAccelerator:spot.accelerator,spotFallback:spot.fallback,spotBackend:spot.backend,

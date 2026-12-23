@@ -786,6 +786,15 @@ export class WavefrontPlotter {
             opdDisplayModeRequested: options?.opdDisplayMode || 'pistonTiltRemoved',
             skipZernikeFit: true,
         };
+        // The chart may be rendered in the parent while the analysis window
+        // owns the execution panel. Forward only what the kernel actually used.
+        const executionMeta = {
+            backend: String(response?.backend || '').trim() || 'run_native_opd_map',
+            rayonWorkersObserved: response?.rayonWorkersObserved,
+            ...(response?.accelerator && response.cudaRays > 0
+                ? { accelerator: response.accelerator, cudaRays: response.cudaRays } : {}),
+            ...(response?.fallback ? { fallback: response.fallback } : {}),
+        };
         const hasReferenceSphereGrid = hasFiniteInGrid(referenceSphereGridRaw);
         if (hasReferenceSphereGrid) {
             const referenceSphereMap = this._buildWavefrontMapFromOpdGrid(referenceSphereGridRaw, wavelength);
@@ -799,7 +808,7 @@ export class WavefrontPlotter {
                 opdDisplayModeRequested: 'raw',
                 skipZernikeFit: false,
                 nativeMeta: {
-                    ...(map.nativeMeta || {}),
+                    ...executionMeta,
                     displayStats: referenceSphereMap.statistics.opdWavelengths,
                     gridSource: 'referenceSphereOpdGrid',
                 },
@@ -900,7 +909,7 @@ export class WavefrontPlotter {
                 st.sampleCount = Number(response?.sampleCount ?? 0);
             }
             map.nativeMeta = {
-                backend: backend || 'run_native_opd_map',
+                ...executionMeta,
                 afocalPlane: response.afocalPlane,
                 referenceMode: response.referenceMode,
                 usedObjectIndex: response.usedObjectIndex,
@@ -909,7 +918,6 @@ export class WavefrontPlotter {
                 referenceSphereRadiusMm: response.referenceSphereRadiusMm,
                 referenceSphereCenter: response.referenceSphereCenter,
                 chiefImagePoint: response.chiefImagePoint,
-                rayonWorkersObserved: response?.rayonWorkersObserved,
                 message: response?.message || null,
                 gridSource: usingDisplayGrid ? 'displayOpdGrid' : 'rawOpdGrid',
                 hitCount: Number(response?.hitCount ?? 0),

@@ -260,8 +260,9 @@ export function WavefrontAnalysisPage() {
       }));
       if (token.aborted) throw new DOMException('Cancelled', 'AbortError');
       if (result?.error) throw new Error(String(result.error?.message || result.error || 'Wavefront plot failed'));
-      currentExecution()?.response('Wavefront (OPD)', result?.nativeMeta);
       const fields=(result?.fields ?? [result?.nativeMeta]).filter(Boolean);
+      const execution = currentExecution();
+      for (const field of fields) execution?.response('Wavefront (OPD)', field);
       setPlanes(fields.flatMap(m=>m.afocalPlane?[m.afocalPlane]:[]));
       setSpheres(mode?fields.filter(m=>m.exitPupil && Number.isFinite(m.referenceSphereRadiusMm)):[]);
       setProgress(100);
