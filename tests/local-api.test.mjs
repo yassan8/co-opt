@@ -78,10 +78,11 @@ test('stdio negotiates MCP and returns the same saved-model results as CLI', { t
   const base = await mkdtemp(path.join(folder,'mcp models-'));
   const model = path.join(base,'model.json');
   const singlet = path.join(base,'singlet.json');
+  const spotTriplet = path.join(base,'spot-triplet.json');
   await writeFile(model,await readFile(new URL('model.json',fixture)));
   const generated=spawnSync(process.execPath,['--import','tsx','diagnostics/web-commands-fixture.mjs',base],{cwd,windowsHide:true,encoding:'utf8'});
   assert.equal(generated.status,0,generated.stderr);
-  t.after(async()=>{await unlink(model);await unlink(singlet);await rmdir(base);});
+  t.after(async()=>{await unlink(model);await unlink(singlet);await unlink(spotTriplet).catch(()=>{});await rmdir(base);});
   const server = spawn(executable, [...command, 'mcp', '--root', base], {
     cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -109,11 +110,23 @@ test('stdio negotiates MCP and returns the same saved-model results as CLI', { t
   assert.equal(init.protocolVersion, '2025-11-25');
   send({ method: 'notifications/initialized' });
   const catalog = await request('tools/list', {});
-  const ops = { surface:'coopt_surface', inspect: 'coopt_inspect_design', 'wavefront-rms': 'coopt_wavefront_rms', mtf: 'coopt_mtf',
+  const ops = { surface:'coopt_surface', inspect: 'coopt_inspect_design', 'wavefront-rms': 'coopt_wavefront_rms', 'spot-rms':'coopt_spot_rms', mtf: 'coopt_mtf',
     calculate:'coopt_calculate',catalog:'coopt_catalog',analyze:'coopt_analyze',optimize:'coopt_optimize',workflow:'coopt_workflow' };
   assert.deepEqual(catalog.tools.map(tool => tool.name).sort(), Object.values(ops).sort());
   assert.ok(catalog.tools.every(tool => tool.annotations.readOnlyHint === true));
   const call = (op, args) => request('tools/call', { name: ops[op], arguments: args });
+  await writeFile(spotTriplet,await readFile(path.join(cwd,'tests/fixtures/native-triplet.json')));
+  const spots=[{configurationId:1,field:1,wavelengthNm:587.5618,pattern:'annular',ringCount:5,rayCount:256},
+    {configurationId:1,field:8,wavelengthNm:587.5618,pattern:'grid',rayCount:256}];
+  const spotReport=await call('spot-rms',{path:spotTriplet,conditions:spots});
+  assert.ok(!spotReport.isError,spotReport.content[0].text.slice(0,180));
+  assert.deepEqual(spotReport.structuredContent,JSON.parse(cli(['spot-rms','--model',spotTriplet,'--conditions',JSON.stringify(spots)])));
+  for(const row of spotReport.structuredContent.results) {
+    assert.ok(row.rms.value>0 && row.samples.valid>0);
+    assert.equal(row.rms.unit,'µm');
+  }
+  const badGrid=await call('spot-rms',{path:spotTriplet,conditions:[{...spots[1],ringCount:1}]});
+  assert.equal(badGrid.isError,true);
   const listed=await call('catalog',{});
   assert.ok(!listed.isError,listed.content[0].text.slice(0,250));
   assert.deepEqual(listed.structuredContent,JSON.parse(cli(['catalog'])));

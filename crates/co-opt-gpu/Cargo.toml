@@ -9,6 +9,8 @@ default = []
 cuda = ["dep:cudarc", "cudarc/cufft"]
 cubecl-cuda = ["dep:cubecl", "dep:cudarc"]
 
+cuda-oxide = ["cubecl-cuda", "cudarc/nvrtc"]
+
 [dependencies]
 cubecl = { version = "=0.11.4", optional = true, default-features = false, features = ["std", "cuda"] }
 cudarc = { version = "=0.19.10", optional = true, default-features = false, features = ["std","driver","fallback-dynamic-loading","cuda-version-from-build-system","fallback-latest"] }

@@ -26,7 +26,7 @@ jobs:
           - runner: windows-2025
             platform: windows-x64
             bundle: nsis
-            native: '--features cuda,cubecl-cuda'
+            native: '--features cuda,cubecl-cuda,cuda-oxide'
           - runner: macos-26
             platform: macos-arm64
             bundle: app
@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: '0'
-      # Compile both optional backends. The hosted runner exercises the CPU
+      # Compile the optional backends. The hosted runner exercises the CPU
       # path and must be able to start without an NVIDIA device or driver.
       COOPT_BUNDLE_GPU: ${{ matrix.platform == 'windows-x64' && '1' || '0' }}
       EXPECTED_OPTICS: ${{ inputs.digest }}

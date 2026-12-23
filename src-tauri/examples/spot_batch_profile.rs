@@ -95,6 +95,7 @@ fn request(
         .map(|(index, _)| index)
         .unwrap_or_else(|| optical_system_rows.len().saturating_sub(1));
     NativeSpotRaytraceRequest {
+        ray_backend: None,
         optical_system_rows,
         source_rows,
         object_rows,

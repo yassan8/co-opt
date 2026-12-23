@@ -154,7 +154,7 @@ test('the prior receipt cannot mask an empty run or suppress the next observer',
 });
 
 test('GPU use requires a successful native transform and is never inherited by the next run', async () => {
-  for (const [accelerator,cube,cuda] of [['cuda-cufft',false,true],['cubecl-cuda',true,true],['cuda',false,false],[undefined,false,false]]) {
+  for (const [accelerator,cube,cuda] of [['cuda-cufft',false,true],['cuda-oxide',false,true],['cubecl-cuda',true,true],['cuda',false,false],[undefined,false,false]]) {
     const run=beginExecution('psf');
     run.response('PSF',{backend:'web-rust-wasm-psf',accelerator});
     run.response('PSF',{backend:'native-rust-psf',error:'driver',accelerator});
@@ -165,4 +165,36 @@ test('GPU use requires a successful native transform and is never inherited by t
     const r=executionSnapshot();
     assert.deepEqual([r.cubecl,r.cuda],[cube,cuda]);
   }
+});
+
+test('Desktop spot points preserve field order, chief reference, units and device identity', async () => {
+  const {readDiagram}=await import('../src/desktop/ipc/spot-diagram.ts');
+  const labels=[0,1].map(objectIndex=>({objectIndex,label:'F'+objectIndex,
+    color:'#000',wavelengthUm:.55,hasFieldAngle:false}));
+  const answers=labels.map(({objectIndex:i})=>({ok:true,version:1,result:{
+    imagePointsUm:[0,i,3,i+4],pointCount:3,passed:2,spotRmsUm:Math.sqrt(12.5),diameterUm:10,
+  }}));
+  const data={backend:'native-rust-surface-spot-rayon',answers,kernelMs:2,
+    accelerator:'cuda-oxide',gpuAimedRays:4,gpuTracedRays:4,rayonWorkersObserved:2};
+  const read=(packet,id='cuda-oxide')=>readDiagram(packet,labels,id,7,3,1);
+  const r=read(data);
+  assert.equal(r.cudaRays,4);
+  assert.equal(r.totalAttemptedRays,6);
+  assert.equal(r.totalHitRays,4);
+  assert.equal(r.rayonWorkersObserved,2);
+  assert.deepEqual(r.series[1].chiefPointUm,{xUm:0,yUm:1});
+  assert.deepEqual(r.series[1].points[1],{xUm:3,yUm:5});
+  assert.equal(r.series[1].rmsUm,Math.sqrt(12.5));
+  assert.equal(r.series[1].diameterUm,10);
+  assert.throws(()=>read(data,'cubecl'),/Inconsistent/);
+  assert.throws(()=>read(data,'cpu'),/Inconsistent/);
+  assert.throws(()=>read({...data,gpuTracedRays:5}),/Inconsistent/);
+  const fallback=read({...data,accelerator:undefined,gpuAimedRays:0,gpuTracedRays:0});
+  assert.equal(fallback.fallback,'spot-cpu');
+  assert.equal(fallback.accelerator,undefined);
+  const invalid=structuredClone(data);
+  invalid.answers[0].result.imagePointsUm[3]=null;
+  assert.throws(()=>read(invalid),/Non-finite/);
+  invalid.answers[0].result.imagePointsUm.pop();
+  assert.throws(()=>read(invalid),/Incomplete/);
 });

@@ -10,6 +10,7 @@ pub struct SpotCounts {
     pub aimed: usize,
     pub traced: usize,
     pub differentiated: usize,
+    pub reference_fields: usize,
 }
 use super::*;
 use crate::optimizer_spot::AimBatch;
@@ -122,6 +123,65 @@ pub fn spot_batch_with_trace(
     device: Option<AimBatch>,
     trace: Option<SpotTrace>,
 ) -> (Vec<Value>, SpotCounts) {
+    spot_batch_with_reference(requests, device, trace, false)
+}
+
+// Axis symmetry makes some derivatives almost cancel. Keep a CPU reference
+// for those columns in the same batch, before the SQP solve amplifies roundoff.
+// This changes dispatch only: the same samples, variables and weights are used.
+fn axial_derivative(q: &Value) -> bool {
+    if q["gradient"].is_null() {
+        return false;
+    }
+    let f = &q["field"];
+    let xy = match f["kind"].as_str() {
+        Some("imageHeight") => &f["xyMm"],
+        Some("parallel") => &f["direction"],
+        _ => return false,
+    };
+    xy[0].as_f64() == Some(0.) && xy[1].as_f64() == Some(0.)
+}
+
+#[cfg(test)]
+#[test]
+fn only_axial_derivatives_use_the_reference_path() {
+    use serde_json::json;
+    let mut q = json!({"field":{"kind":"imageHeight","xyMm":[0.,0.]}});
+    assert!(!axial_derivative(&q));
+    q["gradient"] = json!({"mode":"forward"});
+    assert!(axial_derivative(&q));
+    q["field"] = json!({"kind":"parallel","direction":[0.,0.,1.]});
+    assert!(axial_derivative(&q));
+    q["field"]["direction"][1] = json!(1e-12);
+    assert!(!axial_derivative(&q));
+}
+
+pub fn spot_batch_with_reference(
+    requests: &[Value],
+    device: Option<AimBatch>,
+    trace: Option<SpotTrace>,
+    axial_reference: bool,
+) -> (Vec<Value>, SpotCounts) {
+    run_batch(requests, device, trace, axial_reference, false)
+}
+
+/// Optional coordinate output is enabled by the host, never by an operand
+/// in the design. Keep optimization and CLI responses scalar by default.
+pub fn spot_diagram_batch(
+    requests: &[Value],
+    device: Option<AimBatch>,
+    trace: Option<SpotTrace>,
+) -> (Vec<Value>, SpotCounts) {
+    run_batch(requests, device, trace, false, true)
+}
+
+fn run_batch(
+    requests: &[Value],
+    device: Option<AimBatch>,
+    trace: Option<SpotTrace>,
+    axial_reference: bool,
+    diagram: bool,
+) -> (Vec<Value>, SpotCounts) {
     let size = requests
         .iter()
         .map(|q| q["rayCount"].as_u64().unwrap_or(0).min(1_048_577))
@@ -144,6 +204,7 @@ pub fn spot_batch_with_trace(
         let mut used = SpotCounts::default();
         let result = job.and_then(|(book, mut spot)| {
             spot.workers = Some(Arc::clone(&workers));
+            spot.diagram = diagram;
             let out = spot.evaluate(&book, q)?;
             used.aimed = spot.accepted.get();
             if spot.device.is_some() {
@@ -154,6 +215,7 @@ pub fn spot_batch_with_trace(
         });
         (super::super::response(result), used)
     };
+    let mut reference_fields = 0;
     let outputs: Vec<_> = if eligible {
         let mut order = (0..requests.len()).collect::<Vec<_>>();
         // Keep the most oblique fields (which often need many backtracks)
@@ -180,7 +242,16 @@ pub fn spot_batch_with_trace(
         } else {
             0
         };
-        let (on_device, on_cpu) = order.split_at(order.len() - host);
+        let mut split = order.len() - host;
+        if axial_reference {
+            order[..split].sort_by_key(|&i| axial_derivative(&requests[i]));
+            reference_fields = order[..split]
+                .iter()
+                .filter(|&&i| axial_derivative(&requests[i]))
+                .count();
+            split -= reference_fields;
+        }
+        let (on_device, on_cpu) = order.split_at(split);
         let (mut rows, mut tail) = rayon::join(
             || {
                 let inputs = on_device.iter().map(|&i| &requests[i]).collect::<Vec<_>>();
@@ -226,6 +297,7 @@ pub fn spot_batch_with_trace(
         .count();
     let mut counts = SpotCounts {
         workers: observed,
+        reference_fields,
         ..Default::default()
     };
     let rows = outputs

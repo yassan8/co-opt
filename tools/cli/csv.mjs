@@ -11,6 +11,12 @@ function table(op, data) {
     spectrumUnit: row.spectrum === 'source' ? 'source' : 'nm',
     documentSha256: data.model.documentSha256,
   }));
+  if (op === 'spot-rms') rows = data.results.map(({conditions:c,rms,samples,model,batch})=>({
+    configurationId:c.configurationId,field:c.field,wavelengthNm:c.wavelengthNm,rmsUm:rms.value,
+    validSamples:samples.valid,totalSamples:samples.total,pattern:c.pattern,rayCount:c.rayCount,ringCount:c.ringCount,
+    stopSurfaceId:c.stopSurfaceId,pupilRadiusMm:c.pupilRadiusMm,imageSurface:c.imageSurface,
+    backend:c.backend,batch,batchAccelerator:data.batches?.[batch]?.accelerator,documentSha256:model.documentSha256,
+  }));
   if (op === 'wavefront-rms') rows = data.results.map(({ model, conditions: c, rms, samples, diagnostics }) => ({
     configurationId: model.configurationId, field: c.field, wavelengthNm: c.wavelengthNm,
     rmsWaves: rms.value, rmsUm: rms.opticalPathRmsUm, gridSize: c.gridSize, validSamples: samples.valid,
@@ -71,7 +77,7 @@ function* entries(item,pointer='') {
 }
 
 export function* csvChunks(op,data) {
-  if (['inspect','mtf','wavefront-rms'].includes(op)) {
+  if (['inspect','mtf','wavefront-rms','spot-rms'].includes(op)) {
     yield table(op,data);
     return;
   }

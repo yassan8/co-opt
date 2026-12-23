@@ -14,8 +14,8 @@ function executable() {
   return resolve(build, 'release', process.platform === 'win32' ? 'co-opt-engine.exe' : 'co-opt-engine');
 }
 
-function openWorker(file, threads, gpu) {
-  const child = spawn(file, [String(threads),gpu?'cuda':'cpu'], {
+function openWorker(file, threads, backend) {
+  const child = spawn(file, [String(threads),backend], {
     windowsHide:true, stdio:['pipe','pipe','inherit'],
   });
   const queue = [];
@@ -64,20 +64,21 @@ export async function withEngine(op, options, run) {
   const requested = options.engine ?? process.env.COOPT_CLI_ENGINE ?? (workers ? 'auto' : undefined);
   // Preserve the CLI/MCP contract for scripts that have not selected a backend.
   if (requested === undefined) return run();
-  if (!['auto','wasm','native','cuda'].includes(requested)) throw Error('Use --engine auto, native, cuda or wasm.');
+  if (!['auto','wasm','native','cuda','cuda-oxide'].includes(requested)) throw Error('Use --engine auto, native, cuda, cuda-oxide or wasm.');
   if (workers!==undefined && !/^(?:[1-9]|[1-5][0-9]|6[0-4])$/.test(workers)) throw Error('--threads must be an integer in 1..64.');
   if (requested==='wasm' && workers !== undefined) throw Error('Use --threads with a native engine.');
-  if (!['optimize','workflow','wavefront-rms'].includes(op)) {
-    if (options.engine!==undefined || options.threads!==undefined) throw Error('Select an engine for wavefront-rms, optimize or workflow.');
+  if (!['optimize','workflow','wavefront-rms','spot-rms'].includes(op)) {
+    if (options.engine!==undefined || options.threads!==undefined) throw Error('Select an engine for wavefront-rms, spot-rms, optimize or workflow.');
     return run();
   }
   const threads = workers ? Number(workers) : Math.min(64,availableParallelism());
-  const gpu = requested === 'cuda';
+  const gpu = requested === 'cuda' || requested === 'cuda-oxide';
+  const accelerator = requested === 'cuda-oxide' ? 'cuda-oxide' : 'cubecl-cuda';
   const report = {
-    requested, threads:0, nativeRust:false, gpuCompiled:false, cuda:false, cubecl:false,
+    requested, threads:0, nativeRust:false, gpuCompiled:false, cuda:false, cubecl:false, cudaOxide:false,
     rayonWorkersObserved:0, rayonPeakActive:0,
     wavefront:{nativeFields:0, wasmFields:0, batches:0, maxBatch:0, cudaFields:0, cudaRays:0, cpuRetriedRays:0},
-    spots:{batches:0, fields:0, cudaAimedRays:0, cudaTracedRays:0, cudaDifferentiatedRays:0},
+    spots:{batches:0, fields:0, cpuReferenceFields:0, cudaAimedRays:0, cudaTracedRays:0, cudaDifferentiatedRays:0},
     slsqpSteps:0, fallbacks:{},
   };
   const fallback = reason => {
@@ -91,11 +92,21 @@ export async function withEngine(op, options, run) {
         if (requested !== 'auto') throw Error('Native engine missing. Extract the complete Windows x64 kit or build co-opt-engine.');
         fallback('native-engine-unavailable');
       } else {
-        child=openWorker(file,threads,gpu);
+        child=openWorker(file,threads,gpu ? requested : 'cpu');
         const info=await child.send({op:'hello'});
         if (info.protocol!==1 || info.threads!==threads) throw Error('Native engine version mismatch.');
         report.threads=info.threads;
-        report.gpuCompiled=info.gpuCompiled;
+        if (requested==='cuda-oxide' && info.requestedBackend!=='cuda-oxide')
+          throw Error('This worker does not support cuda-oxide. Install the matching native engine.');
+        report.gpuCompiled=requested==='cuda-oxide' ? info.oxideCompiled : info.gpuCompiled;
+        const usedGpu = receipt => {
+          if (!receipt.accelerator) return false;
+          if (!gpu || receipt.accelerator!==accelerator) throw Error('Unexpected GPU in native response');
+          report.cuda=true;
+          report.cubecl=accelerator==='cubecl-cuda';
+          report.cudaOxide=accelerator==='cuda-oxide';
+          return true;
+        };
         invoke=async packet=>{
           if (packet.op==='fallback') {
             if (packet.kernel!=='opd') throw Error('Unknown fallback.');
@@ -115,8 +126,7 @@ export async function withEngine(op, options, run) {
               if (row.error) continue;
               report.nativeRust=true;
               wf.nativeFields++;
-              if (row.accelerator==='cubecl-cuda') {
-                report.cuda=report.cubecl=true;
+              if (usedGpu(row)) {
                 wf.cudaFields++;
                 wf.cudaRays+=row.cudaRays;
                 wf.cpuRetriedRays+=row.cpuRetriedRays ?? 0;
@@ -127,9 +137,9 @@ export async function withEngine(op, options, run) {
             report.nativeRust=true;
             report.rayonWorkersObserved=Math.max(report.rayonWorkersObserved,result.rayonWorkersObserved);
             report.spots.batches++;
+            report.spots.cpuReferenceFields+=result.cpuReferenceFields ?? 0;
             report.spots.fields+=result.jobs ?? result.answers.length;
-            if (result.accelerator==='cubecl-cuda') {
-              report.cuda=report.cubecl=true;
+            if (usedGpu(result)) {
               report.spots.cudaAimedRays+=result.gpuAimedRays;
               report.spots.cudaTracedRays+=result.gpuTracedRays ?? 0;
               report.spots.cudaDifferentiatedRays+=result.gpuDifferentiatedRays ?? 0;
@@ -146,7 +156,7 @@ export async function withEngine(op, options, run) {
     if (!invoke && op!=='wavefront-rms') report.wavefront.wasmFields=null;
     if (!invoke && op==='wavefront-rms') report.wavefront.wasmFields=output.results.length;
     if (invoke && !report.nativeRust && report.wavefront.wasmFields===0) fallback('no-eligible-kernel');
-    report.engine=report.nativeRust ? (report.cuda ? 'native-rust+cubecl-cuda' : 'native-rust') : 'rust-wasm';
+    report.engine=report.nativeRust ? (report.cuda ? 'native-rust+'+accelerator : 'native-rust') : 'rust-wasm';
     return {...output,execution:report};
   } finally {
     if (child) await child.close();

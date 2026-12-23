@@ -26,7 +26,7 @@ fn vector(v: &Value) -> Result<Vec<f64>, String> {
 
 #[derive(Default)]
 struct Engine {
-    device: opd_scalar::Device,
+    backend: spots::RayBackend,
     solver: Option<Slsqp>,
 }
 impl Engine {
@@ -34,14 +34,15 @@ impl Engine {
         match packet["op"].as_str() {
             Some("hello") => Ok(json!({
                 "protocol":1, "threads":rayon::current_num_threads(),
-                "gpuCompiled":cfg!(all(windows,feature="cubecl-cuda")),
+                "gpuCompiled":spots::RayBackend::Cubecl.compiled(),
+                "oxideCompiled":spots::RayBackend::CudaOxide.compiled(), "requestedBackend":self.backend,
             })),
             Some("opd") => opd_scalar::batch(
                 packet["requests"].as_array().ok_or("Expected fields")?,
-                self.device,
+                self.backend.device(),
             ),
             Some("spot" | "surface-spots") => {
-                let gpu = Some(matches!(self.device, opd_scalar::Device::Cuda(_)));
+                let gpu = self.backend;
                 let output = if packet["op"] == "spot" {
                     let request = serde_json::from_value(packet["request"].clone())
                         .map_err(|e| e.to_string())?;
@@ -139,17 +140,16 @@ fn main() -> io::Result<()> {
         .stack_size(8 * 1024 * 1024)
         .build_global()
         .map_err(io::Error::other)?;
-    let mut engine = Engine::default();
-    if std::env::args().nth(2).as_deref() == Some("cuda") {
-        #[cfg(all(windows, feature = "cubecl-cuda"))]
-        {
-            engine.device = opd_scalar::Device::Cuda(co_opt_gpu::trace_wavefront);
-        }
-        #[cfg(not(all(windows, feature = "cubecl-cuda")))]
-        {
-            engine.device = opd_scalar::Device::Unavailable;
-        }
-    }
+    let backend = match std::env::args().nth(2).as_deref() {
+        Some("cuda") => spots::RayBackend::Cubecl,
+        Some("cuda-oxide") => spots::RayBackend::CudaOxide,
+        None | Some("cpu") => spots::RayBackend::Cpu,
+        _ => return Err(io::Error::other("Expected cpu, cuda or cuda-oxide")),
+    };
+    let mut engine = Engine {
+        backend,
+        ..Default::default()
+    };
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let mut line = Vec::new();

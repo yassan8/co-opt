@@ -203,7 +203,7 @@ fn wavefront(train: &[f64], launch: &[f64], out: &mut [f64], faces: u32, zero: f
     }
 }
 
-pub(super) fn run(train: &[f64], launch: &[f64]) -> Result<Vec<f64>, String> {
+pub(super) fn check(train: &[f64], launch: &[f64]) -> Result<(), String> {
     if !train.len().is_multiple_of(5)
         || !(2..=128).contains(&(train.len() / 5))
         || !launch.len().is_multiple_of(6)
@@ -215,6 +215,11 @@ pub(super) fn run(train: &[f64], launch: &[f64]) -> Result<Vec<f64>, String> {
     {
         return Err("Invalid FP64 OPD bundle".into());
     }
+    Ok(())
+}
+
+pub(super) fn run(train: &[f64], launch: &[f64]) -> Result<Vec<f64>, String> {
+    check(train, launch)?;
     let client = super::client()?;
     let count = launch.len() / 6;
     let rows = client.create_from_slice(f64::as_bytes(train));

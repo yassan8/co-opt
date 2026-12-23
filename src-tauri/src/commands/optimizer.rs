@@ -3324,6 +3324,7 @@ fn native_spot_size_um(
         return cached;
     }
     let req = NativeSpotRaytraceRequest {
+        ray_backend: None,
         optical_system_rows: rows.to_vec(),
         source_rows: source_rows_effective,
         object_rows: object_rows_effective,
@@ -3478,6 +3479,7 @@ fn evaluate_batched_spot_requirements<'a>(
     }
 
     let response = run_native_spot_raytrace(NativeSpotRaytraceRequest {
+        ray_backend: None,
         optical_system_rows: rows.to_vec(),
         source_rows: source_rows_effective,
         object_rows: missing_objects,
@@ -3851,6 +3853,7 @@ fn native_opd_rms_waves(
         .map(|v| v.max(8).min(512) as u32)
         .unwrap_or(32);
     let req = NativeOpdMapRequest {
+        ray_backend: None,
         job_id: None,
         optical_system_rows: rows.to_vec(),
         source_rows: source_rows_for_wavelength_param(source_rows, &req_spec.param1),
@@ -3886,6 +3889,7 @@ fn native_zernike_coeff(
         .unwrap_or(32);
     let noll_index = parse_usize_str(&req_spec.param5).unwrap_or(0);
     let req = NativeOpdMapRequest {
+        ray_backend: None,
         job_id: None,
         optical_system_rows: rows.to_vec(),
         source_rows: source_rows.to_vec(),

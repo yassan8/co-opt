@@ -3,10 +3,11 @@ import { currentExecution } from '../../shared/execution';
 import { readSurfaceAnswer, serialize } from '../../analysis/surface-kernel.mjs';
 import { readSurfaceSpot, packSurfaceSpot } from '../../analysis/surface-spot.mjs';
 import { invokeOptics } from './optical-invoke';
+import { rayArguments, type RayPreference } from './ray-backend';
 
 type Response = {backend:string; answers:unknown[]; rayonWorkersObserved:number;
-  accelerator?:'cubecl-cuda'; gpuAimedRays?:number; gpuTracedRays?:number; gpuDifferentiatedRays?:number; kernelMs?:number};
-type Timing = {prepareMs:number; kernelMs:number; waitMs:number; gpuAimedRays:number; gpuTracedRays:number; gpuDifferentiatedRays:number};
+  accelerator?:'cubecl-cuda'|'cuda-oxide'; gpuAimedRays?:number; gpuTracedRays?:number; gpuDifferentiatedRays?:number; kernelMs?:number};
+type Timing = {accelerator?:Response['accelerator']; prepareMs:number; kernelMs:number; waitMs:number; gpuAimedRays:number; gpuTracedRays:number; gpuDifferentiatedRays:number};
 type Pending = {
   job: SurfaceJob;
   trial?: SpotTrial;
@@ -18,7 +19,7 @@ type Pending = {
 // to one optimizer. Up to 24 ordinary fields can share one dispatch and
 // the same GPU train per wavelength. Large ray fans retain the limit of 8.
 export function nativeSurfaceSpots(
-  closed:()=>boolean, observed:(workers:number,timing:Timing)=>void, gpuAiming?:boolean,
+  closed:()=>boolean, observed:(workers:number,timing:Timing)=>void, gpuAiming?:RayPreference,
   count?:(name:'nativeSpotRequests'|'nativeSpotSubmittedFields'|'nativeSpotFailedBatches'|'nativeSpotFailedKernelMs', value:number)=>void,
 ) {
   let queue: Pending[] = [];
@@ -47,7 +48,7 @@ export function nativeSurfaceSpots(
         count?.('nativeSpotRequests',1);
         count?.('nativeSpotSubmittedFields',items.length);
         const prepared=performance.now();
-        const result = await invokeOptics<Response>('run_optimizer_surface_spots', {requests,gpuAiming});
+        const result = await invokeOptics<Response>('run_optimizer_surface_spots', {requests,...rayArguments(gpuAiming)});
         const received=performance.now();
         if (closed()) throw new Error('Spot pool closed');
         const {backend,answers,rayonWorkersObserved:workers} = result;
@@ -62,12 +63,12 @@ export function nativeSurfaceSpots(
           throw new Error('Invalid native surface spot batch');
         const gpuAimedRays=result.gpuAimedRays??0;
         if (!Number.isSafeInteger(gpuAimedRays) || gpuAimedRays<0 || gpuAimedRays>totalRays ||
-            (gpuAimedRays>0)!==(result.accelerator==='cubecl-cuda')) throw Error('Invalid pupil predictor receipt');
+            (gpuAimedRays>0)!==(result.accelerator==='cubecl-cuda' || result.accelerator==='cuda-oxide')) throw Error('Invalid pupil predictor receipt');
         const {gpuTracedRays=0, gpuDifferentiatedRays=0}=result;
         const differentiable=items.reduce((n,{job:{surfaceRequest:q}})=>n+(q.gradient?Number(q.rayCount):0),0);
         if (![gpuTracedRays,gpuDifferentiatedRays].every(n=>Number.isSafeInteger(n) && n>=0)
             || gpuTracedRays>gpuAimedRays || gpuDifferentiatedRays>gpuTracedRays
-            || gpuDifferentiatedRays>differentiable || (gpuAiming===false && gpuAimedRays>0))
+            || gpuDifferentiatedRays>differentiable || ((gpuAiming===false || gpuAiming==='cpu') && gpuAimedRays>0))
           throw Error('Invalid GPU trace receipt');
         const kernelMs=result.kernelMs??0;
         if (!Number.isFinite(kernelMs) || kernelMs<0) throw Error('Invalid trace duration');
@@ -88,7 +89,7 @@ export function nativeSurfaceSpots(
           count?.('nativeSpotFailedKernelMs',kernelMs);
           continue;
         }
-        observed(workers,{gpuAimedRays,gpuTracedRays,gpuDifferentiatedRays,prepareMs:prepared-start,kernelMs,waitMs:Math.max(0,received-prepared-kernelMs)});
+        observed(workers,{accelerator:result.accelerator,gpuAimedRays,gpuTracedRays,gpuDifferentiatedRays,prepareMs:prepared-start,kernelMs,waitMs:Math.max(0,received-prepared-kernelMs)});
         if (gpuAimedRays) owner?.response(gpuDifferentiatedRays ? 'Spot derivatives' : gpuTracedRays ? 'Spot tracing' : 'Pupil aiming',
           {backend,accelerator:result.accelerator});
         owner?.response(items[0].job.surfaceRequest.gradient ? 'Spot derivatives' : 'Spot tracing',

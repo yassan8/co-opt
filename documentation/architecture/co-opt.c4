@@ -68,19 +68,22 @@ model {
     }
     component cli 'CLI（AI契約不要）' {
       technology 'Node.js 24'
-      description 'tools/cli/。モデルと条件を読みJSON・CSVを出力。Windows x64は波面RMSと最適化でNative Rust、Rayon、CubeCL／CUDAを選択可能。'
+      description 'tools/cli/。モデルと条件を読みJSON・CSVを出力。Windows x64で波面RMS・スポットRMS・最適化の光線追跡方式を選ぶ。'
     }
     component cliEngine '07 Windows CLI の計算' {
-      technology 'Native Rust / Rayon / CubeCL'
+      technology 'Rust / Rayon / CubeCL / cuda-oxide'
       description 'src-tauri/cli-engine/。CLIと同梱の子プロセス。光学計算、実行実績、CPUへの切り替えを担当する。'
       source selectEngine 'CLIから方式を指定' {
-        description '未指定は従来のWASM。native はCPU、cuda はGPU併用、auto は同梱エンジンを優先。threads は1〜64。'
+        description '未指定はWASM。native はCPU、cuda はCubeCL、cuda-oxide はCUDA Rust、auto は同梱CPUを優先。threads は1〜64。'
       }
       task prepare '共通APIとオフライン画面' {
-        description 'wavefront-rms は保存設計から直接実行。optimize はオフライン画面を使用。主光線の準備にはWASMも利用。'
+        description 'wavefront-rms と spot-rms は保存設計から直接実行。optimize はオフライン画面を使用。主光線の準備にはWASMも利用。'
       }
       verified pool 'RustとRayonの並列計算' {
         description '同じ参照方式・照準条件を維持し、複数視野と瞳の行を並列処理。SLSQPは実行中の状態を保持する。'
+      }
+      verified oxideRays 'cuda-oxide を選択' {
+        description 'Windows CLIとDesktopの共通Rustから、同梱PTXをCUDAドライバーで実行。波面・スポットの光線追跡と軸外微分。軸上微分はCPUで計算。'
       }
       verified cudaRays 'CubeCL／CUDAを選択' {
         description '同軸球面・平面の波面追跡と対応するスポット照準・追跡・微分。GPU結果をCPUで抜き取り検証する。'
@@ -89,7 +92,7 @@ model {
         description '開口境界や不安定な光線は個別に追跡。未対応の処方やドライバーエラー、照合失敗時は視野全体を計算。'
       }
       verified report '計算実績を出力' {
-        description 'execution にRayonの参加人数、CPUとGPUの処理件数、切り替え理由、SLSQPの呼び出し数。'
+        description 'execution に実際のGPU方式、Rayonの参加数、GPU採用本数、軸上微分のCPU処理件数、切替理由とSLSQPの呼び出し数。'
       }
       verified testCli '08 配布ZIPから確認' {
         description '25視野のトリプレットと大半径の球面を含む69面系を検査。RMS差10⁻⁸ λ以内、有効点数の一致、実機のGPU採用、SLSQPの評価値と半径を確認。'
@@ -97,7 +100,10 @@ model {
       selectEngine -> prepare
       prepare -> pool '標準入力と標準出力'
       prepare -> report 'WASM'
-      pool -> cudaRays 'GPUを指定'
+      pool -> cudaRays 'cuda'
+      pool -> oxideRays 'cuda-oxide'
+      oxideRays -> retry '要再計算'
+      oxideRays -> report '採用'
       pool -> report 'CPU'
       cudaRays -> retry '要再計算'
       cudaRays -> report '採用'
@@ -245,7 +251,7 @@ model {
         description '使用、未使用、未確認を区別。CPUとGPUを処理ごとに記録。描画GPUや搭載機器を根拠にしない。'
       }
       verified receipt '共通UIと解析結果' {
-        description '計算経路を要約。詳細に段階別の内訳とCubeCL・CUDAの使用状況。JSONにも記録。'
+        description '計算経路を要約。詳細に段階別の内訳とCubeCL、cuda-oxide、cuFFTの使用実績。JSONにも記録。'
       }
       verified test '08 表示と結果を照合' {
         description 'WebとDesktopで解析・最適化を確認。停止、失敗、再実行、表示言語も試験。'
@@ -264,32 +270,38 @@ model {
       description 'src-tauri/ からホスト向けにビルドした共通Rustを使用。光線・FFT・画像・視野等をRayonで並列化。Windowsの共有バッファは最適化中のみ常時受付を選択可。既定は自動。終了・中止・通知断で自動に戻す。休止回数と実際の計算経路を別々に検証。'
     }
     component gpu '04 Windows GPU（選択式）' {
-      technology 'CubeCL / CUDA・cuFFT'
-      description 'crates/co-opt-gpu/。FP64で瞳照準、球面の追跡・微分と複素FFT。標準はCPU。失敗時はCPUで解く。NVIDIAライブラリは同梱しない。'
+      technology 'CubeCL / cuda-oxide / cuFFT'
+      description 'crates/co-opt-gpu/。CLIとDesktopがFP64追跡を共有。Desktopは設定・最適化で選択。照合失敗時はCPUで再計算。FFTは独立した選択。'
       source profile '演算ごとの実測' {
-        description 'Windows x64・RTX 5060 Laptop。共通処方の輪帯スポットと、複素瞳512²のFFTを個別評価。FFTは準備後の9回の中央値。'
+        description 'ダブルガウスF2。波面8視野、輪帯スポット8視野×3波長。KKT-SQP 10反復のDesktop中央値はCPU 3.212秒、CubeCL 2.370秒、cuda-oxide 2.577秒。'
       }
       verified cpu '標準 CPU' {
-        description '直列8.56 ms、Rayon 7.29 ms。対応する光線束、画像処理、視野や波長も並列化。'
+        description '波面マップを領域ごとに並列計算。最大24系列の通過座標を一括返却。起動済みCLIで波面290 ms、スポット173 ms。FFTは直列8.56 ms、Rayon 7.29 ms。'
+      }
+      verified oxide 'CUDA Rust / cuda-oxide' {
+        description '照準・波面・像面交点・自動微分用にFP64カーネル5本を同梱。起動済みCLIで波面106 ms、スポット71 ms。FFTは別設定。'
       }
       verified cube 'CubeCL / CUDA' {
-        description 'Stockham FFT 38.45 ms。比較用に選択可能。小さい格子の標準処理には使用しない。'
+        description '同軸球面の照準・追跡・微分に使用。起動済みCLIで波面131 ms、スポット67 ms。Stockham FFT 38.45 ms。'
       }
       verified cufft 'cuFFT / CUDA' {
         description 'プラン・転送領域を再利用して6.96 ms。初回は初期化時間が加わる。'
       }
       verified aim '最適化の追跡と微分' {
-        description '主光線をCPUで解き、GPUで照準・開口判定・像面追跡と最大32変数の微分。収束した交点をGPU内で再利用。周辺視野や難しい光線はRayonが分担。RTX 5060 Laptop、50 mm F1.665、10反復の再実行でCPU 3.137秒、GPU併用 2.433秒。'
+        description '主光線をCPUで解き、GPUで照準・開口判定・像面追跡と最大32変数の微分。収束した交点をGPU内で再利用。周辺視野や難しい光線はRayonが分担。cuda-oxideは軸上微分をCPUで計算する。'
       }
       task output '実行結果' {
-        description '視野と波長の順に返す。対応外や失敗時はCPUで計算。画面描画は計算に含めない。'
+        description '通過判定と値をCPUで照合。絞り境界などは個別再追跡。波面の照合異常は視野全体を再計算。確認した経路だけを表示。'
       }
       verified validation '08 数値と速度' {
-        description '128²〜2048²のFFTは振幅・強度の正規化誤差10⁻¹⁰未満。PSFの拡張試験では回折FFTの3枚でGPUを確認。併用方式78枚はCPU。'
+        description '同一処方でCPU比の波面差0 λ、スポット差3×10⁻¹² µm未満。必須制約9件を満たし、保存後にCPUで再評価。FFTは128²〜2048²で正規化誤差10⁻¹⁰未満。'
       }
       profile -> cpu '通常'
       profile -> cube 'Windowsで選択'
-      profile -> aim '光線束ごとに選択'
+      profile -> oxide 'Windowsで選択'
+      oxide -> aim '軸上微分はCPU'
+      cube -> aim '光線ごとの微分'
+      oxide -> output '波面・スポット'
       aim -> output '照準・追跡・微分の延べ本数'
       profile -> cufft 'Windowsで選択'
       cpu -> output
@@ -756,8 +768,8 @@ model {
       description 'crates/co-opt-core/ は移行候補。現在はrust-shared/、rust-wasm/、src-tauri/の共通化できる処理から集約。'
     }
     planned gpu '04 GPU' {
-      technology 'CubeCL'
-      description 'Windowsの選択式FFTと球面系スポットの追跡・微分は実装済み。対応面の拡張、Metal、WebGPUは精度・転送時間と処理全体の速度で判断。'
+      technology 'CubeCL / cuda-oxide'
+      description 'Windowsの選択式FFT、波面と球面系スポットの追跡・微分は実装済み。対応面の拡張、Metal、WebGPUは精度・転送時間と処理全体の速度で判断。'
       planned cuda 'Windows / CUDA'
       planned metal 'Mac / Metal'
       planned webgpu 'ブラウザー / WebGPU'
@@ -1294,8 +1306,8 @@ model {
   current.desktop -> current.psf '波長別解析'
   current.psf -> current.wasm 'Web・CLI・MCP'
   current.psf -> current.rust '対応するDesktop計算'
-  current.rust -> current.gpu '球面スポットとFFTの選択時'
-  current.gpu -> current.execution '照準採用数とFFTの方式'
+  current.rust -> current.gpu '波面・スポット・FFTの選択時'
+  current.gpu -> current.execution '実際の方式と採用本数'
   current.cli -> current.saved 'ファイルを読み取り'
   current.cli -> current.workspace '解析・最適化・連続操作'
   current.cli -> current.cliEngine 'Windows x64で選択'
@@ -1509,10 +1521,12 @@ views {
     description 'GPUの指定と使用を区別し、同じ処方と条件をCPUと照合する。'
     autoLayout TopBottom 38 28
     include *
-    style selectEngine, prepare, pool, cudaRays, retry, report, testCli {
+    style selectEngine, prepare, pool, cudaRays, oxideRays, retry, report, testCli {
       textSize lg
       padding sm
     }
+    include cudaRays with { navigateTo nativeFft }
+    include oxideRays with { navigateTo nativeFft }
     include testCli with { navigateTo checks }
   }
   view surfacePath of current.saved {
@@ -1690,12 +1704,12 @@ views {
     include decision with { navigateTo checks }
   }
   view nativeFft of current.gpu {
-    title '03・04・06・08｜Desktopのスポット微分と複素FFT'
-    description 'FP64で通過した光線、スポット径、微分、正規行列を照合。FFTは512角で測定。GPU初期化を含む初回と反復を区別します。'
+    title '03・04・06〜08｜Windowsの波面・スポット・微分とFFT'
+    description 'RTX 5060 Laptop、Rayon上限8。ダブルガウスF2のCLI反復6回とDesktop全体3回の中央値。FFTは別試験で512角。条件はnative-validation.mdを参照。'
     autoLayout TopBottom 36 30
-    rank same { cpu, aim, cube, cufft }
+    rank same { cpu, oxide, cube, cufft }
     include *
-    style profile, cpu, aim, cube, cufft, output, validation {
+    style profile, cpu, aim, cube, oxide, cufft, output, validation {
       textSize lg
       padding sm
     }

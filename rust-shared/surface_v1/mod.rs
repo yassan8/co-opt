@@ -32,7 +32,10 @@ mod q_table;
 mod real_ray;
 mod requirement;
 #[cfg(feature = "native-rayon")]
-pub use requirement::device::{spot_batch, spot_batch_with_trace, SpotCounts, SpotTrace};
+pub use requirement::device::{
+    spot_batch, spot_batch_with_reference, spot_batch_with_trace, spot_diagram_batch, SpotCounts,
+    SpotTrace,
+};
 mod sag;
 mod shadow;
 mod shape;

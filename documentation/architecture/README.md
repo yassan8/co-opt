@@ -17,7 +17,7 @@ LikeC4 の `implementationStatus` で入口・計算・検証の差を、`priori
 | 方針、優先順位、共通仕様、担当が不明 | 01 開発方針 | コンソールとCLIの両方で使う解析ジョブの仕様を決めたい。 |
 | 計算結果の妥当性や計算式 | 02 光学計算 | Z 28–400mm望遠端のMTF差を調べ、モデルと瞳条件を固定して修正前後を比較して。 |
 | CPU計算の高速化 | 03 CPU・Rayon | 同じ波面RMSを保って並列化し、事前に決めた許容差と処理時間を報告して。 |
-| GPU実装 | 04 GPU・CubeCL | FFTの試作をCPUのFP64基準と比較して。 |
+| GPU実装 | 04 GPU・CubeCL・cuda-oxide | FFTの試作をCPUのFP64基準と比較して。 |
 | 画面、システムコンソール、WASM | 05 Web・WASM | MTFの表をコンソールからCSV保存できるようにして。 |
 | デスクトップアプリ固有の動作 | 06 Desktop・Tauri | 保存モデルを再度開いたときの設定復元を調べて。 |
 | 外部プログラムやCodexとの接続 | 07 MCP・CLI | 同じジョブで複数のモデルを処理し、失敗したファイルを判別できるようにして。 |
@@ -77,7 +77,7 @@ Webの表への共通CSV保存は、入出力を共通化する段階で検討�
 | [レンズ図面](../manual/ja/lens-drawing.html) | JIS B 0090-1・-10を参照。外径と有効径を区別し、単体図と接合組立図をA4 PDFと実寸DXFで出力。DXFは寸法・表付き、輪郭、回転用半断面を選択。接合N枚は組立図と単体図の計N+1枚。既定は個別DXFをZIPにまとめ、文字はFreeCAD向けの輪郭線。編集可能なTEXTも選択可。 | 共通Rustの `sagMap` で `sectionYMm` を指定すると X=0 の断面だけを取得。通常の格子出力も維持。CADの横軸は+Z、縦軸は+Y。平面は直線、球面は原則として円弧、非球面は同じSAG値のポリライン。製造承認は対象外。 |
 | [面のSAG](surface-pupil-ad.md#面のsag) | 確定した面のローカル座標で基底面と変形を合わせて評価。 | LikeC4の `surfaceShapeReview`。Rustの `sagMap` から等高線・XY断面・全格子CSVを作成。 |
 | [通過瞳の精度と速度](surface-v1/transmitted-speed.md) | [共通APIの瞳条件](surface-v1/transmitted-pupil.md)で3構成×8視野。Optilandの独立積分と24/24一致。 | `pupilIntegration` → `pupilAcceleration` → `pupilVerification`。同じ960点で軸外21条件の中央値合計がNative 29.62倍、WASM 33.13倍。 |
-| [CLI](cli-native.md) | `tools/cli/`。設計確認、波面RMS、MTF、自由曲面、19計算器、一覧、24解析、最適化、連続操作。Windows x64はNative RustとRayon、対応する光線にCubeCL／CUDAを選択できる。 | LikeC4の `windowsCli`。25視野のトリプレット、69面の大半径球面系、採択後の評価、実際の計算経路を配布ZIPで検査する。 |
+| [CLI](cli-native.md) | `tools/cli/`。設計確認、波面・スポットRMS、MTF、自由曲面、19計算器、一覧、24解析、最適化、連続操作。Windows x64はNative RustとRayon、対応する光線にCubeCL／CUDAまたはcuda-oxideを選択できる。 | LikeC4の `windowsCli`。25視野のトリプレット、69面の大半径球面系、採択後の評価、実際の計算経路を配布ZIPで検査する。 |
 | MCP | `tools/mcp/`。CLIと同じ9操作をstdioで提供。指定した設計ディレクトリ内のJSONだけ読み取る。 | 既存のクライアント設定を維持する。新サーバーの起動後に一覧を更新する。 |
 | [スマホ設計・数値制約](phone-design.md) | Webの表示設定、基本レンズ表、[変数の範囲](phone-design.md#lens-limits)、[許容値リスト](phone-design.md#許容値リスト)、焦点距離。数値での制約指定と結像シミュレーションのSVG原図と拡大。中央のe-SFRを共通Rustで計算。 | Webのタッチ操作と保存後の再評価をCIで確認。実機の操作性も別途確認する。 |
 | [離散変数グループ](../discrete-groups.md)・[候補の生成式](../candidate-generation.md) | 1行で複数面を切り替え、感度選抜・同時交換・連続再最適化・再探索を行う。GUIとCLIが同じ処理を使う。 | 3種の市販レンズと2種のスペーサーを全列挙し、保存後の測定値・必須制約・行の対応を確認する。 |
@@ -94,9 +94,11 @@ LikeC4の「実装を確認した入口と計算経路」から「05・06 実際
 
 ### Desktopの標準経路
 
-Desktopは標準でNative Rustを使い、処理の大きさに応じてRayonを用いる。MCPは外部の自動化に限定し、DesktopからMCPへの中継は開発しない。画面の準備と結果の合成にはTypeScriptも使う。Webとオフライン解析はRust-WASMを共用する。WindowsのCLIは `--engine native` または `--engine cuda` で同梱のRustプロセスを呼べる。保存設計の波面RMS、評価行のOPD、対象のスポット、SLSQPに適用する。既存のMCP起動設定はそのまま使える。
+Desktopは標準でNative Rustを使い、処理の大きさに応じてRayonを用いる。MCPは外部の自動化に限定し、DesktopからMCPへの中継は開発しない。画面の準備と結果の合成にはTypeScriptも使う。Webとオフライン解析はRust-WASMを共用する。WindowsのCLIは `--engine native`、`--engine cuda`、`--engine cuda-oxide` で同梱のRustプロセスを呼べる。保存設計の波面RMS、スポットRMSと、最適化で使用するOPDやスポットの評価に適用する。既存のMCP起動設定はそのまま使える。
 
-[実行経路・検証方法・速度表](native-validation.md)では、直列、Rayon、CubeCL、cuFFTの同一入力試験と、解析画面全体の検証を分けて記録する。LikeC4では実装図の「04 Windows GPU」から比較図を開ける。
+[実行経路・検証方法・速度表](native-validation.md)では、直列、Rayon、CubeCL、cuda-oxide、cuFFTの同一入力試験と、解析画面全体の検証を分けて記録する。LikeC4では実装図の「04 Windows GPU」から比較図を開ける。
+
+v0.1.9ではWindows x64の[CLI](cli-native.md)から共通Rustに光線追跡方式を渡し、Desktopでも同じ照準・追跡・微分を使う。標準のDesktopはCPU、CLIの指定なしはWASMを維持する。GPUは従来のCubeCLと[NVIDIA CUDA Rustのcuda-oxide](native-validation.md#cuda-oxide-release)を選択できる。CPUとの照合を残し、GPUで採用した本数を記録する。計算単体の速さと最適化全体の速さは別々に評価する。
 
 ### PSF・多視野PSFの実行経路
 

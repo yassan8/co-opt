@@ -1,6 +1,106 @@
 # Desktop の計算と精度試験
 
-2026年12月14〜19日のローカル測定。Windows x64、論理CPU 16、GeForce RTX 5060 Laptop GPU 8 GB。Apple Siliconにはこの所要時間を適用しない。
+2026年12月14〜24日のローカル測定。Windows x64、論理CPU 16、GeForce RTX 5060 Laptop GPU 8 GB。Apple Siliconにはこの所要時間を適用しない。
+
+<a id="cuda-oxide-release"></a>
+## v0.1.9　Windows CLI・Desktopとダブルガウス
+
+Windows x64でNative Rust＋Rayon、CubeCL＋CUDA、NVIDIA CUDA Rustのcuda-oxideを選べる。5つのFP64カーネルを共通化し、[再生成手順と照合用の値](../../crates/co-opt-gpu/oxide/README.md)を保存した。光線追跡・照準・スポットの前進微分が対象。基準球補正、評価値の集計、必須制約の判定、反復の制御はCPUで行う。FFTの設定は独立している。
+
+### 比較の条件と判定
+
+- Core Ultra 9 386H、GeForce RTX 5060 Laptop 8 GB、ドライバー617.71。Rayon上限8。公開のダブルガウスF2、構成1、13面、8視野。処方のSHA-256は `0c7dfd86e3a89a4a08dd8c01dc8e573c3697ed00d686551d89e103b5f447f818`。
+- 波面RMSは587.5618 nm、257×257、固定像面。各視野の実主光線と光軸の交点による射出瞳、ピストンとチルトを除去、デフォーカスを維持。スポットRMS半径は486.1327、587.5618、656.2725 nm、輪帯10、各4,096本。共通の入力に対し有効点数と通過本数を照合。CPUに対する許容差は波面10⁻¹⁰ λ、スポット10⁻⁶ µm。
+- 最適化は保存した変数と評価・制約、KKT-SQP、格子32×32、10反復、自動微分と必須制約を有効化。5分で打ち切る。最終スコアの許容差は CPU値の絶対値と1の大きい方の10⁻⁶倍。終了処方の再読込、必須9件、硝材、形状と光学性能も調べる。
+
+GPUで全視野を微分した初期試験では、個別の微分値が近くても最終スコアが許容差を超えた。37回分の計算要求を同じ入力で照合して、cuda-oxideでは軸上のスポット微分をCPUに戻した。軸外の微分にはGPUを使用する。ほかにGPUが使えない状態で8視野の波面、スポットと微分の2バッチを実行し、両経路ともCPU指定時と同じ結果を得た。
+
+### ダブルガウスF2での計測値
+
+単位は秒。Windowsのリリース設定でビルドした実行ファイルを使用し、方式の順番を入れ替えて中央値を求めた。右の2列は各方式の時間をcuda-oxideの時間で割った速度比。1を超えるとcuda-oxideが速い。
+
+| 測定範囲 | 処理 | Native Rust＋Rayon | CubeCL＋CUDA | cuda-oxide | 対CPU | 対CubeCL |
+|---|---|---:|---:|---:|---:|---:|
+| CLI 全体 | 波面RMS | 2.133 | 2.387 | 2.215 | 0.96 | 1.08 |
+| CLI 全体 | スポットRMS | 1.550 | 1.992 | 1.625 | 0.95 | 1.23 |
+| CLI 全体 | 最適化 | 8.862 | 8.364 | 7.962 | 1.11 | 1.05 |
+| CLI 反復 | 波面RMS | 0.290 | 0.131 | 0.106 | 2.73 | 1.23 |
+| CLI 反復 | スポットRMS | 0.173 | 0.067 | 0.071 | 2.43 | 0.94 |
+| Desktop | 波面マップ | 2.138 | 2.839 | 2.701 | 0.79 | 1.05 |
+| Desktop | スポット図 | 0.177 | 0.233 | 0.127 | 1.39 | 1.83 |
+| Desktop | 最適化 | 3.212 | 2.370 | 2.577 | 1.25 | 0.92 |
+
+- CLI全体はソース版CLIを毎回起動して結果の保存まで各3回。配布ZIPの起動時間とは区別する。CLI反復は起動済みのRustプロセスに準備済みの入力を渡し、初回を除く各6回の通信・計算・照合を測定した。
+- Desktopは新しいWebView2のセッションを各3回立ち上げ、実際の最適化画面で方式を選択した。解析は表示データの取得まで。最適化は波面とスポットの測定に続けて実行し、実行指示から完了表示までを測定した。アプリの起動とグラフの描画は除く。
+- この規模では、cuda-oxideの最適化全体の所要時間はCPUと比べてソース版CLIで短く、Desktopでも短い。小さな処理のためにGPUの初期化や転送が増える場合もある。標準の選択は維持した。
+
+初期処方での最大絶対差と最終評価値を示す。波面・スポットの差はそれぞれの入口のCPU基準。評価値はCLIの最適化結果。
+
+| 方式 | CLI波面 λ | CLIスポット µm | Desktop波面 λ | Desktopスポット µm | 評価値 | 評価値の絶対差 | 必須適合 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Native Rust＋Rayon | 0 | 0 | 0 | 0 | 36.7030860534 | 0 | 9 / 9 |
+| CubeCL＋CUDA | 0 | 2.190×10⁻¹² | 0 | 2.164×10⁻¹² | 36.7030740752 | 1.198×10⁻⁵ | 9 / 9 |
+| cuda-oxide | 0 | 2.967×10⁻¹² | 0 | 2.730×10⁻¹² | 36.7030859905 | 6.283×10⁻⁸ | 9 / 9 |
+
+CLIのcuda-oxideは波面の有効点411,464点に対してGPU採用が411,428本、スポットの通過光線89,241本に対してGPU採用が73,710本だった。最適化中に採用した追跡は延べ650,628本、微分は延べ149,160本。軸上微分をCPUに割り当てたのは延べ30件。重複があるため本数を足し合わせない。
+
+全方式で10反復を完了。終了処方を再読込し、各1,024本のスポットからCPUで評価値を再現した。最大差は1.421×10⁻¹⁴。最終硝材は一致したが、CPU最適化と比べた曲率半径差はCubeCLで最大6.000×10⁻³ mm、cuda-oxideで最大1.615×10⁻⁶ mm。これらの終了処方をCPUで追跡したときの最大差は順に、波面で2.889×10⁻⁴ λと2.822×10⁻⁸ λ、スポットで4.701×10⁻³ µmと5.195×10⁻⁷ µm。初期処方での計算誤差と、最適化によって変わった形状の影響を区別する。
+
+この設計の評価項目はスポットである。4,096本の全視野・波長のRMSを二乗平均平方根で集計すると、cuda-oxideでは初期70.3396 µmから終了時36.6338 µmとなった。波面の同様の集計は1.8086 λから2.5870 λとなった。10反復での比較で、すべての収差の改善や最適解への収束を意味しない。
+
+### CLIとDesktopの視野の一致
+
+初回起動時、CLIではRustの像高変換を準備する前に別の方法で解いた画角を保存していた。第8視野で20.0699443817°と20.0699424744°の差があり、これが波面RMSで8.24×10⁻⁷ λの差になった。実主光線基準では初回からRustで像高を画角に変換する。CLIでは入力準備にRust-WASMを使い、DesktopではNative Rustを使う。照合時には同じ保存ファイル、視野、波長と像面を使う。
+
+修正後は3方式とも、CLIとDesktopの最大差が波面で4.921×10⁻¹³ λ、参照球半径で3.553×10⁻¹⁴ mm、スポットで5.230×10⁻¹² µm、最適化の評価値で1.422×10⁻¹⁴以下。通過本数は一致した。下記の `COOPT_GPU_CLI_COMPARISON` は、この比較に使うCLI記録のフォルダーを指す。
+
+### 再現手順
+
+Windows x64、対応するNVIDIA GPUとドライバー、Node.jsとRustを用意する。リポジトリ直下で `npm ci` を済ませ、[光学エンジンのビルド手順](../../README.md) に従ってWeb側の計算ファイルを準備する。試験には公開版の `Examples/Double Gauss F2 Reference Start.json` を使う。保存し直した処方は使わない。出力先は毎回未使用のフォルダー名を指定する。
+
+```powershell
+$env:RAYON_NUM_THREADS='8'
+$env:COOPT_BUNDLE_GPU='1'
+$env:CARGO_TARGET_DIR=Join-Path (Get-Location) 'src-tauri/target'
+$env:COOPT_TAURI_TEST_MANIFEST='1'
+$model='Examples/Double Gauss F2 Reference Start.json'
+New-Item -ItemType Directory -Force .tmp | Out-Null
+node crates/co-opt-gpu/oxide/build.mjs --check
+npm run build:desktop-ui
+node scripts/release/native-notices.mjs
+cargo build --locked --release --manifest-path src-tauri/cli-engine/Cargo.toml --features cuda,cubecl-cuda,cuda-oxide
+node --import tsx diagnostics/ci/windows-gpu.mjs cli $model .tmp/cli-check 3
+node --import tsx diagnostics/ci/windows-gpu.mjs packets $model .tmp/gpu-inputs
+$env:COOPT_GPU_FIXTURES=(Resolve-Path .tmp/gpu-inputs).Path
+cargo test --locked --release --manifest-path src-tauri/Cargo.toml --features cuda,cubecl-cuda,cuda-oxide --lib desktop_gpu -- --ignored --nocapture --test-threads=1
+cargo build --locked --release --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol,cuda,cubecl-cuda,cuda-oxide --example verify_desktop
+$env:COOPT_GPU_CLI_COMPARISON=(Resolve-Path .tmp/cli-check).Path
+node --import tsx diagnostics/ci/windows-gpu.mjs desktop $model .tmp/desktop-check 3
+```
+
+[実機検査](../../diagnostics/ci/windows-gpu.mjs) はCLIの各処理でJSONを保存し、Desktopでは独立したWebView2プロファイルで計算方式の選択、波面マップ、スポット図、最適化の完了と実行記録を調べる。CLIの配布物で確認する場合は、環境変数 `COOPT_TEST_KIT` に展開した `co-opt-cli-mcp` の絶対パスを設定して `cli` を実行する。GPUがない環境では通常の配布検査を行う。上記の実機検査はGPUで処理した光線を要求する。
+
+GPUを処理ごとに切り替えたい場合は[CLIの操作](cli-native.md)と[設定](../manual/ja/settings.html#ray-engine)を参照。計算方式の選択と実際に採用した光線数は別に記録する。計算時間はドライバー、電源、初回のGPU初期化、光線数や光学系によって変わる。
+
+<a id="cuda-rust"></a>
+## CUDA Rust での光線追跡試験（配布前の試作）
+
+2026年12月22日。Windows x64、RTX 5060 Laptop、ドライバー617.71。[NVIDIA CUDA Rust](https://github.com/NVIDIA/cuda-rust/tree/42786cc8aaf83bbaa2dafc9eedb1a82eb366f88e) の cuda-oxide 0.5.0、Rust 1.99.1、CUDA Toolkit 13.2を独立した環境で試した。Windows用の開発環境は[公式の手順](https://nvidia.github.io/cuda-rust/cuda-oxide/getting-started/windows.html)を参照。この試作の時点では製品に含めていない。v0.1.9での対応は[Windows実機比較](#cuda-oxide-release)を参照。
+
+[波面用のFP64追跡](../../crates/co-opt-gpu/src/wavefront.rs)の計算を使い、1光線の12個の出力を1スレッドが専有するようにした。128スレッド単位。暗黙の積和融合を無効化し、開口端などの判定が不確かな光線は従来通りCPUへ返す。テスト用の同軸系にd線（587.6 nm、屈折率1.5168と空気1.0）、入射格子の幅10 mm、初面の半径上限5 mmを使用した。立ち上げ後の転送・計算・読み戻しを含む7回の中央値を、各方式3プロセスで計測してさらに中央値を取った。
+
+| 面数 | 入射角 | 格子 | CubeCL / CUDA | cuda-oxide |
+|---:|---:|---:|---:|---:|
+| 3 | 0° | 17 × 17 | 1.38 ms | 5.27 ms |
+| 7 | 0° | 129 × 129 | 5.96 ms | 7.35 ms |
+| 7 | 2° | 257 × 257 | 21.88 ms | 18.05 ms |
+| 41 | 0° | 129 × 129 | 20.59 ms | 22.34 ms |
+| 41 | 2° | 257 × 257 | 75.41 ms | 76.37 ms |
+| 41 | 2° | 511 × 511 | 279.72 ms | 261.89 ms |
+
+合計426,790本。通過333,001本、遮光93,771本、CPU再計算の指定18本。両経路とも同じ計算式のCPU参照と判定が一致した。通過光線の最大絶対差は光路長、位置、方向余弦すべて0。許容差は順に10⁻⁶ µm、10⁻⁹ mm、10⁻¹¹。平板の中心光線は解析値とも照合した。CPUに戻る18本の再追跡、波面の基準補正、RMS集計、最適化、Web描画は計時対象外。
+
+41面・511 × 511の各プロセスの中央値はCubeCLで155.57〜282.34 ms、cuda-oxideで125.50〜263.02 msと変動した。ホスト側のバッファ確保やGPUへの渡し方も異なる。速度の優劣はまだ決められない。次のGPU開発でも同一条件で精度と処理時間を比較する。配布版の既存経路とCPUへの切替条件は維持する。
 
 ## 経路を確認する
 
@@ -8,7 +108,7 @@
 - TypeScriptはモデルの準備、画面、結果の合成、探索の制御などを担う。Rustで計算した範囲は画面の「計算経路」で確認する。WASM資材を同梱するオフライン画面もあるため、ファイルの有無だけでは判断できない。
 - 長時間の波長・視野計算はTauriコマンドを使う。同期演算は[型を限定した入力](../../src/desktop/ipc/kernel-signatures.ts)から[ホストの関数](../../rust-wasm/src/desktop.rs)へ渡す。外部にポートは開かない。Windowsの小さな反復計算にはWebView2共有バッファ、非対応時はアプリ内スキームを使う。
 - 相対照度、ゴースト、平面波信号は画面からホストに非同期で計算を依頼する。色収差マップは像面と焦点の断面を指定して複素瞳MTFと同じTauriコマンドを使う。ブラウザーのWorker環境を前提にしない。
-- CPUが標準。Rayonの数字は一つのバッチに参加したワーカー数の最大値。描画やライブラリの読み込みをGPU計算に数えない。FFTがGPUで完了したときだけ、方式をPSFの結果や演算記録に載せる。最適化では採用した光線だけを照準・像面追跡・微分の段階ごとに数える。CUDAだけが使用ならcuFFT、両方が使用ならCubeCLのCUDAバックエンドを確認する。
+- CPUが標準。Rayonの数字は一つのバッチに参加したワーカー数の最大値。描画やライブラリの読み込みをGPU計算に数えない。FFTがGPUで完了したときだけ、方式をPSFの結果や演算記録に載せる。最適化では採用した光線だけを照準・像面追跡・微分の段階ごとに数える。cuFFT、CubeCL、cuda-oxide の実行記録を区別する。
 
 ## クックトリプレットの最適化
 
@@ -98,7 +198,7 @@ cargo test --locked --release --manifest-path rust-wasm/Cargo.toml --features na
 
 ## Windowsの最適化とGPU照準
 
-Windows x64では最適化の［実行オプション］で［スポット計算にCUDAを使用］を選択できる。選択はウィンドウ内で有効。CPUが標準で、起動時に `COOPT_GPU=cubecl` を指定した場合は選択済み。設定の変更はほかの解析や保存処方に影響しない。［実行の詳細］の3つの値は、GPUで照準・追跡・微分した延べ光線数。照準は初期値だけに使った光線も含む。追跡は開口で遮光された光線も含む。微分は通過した光線を1本と数え、列数は掛けない。
+Windows x64では［設定］→［計算］または最適化の［実行オプション］で［光線追跡の計算方式］を選択できる。端末に保存した選択を波面とスポットで共有し、最適化は開始時の方式を固定する。保存処方には含めない。［実行の詳細］の3つの値は、GPUで照準・追跡・微分した延べ光線数。照準は初期値だけに使った光線も含む。追跡は開口で遮光された光線も含む。微分は通過した光線を1本と数え、列数は掛けない。
 
 - [同軸の前群](../../rust-shared/surface_v1/aim/prefix.rs)は、絞りまでの交点の枝と範囲を確認して球面・円錐面の2座標を計算する。偏心、反射、特殊面、範囲外などは汎用処理へ戻す。視野や波長をまたいだ推定値の再利用はしない。
 - [視野と波長のまとめ方](../../src/desktop/ipc/surface-spots.ts)は1要求4,096光線以下なら最大24件、超える場合は最大8件。CPUはRayonで束ごとに処理し、結果は入力順に返す。[Windowsの共有バッファ](../../src-tauri/src/optical_buffer.rs)で再試行できるのは、セッションを進めない演算に制限している。
@@ -233,4 +333,4 @@ npm.cmd run verify:desktop
 Remove-Item Env:COOPT_GPU
 ```
 
-Windows x64配布ビルドはGPU機能を含み、初期設定はCPU。macOS arm64はCPU。Windowsで同じGPU機能をビルドするときは `cargo build --release --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol,cuda,cubecl-cuda` を使う。FFTでGPUを使うには起動前の `COOPT_GPU` に `cufft` または `cubecl` を指定する。対象は一辺64〜4096の2のべき乗の正方複素FFT。非対応の形状、GPUがない場合、変換の失敗時は元の入力からRustFFTで計算する。検証モードでは要求したGPUの記録が欠ければ失敗させる。
+Windows x64配布ビルドはGPU機能を含み、初期設定はCPU。macOS arm64はCPU。Windowsで同じGPU機能をビルドするときは `cargo build --release --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol,cuda,cubecl-cuda,cuda-oxide` を使う。FFTでGPUを使うには起動前の `COOPT_GPU` に `cufft` または `cubecl` を指定する。対象は一辺64〜4096の2のべき乗の正方複素FFT。非対応の形状、GPUがない場合、変換の失敗時は元の入力からRustFFTで計算する。検証モードでは要求したGPUの記録が欠ければ失敗させる。

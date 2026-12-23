@@ -19,9 +19,10 @@ analyze, optimize and workflow use an offline Edge, Chrome or Playwright Chromiu
 Use catalog for IDs and examples, catalog --conditions examples/psf-input.json for one schema.
 Other operations require no browser. Use a UTF-8 file to preserve JSON quotes with co-opt.cmd.
 --conditions accepts a JSON file or inline JSON. All calculations run locally.
---engine native|cuda|wasm|auto  Windows x64 wavefront-rms, optimize or workflow
+--engine native|cuda|cuda-oxide|wasm|auto  Windows x64 wavefront-rms, spot-rms, optimize or workflow
                          Default WASM. Auto selects installed native CPU or WASM.
-                         CUDA falls back to native CPU. See JSON execution for actual use.
+                         cuda uses CubeCL. cuda-oxide uses NVIDIA CUDA Rust. Both retry on CPU.
+                         See JSON execution for the observed engine and accepted GPU rays.
 --threads 1..64         Rayon worker limit for native CPU or CUDA with CPU fallback
 --format json|csv      Default JSON, or CSV for --out *.csv
 --out <new-file>       Default stdout. Existing files are never overwritten.

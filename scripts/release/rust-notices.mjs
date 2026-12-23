@@ -13,7 +13,7 @@ export function rustNotices({ cli = false, gpu = process.env.COOPT_BUNDLE_GPU ==
   const metadata = JSON.parse(execFileSync('cargo', [
     'metadata', '--manifest-path', manifest, '--format-version', '1',
     '--locked', '--filter-platform', host,
-    ...(gpu ? ['--features','cuda,cubecl-cuda'] : []),
+    ...(gpu ? ['--features','cuda,cubecl-cuda,cuda-oxide'] : []),
   ], { maxBuffer:64 * 1024 ** 2, encoding:'utf8' }));
   const nodes = new Map(metadata.resolve.nodes.map(node => [node.id, node.deps]));
   const visited = new Set();
@@ -49,6 +49,11 @@ export function rustNotices({ cli = false, gpu = process.env.COOPT_BUNDLE_GPU ==
   }
   if (gpu) {
     for(const name of ['cubecl','cudarc','cubecl-llvm']) assert.ok(deps.some(p=>p.name===name),name);
+    const oxide = file => readFileSync(new URL('../../crates/co-opt-gpu/oxide/'+file, import.meta.url),'utf8');
+    const {revision} = JSON.parse(oxide('kernel.json'));
+    lines.push('', 'NVIDIA CUDA Rust · cuda-oxide · https://github.com/NVIDIA/cuda-rust/tree/'+revision,
+      'GPU programs generated from co-opt optical equations with cuda-oxide.',
+      oxide('LICENSE'), oxide('THIRD_PARTY_NOTICES'));
     // The LLVM backend links a native compiler, not only the Rust wrappers.
     const bundle=metadata.packages.find(p=>p.name==='tracel-llvm-bundler');
     assert.equal(bundle?.version.split('-')[0], '23.1.0','Review the bundled LLVM license version');

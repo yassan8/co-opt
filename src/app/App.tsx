@@ -128,7 +128,7 @@ import { OPTIMIZER_POLICY_ID, runOptimizationMVP } from "../../optimization/opti
 import { listAssemblyDesignVariables, listDesignVariables, designVariableOptions } from "../../optimization/design-variables.ts";
 import { clearOptimizerStop, exportFreeCadDocument, readDesktopSetting, releaseWebOptimizerWorkerResources, runNativeChiefRayAngle, startPreventDisplaySleep, stopPreventDisplaySleep, writeDesktopSetting } from "../../src/desktop/ipc/client.ts";
 import { isTauriRuntime } from "../../src/desktop/runtime.ts";
-import { hasOpticalHost, invokeOptics } from "../desktop/ipc/optical-invoke";
+import { pinRayBackend, readRayBackend, setRayBackend, subscribeRayBackend } from "../desktop/ipc/ray-backend";
 import { getOrCreateCooptWindowSyncSenderId } from "../../core/window-facade.ts";
 import { calculateSurfaceOrigins, transformPointToLocal, traceRay, traceRayHitPoint } from "../../raytracing/core/ray-tracing.ts";
 import { calculateParaxialData, enrichRowsWithResolvedRindex } from "../../raytracing/core/ray-paraxial.ts";
@@ -3875,6 +3875,21 @@ function readCurrentForceMode(): 'stop' | 'entrance' | '' {
   return readForceModeFromUrl();
 }
 
+function RayBackendSetting({compact=false,disabled=false}:{compact?:boolean;disabled?:boolean}) {
+  const options=useSyncExternalStore(subscribeRayBackend,readRayBackend);
+  if (!options || options.available.length<2) return null;
+  return <label className={compact ? 'optimize-progress-toggle' : 'settings-field-row'}
+                title={uiText("Supported wavefront and spot rays use the selected engine. Other rays and failed GPU checks use the CPU.")}>
+    <span>{uiText("Ray tracing engine")}</span>
+    <select data-coopt-ray-backend="" data-coopt-gpu-aim="" value={options.selected}
+            disabled={disabled} onChange={e=>setRayBackend(e.target.value)}>
+      {options.available.map(id=><option key={id} value={id}>{
+        id==='cpu' ? 'Native Rust + Rayon' : id==='cubecl' ? 'CubeCL + CUDA' : 'cuda-oxide'
+      }</option>)}
+    </select>
+  </label>;
+}
+
 function NativeWaitSetting() {
   const active = useSyncExternalStore(subscribeNativeWait, readNativeWait);
   if (active === undefined) return null;
@@ -4158,6 +4173,7 @@ function DesktopSettingsPage() {
           <span>{uiText("Ray grid")}</span>
             <OptimizeRayGrid value={optimizeRayGridSize} onChange={n => handleOptimizeRayGridSizeChange(String(n))} />
         </label>
+        <RayBackendSetting />
         <NativeWaitSetting />
       </div>
 
@@ -4923,17 +4939,8 @@ export default function App() {
   const [optInequalityConstraints, setOptInequalityConstraints] = useState(runDefaults.inequalityConstraints);
   const [optAutoDiff, setOptAutoDiff] = useState(runDefaults.autoDiff);
   const [optRankGlass, setOptRankGlass] = useState(runDefaults.rankGlass);
-  // Machine-specific preference, excluded from the optical prescription.
-  const [optGpuAiming, setOptGpuAiming] = useState<boolean>();
   const [nativeWait, setNativeSummary] = useState<WaitSummary>();
-  useEffect(() => {
-    if (!isOptimizeWindowMode || !hasOpticalHost()) return;
-    let mounted=true;
-    void invokeOptics<boolean|null>("optimizer_gpu_default").then(enabled => {
-      if (mounted && typeof enabled==="boolean") setOptGpuAiming(enabled);
-    }).catch(() => {}); // Older and CPU-only hosts retain their own default.
-    return () => { mounted=false; };
-  }, [isOptimizeWindowMode]);
+  const rayOptions = useSyncExternalStore(subscribeRayBackend,readRayBackend);
   const [optRunGrid, setOptRunGrid] = useState(runDefaults.grid);
   const readRunSettings = useCallback(() => ({
     method: optMethod, maxIterations: optMaxIterations, maxEscapeLoops: optMaxEscapeLoops,
@@ -10182,6 +10189,7 @@ const collectLegacyCrossRays = async (
 
         let tsResult: any = null;
         let completedCompute: OptimizerCompute | null = null;
+        const releaseBackend=pinRayBackend(rayOptions?.selected);
         try {
           publishRunConfigForOptimizerOnly(clickSnapshot?.config || frozenHostConfigForRun, systemRequirementsRows);
           tsResult = await optimizerRunner.run({
@@ -10196,7 +10204,7 @@ const collectLegacyCrossRays = async (
             mtfSamplingSizeFast: Math.max(16, optRunGrid),
             kktUseAutoDiff: useOptAd,
             rankGlass: optMethod !== 'slsqp' && allowsLimits(optMethod) && rankGlass,
-            gpuAiming: optGpuAiming,
+            gpuAiming: rayOptions?.selected,
             kktRequirementsAsConstraints: hardLimits,
             kktStrictRayGridSize: optRunGrid,
             kktStrictMtfSamplingSize: Math.max(16, optRunGrid),
@@ -10406,6 +10414,7 @@ const collectLegacyCrossRays = async (
             },
           });
         } finally {
+          releaseBackend();
           clearRunConfigForOptimizerOnly();
         }
 
@@ -11040,7 +11049,7 @@ const collectLegacyCrossRays = async (
     const usesSearchRounds = optMethod.startsWith('global-');
     const multiStart = optMethod==='global-search';
     const computeLabel = optCompute
-      ? optCompute.device + ' · ' + uiText(optCompute.cudaUsed ? 'CUDA active' : 'CUDA not used')
+      ? optCompute.device + ' · ' + (optCompute.cudaOxideUsed ? 'cuda-oxide' : optCompute.cubeclUsed ? 'CubeCL + CUDA' : uiText('CUDA not used'))
       : uiText(optRunning ? 'Starting' : 'Ready');
 
     // Sampling settings never replace the requirements optimizer. A saved
@@ -11217,12 +11226,7 @@ const collectLegacyCrossRays = async (
                   onChange={e => setOptRankGlass(e.target.checked)} />
                 <span>{uiText("Glass search: learned top 5")}</span>
               </label>}
-              {optGpuAiming !== undefined && <label className="optimize-progress-toggle"
-                title={uiText("Trace supported spherical batches and their derivatives with CubeCL. The CPU handles the other rays.")}>
-                <input type="checkbox" data-coopt-gpu-aim="" checked={optGpuAiming} disabled={optRunning}
-                  onChange={e => setOptGpuAiming(e.target.checked)} />
-                <span>{uiText("CUDA spot acceleration")}</span>
-              </label>}
+              <RayBackendSetting compact disabled={optRunning} />
               <label className="optimize-progress-toggle">
                 <input type="checkbox" aria-label={uiText("Auto-render accepted steps")} checked={optAutoRenderOnAccept} disabled={optRunning} onChange={(e) => setOptAutoRenderOnAccept(!!e.target.checked)} />
                 <span title={uiText("Refresh open optical views after each accepted update.")}>{uiText("Redraw on accept")}</span>
@@ -11286,7 +11290,7 @@ const collectLegacyCrossRays = async (
                   {nativeWait.expirations > 0 && <> · {uiText('Watchdog timeouts')} {nativeWait.expirations}</>}
                 </dd>
               </div>}
-              {optGpuAiming !== undefined && optCompute && <div className="is-wide">
+              {rayOptions && rayOptions.available.length>1 && optCompute && <div className="is-wide">
                 <dt>{uiText("GPU rays used · aiming / tracing / derivatives")}</dt>
                 <dd data-coopt-gpu-aimed={optCompute.gpuAimedRays} data-coopt-gpu-traced={optCompute.gpuTracedRays}
                     data-coopt-gpu-differentiated={optCompute.gpuDifferentiatedRays}>

@@ -88,6 +88,11 @@ fn invalid_gpu_results_are_retried_on_cpu() {
             "cuda-unavailable-or-failed",
         ),
         (Device::Cuda(|_, _| Ok(vec![])), "cuda-response-size"),
+        (Device::Oxide(|_, _| Ok(vec![])), "cuda-response-size"),
+        (
+            Device::Oxide(|_, _| Err("driver missing".into())),
+            "cuda-unavailable-or-failed",
+        ),
         (
             Device::Cuda(|_, rays| Ok(vec![f64::NAN; 2 * rays.len()])),
             "cuda-no-usable-rays",
@@ -106,6 +111,36 @@ fn invalid_gpu_results_are_retried_on_cpu() {
             assert_eq!(item["hitCount"], cpu["results"][i]["hitCount"]);
         }
     }
+}
+
+#[test]
+fn full_map_retains_diagnostics_and_discards_invalid_device_data() {
+    let serial_input = lens(1, 65).to_string();
+    let input: Value = serde_json::from_str(&serial_input).unwrap();
+    let baseline = opd_scalar::map(&input, Device::Cpu).unwrap();
+    let serial = surface_origins::run_native_opd_map_wasm_json(serial_input).unwrap();
+    assert!(baseline["rayonWorkersObserved"].as_u64().unwrap() > 0);
+    let wrong = opd_scalar::map(
+        &input,
+        Device::Oxide(|_, rays| Ok(vec![1.; 2 * rays.len()])),
+    )
+    .unwrap();
+    assert_eq!(wrong["fallback"], "cuda-cpu-check-failed");
+    assert!(wrong["accelerator"].is_null());
+    assert!(baseline["hitCount"].as_u64().unwrap() > 0);
+    for key in [
+        "rawOpdGrid",
+        "displayOpdGrid",
+        "referenceSphereOpdGrid",
+        "hitCount",
+        "referenceSphereRadiusMm",
+    ] {
+        assert_eq!(baseline[key], wrong[key], "{key}");
+        assert_eq!(baseline[key], serial[key], "parallel map {key}");
+    }
+    let mut invalid = input;
+    invalid["gridSize"] = json!(0);
+    assert!(opd_scalar::map(&invalid, Device::Cpu).is_err());
 }
 
 #[test]

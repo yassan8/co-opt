@@ -43,9 +43,13 @@ fn main() {
         window.background_throttling =
             Some(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
     }
+    let script = if std::env::var("COOPT_VERIFY_GPU").as_deref() == Ok("1") {
+        "../.tmp/desktop-verification/windows-gpu.js"
+    } else {
+        "../.tmp/desktop-verification/probe.js"
+    };
     let probe = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../.tmp/desktop-verification/probe.js"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(script),
     )
     .expect("run npm run verify:desktop to generate the probe");
 

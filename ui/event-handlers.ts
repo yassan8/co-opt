@@ -2768,6 +2768,20 @@ async function runDesktopNativeSpotRaytraceForPopup(payload: {
         wavelengthMode: payload?.wavelengthMode ? String(payload.wavelengthMode) : undefined,
     } as any;
 
+    if (isTauriRuntime()) {
+        const { nativeImageDiagram } = await import('../src/desktop/ipc/spot-diagram');
+        const diagram = await nativeImageDiagram(requestBody, payload?.wavelengthUm);
+        if (diagram) {
+            const elapsed = nowMs() - tStart;
+            return {
+                ...diagram,
+                airyRadiusUm: Number.isFinite(airyRadiusUm) ? airyRadiusUm : undefined,
+                timingMs: { raySeriesGeneration: 0, nativeInvoke: nowMs() - tInvokeStart,
+                    nativeTrace: diagram.traceMs, total: elapsed },
+            };
+        }
+    }
+
     const tSeriesStart = nowMs();
     const raySeries = await prepareSpotSeries({
         ...requestBody, wavelengthUm: payload?.wavelengthUm, onProgress: payload?.onProgress,

@@ -62,6 +62,7 @@ const keys = [
   'nextFrameCalls', 'nextFrameMs', 'onProgressCalls', 'onProgressMs',
   'cdBaselineReuses', 'kktRepeatedChiefBlocks', 'kktStrictSpotReuses',
   'rustSqpRecoveryDirections', 'rustSqpRecoveryAccepts', 'rustBoundedAlCalls',
+  'oxideAimBatches', 'oxideAimedRays', 'oxideTracedRays', 'oxideDifferentiatedRays', 'oxideOpdRays', 'cubeclOpdRays',
   'cubeclAimBatches', 'cubeclAimedRays', 'cubeclTracedRays', 'cubeclDifferentiatedRays',
   'nativeSpotRayonCalls','nativeSpotSerialCalls','nativeSpotTimed','nativeSpotPrepareMs','nativeSpotKernelMs','nativeSpotWaitMs',
   'rustGlobalProposals', 'globalTraces', 'globalUsableStarts', 'globalSelectedStarts',

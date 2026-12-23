@@ -22,7 +22,7 @@ In the Web app select Settings → View → Workspace layout → Phone layout. T
 
 ## Analyze and optimize
 
-The **Optimize** header and `OPT STATUS` show the compute device and CUDA usage for the current run. **Run details** lists the optimizer engines. All current optimization routes run on the CPU. Open **View → Render** if you want to follow the lens as it changes. Automatic updates refresh existing views without opening or focusing a render window.
+The **Optimize** header and `OPT STATUS` show the compute device and CUDA usage for the current run. **Run details** lists the optimizer engines. On Windows x64, **Settings → Calculations → Ray tracing engine** selects Native Rust + Rayon (default), CubeCL + CUDA, or cuda-oxide for eligible wavefront and spot calculations. The CPU handles the solver, reductions and fallback rays. See the [measured coverage and accuracy](documentation/architecture/native-validation.md#cuda-oxide-release). Open **View → Render** if you want to follow the lens as it changes. Automatic updates refresh existing views without opening or focusing a render window.
 
 | Goal | Try this |
 | --- | --- |

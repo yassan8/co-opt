@@ -101,6 +101,7 @@ export async function runWorkflow(job, options) {
         case 'surface':
         case 'inspect':
         case 'calculate':
+        case 'spot-rms':
         case 'wavefront-rms':
         case 'mtf': {
           data = await runSavedAnalysis({

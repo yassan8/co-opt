@@ -17,6 +17,11 @@ export const waveCondition = z.strictObject({
   referenceSphereRadiusMm: positive.optional(),
 });
 export const waveConditions = z.array(waveCondition).min(1).max(64);
+export const spotConditions = z.array(z.strictObject({
+  configurationId:id.optional(), field:z.int().min(1), wavelengthNm:positive,
+  pattern:z.enum(['annular','grid']).default('annular'),
+  rayCount:z.int().min(1).max(524288).default(1024), ringCount:z.int().min(1).max(64).optional(),
+}).refine(c=>c.pattern!=='grid' || c.ringCount===undefined,'ringCount applies only to annular spots')).min(1).max(64);
 export const mtfConditions = z.strictObject({
   configurations: z.array(z.strictObject({ id, focalLengthMm: positive })).min(1),
   frequenciesLpMm: z.array(z.number().nonnegative()).min(1),
@@ -121,6 +126,11 @@ export const savedOperations = Object.freeze({
     label: '保存設計の計算', tool: 'coopt_calculate', conditions: calculatorInput,
     example: { conditions: { name: 'paraxial', configurationId: 1 } },
     description: 'Run a named optical calculator. Inspect first. Object and surface indices are zero based, wavelengths in micrometres. angular-psf and angular-mtf use saved rays, mrad and cycles/mrad. psf and mtf require input arrays. Use analyze for a complete analysis from a saved lens.',
+  },
+  'spot-rms': {
+    label:'スポットRMS', tool:'coopt_spot_rms', conditions:spotConditions,
+    example:{conditions:[{configurationId:1,field:1,wavelengthNm:587.5618,pattern:'annular',rayCount:1024,ringCount:10}]},
+    description:'RMS spot radius in µm on the saved image plane using the physical stop. Inspect first. Field is 1-based. Choose annular or grid.',
   },
   'wavefront-rms': {
     label: '波面RMS', tool: 'coopt_wavefront_rms', conditions: waveConditions,

@@ -25,6 +25,9 @@ function caption(report:RunReport, t:Label) {
 
 function Timings({r,t}:{r:RunReport;t:Label}) {
   const c = r.counters;
+  const gpuAimed = (c.cubeclAimedRays || 0) + (c.oxideAimedRays || 0);
+  const gpuTraced = (c.cubeclTracedRays || 0) + (c.oxideTracedRays || 0) + (c.cubeclOpdRays || 0) + (c.oxideOpdRays || 0);
+  const gpuDiff = (c.cubeclDifferentiatedRays || 0) + (c.oxideDifferentiatedRays || 0);
   if (!c) return <p>{t('この計算経路からは時間内訳を受信していません。反復履歴をご覧ください。',
     'Timing details are unavailable on this route. See the iteration history.')}</p>;
   const stages:[string,number,number][] = [
@@ -118,12 +121,12 @@ function Timings({r,t}:{r:RunReport;t:Label}) {
       </>}
       {c.kktCollapsedPupils>0 && <><dt>{t('絞り径の数値限界で棄却','Collapsed pupils rejected')}</dt>
         <dd>{c.kktCollapsedPupils.toLocaleString()}</dd></>}
-      {c.cubeclAimedRays>0 && <><dt>{t('GPU照準の採用本数','GPU launches used')}</dt>
-        <dd>{c.cubeclAimedRays.toLocaleString()}</dd></>}
-      {c.cubeclTracedRays>0 && <><dt>{t('GPU追跡の採用本数','GPU traces used')}</dt>
-        <dd>{c.cubeclTracedRays.toLocaleString()}</dd></>}
-      {c.cubeclDifferentiatedRays>0 && <><dt>{t('GPUで微分した光線数','Rays differentiated on GPU')}</dt>
-        <dd>{c.cubeclDifferentiatedRays.toLocaleString()}</dd></>}
+      {gpuAimed>0 && <><dt>{t('GPU照準の採用本数','GPU launches used')}</dt>
+        <dd>{gpuAimed.toLocaleString()}</dd></>}
+      {gpuTraced>0 && <><dt>{t('GPU追跡の採用本数','GPU traces used')}</dt>
+        <dd>{gpuTraced.toLocaleString()}</dd></>}
+      {gpuDiff>0 && <><dt>{t('GPUで微分した光線数','Rays differentiated on GPU')}</dt>
+        <dd>{gpuDiff.toLocaleString()}</dd></>}
       {c.rustSqpRecoveryDirections>0 && <><dt>{t('再探索 採択／試行','Recovery accepted/tried')}</dt>
         <dd>{c.rustSqpRecoveryAccepts} / {c.rustSqpRecoveryDirections}</dd></>}
       {c.rustGlobalProposals>0 && <><dt>{t('開始点 有効／追跡／生成','Starts usable/traced/proposed')}</dt>

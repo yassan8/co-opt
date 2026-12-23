@@ -8,7 +8,7 @@ export function checkNativeCli(cwd, launch) {
   const exe = readFileSync(join(cwd,'runtime/co-opt-engine.exe'));
   assert.equal(exe.readUInt16LE(exe.readUInt32LE(0x3c)+4),0x8664);
   const legal = readFileSync(join(cwd,'legal/native-rust.txt'),'utf8');
-  for (const text of ['co-opt CLI','rayon  ','cubecl-llvm  ','cudarc  ','LLVM 23.1.0']) {
+  for (const text of ['co-opt CLI','rayon  ','cubecl-llvm  ','cudarc  ','LLVM 23.1.0','NVIDIA CUDA Rust','cuda-oxide','THIRD PARTY NOTICES']) {
     assert.ok(legal.includes(text),text);
   }
   const model = ['--model','examples/native-triplet.json'];
@@ -23,8 +23,8 @@ export function checkNativeCli(cwd, launch) {
   assert.equal(control.execution.nativeRust,false);
   assert.ok(Math.abs(control.results[24].rms.value-1.83953693440852)<1e-8);
   const cpu = ['--engine','native','--threads','2'];
-  let deviceReady = false;
-  for (const engine of ['native','cuda']) {
+  const ready = new Set();
+  for (const engine of ['native','cuda','cuda-oxide']) {
     const {results,execution:e} = JSON.parse(launch(...wave,'--engine',engine,'--threads','2'));
     assert.equal(e.nativeRust,true);
     assert.equal(e.gpuCompiled,true);
@@ -34,11 +34,12 @@ export function checkNativeCli(cwd, launch) {
     assert.equal(e.wavefront.nativeFields,25);
     assert.equal(e.wavefront.wasmFields,0);
     assert.ok(e.wavefront.maxBatch>1);
-    assert.equal(e.cubecl,e.cuda);
+    assert.equal(e.cubecl,e.cuda && engine==='cuda');
+    assert.equal(e.cudaOxide,e.cuda && engine==='cuda-oxide');
     assert.equal(e.cuda,e.wavefront.cudaRays>0);
     if (engine==='native') assert.equal(e.cuda,false);
-    if (engine==='cuda') deviceReady = e.cuda;
-    if (engine==='cuda' && !e.cuda) {
+    if (e.cuda) ready.add(engine);
+    if (engine!=='native' && !e.cuda) {
       assert.equal(e.fallbacks['cuda-unavailable-or-failed'],25,
         'Hosted runners without a driver must compute the same fields on CPU.');
     }
@@ -53,7 +54,8 @@ export function checkNativeCli(cwd, launch) {
     });
     console.log(engine,e.engine,e.wavefront,e.fallbacks);
   }
-  checkLongRadiusWavefront(cwd, launch, deviceReady);
+  checkLongRadiusWavefront(cwd, launch, ready);
+  checkNativeSpots(launch,model,ready);
   const header = launch(...wave,...cpu,'--format','csv').split('\n')[0];
   assert.match(header,/rayonWorkersObserved,accelerator,cudaRays,cpuRetriedRays,fallback/);
   const optimized=JSON.parse(launch('optimize',...model,'--conditions','examples/native-optimize.json',...cpu));
@@ -74,7 +76,7 @@ export function checkNativeCli(cwd, launch) {
 // Independent regression for cancellation in the sphere intersection seed.
 // Weakly curved plates stress R² subtraction even with a short optical path.
 // Construct the model in the extracted test folder. No user designs required.
-function checkLongRadiusWavefront(cwd, launch, deviceReady) {
+function checkLongRadiusWavefront(cwd, launch, ready) {
   const design = JSON.parse(readFileSync(join(cwd, 'examples/native-triplet.json'), 'utf8'));
   const config = design.configurations.configurations[0];
   config.name = 'Long-radius regression';
@@ -119,26 +121,51 @@ function checkLongRadiusWavefront(cwd, launch, deviceReady) {
   const reference = JSON.parse(launch(...cmd, '--engine', 'wasm')).results;
   assert.deepEqual(reference.map(x => x.samples.valid), [3209, 3207, 3207, 3203, 3199]);
   assert.ok(Math.abs(reference[4].rms.value - 1.5238429332561374) < 1e-8);
-  const {results, execution} = JSON.parse(launch(...cmd, '--engine', 'cuda', '--threads', '2'));
-  assert.equal(results.length, wave.length);
-  assert.equal(execution.wavefront.nativeFields, wave.length);
-  assert.equal(execution.fallbacks['cuda-cpu-check-failed'], undefined,
-    'CPU rejected GPU samples on a long-radius spherical stack');
-  if (deviceReady || execution.cuda || process.env.COOPT_TEST_REQUIRE_CUDA === '1') {
-    assert.equal(execution.wavefront.cudaFields, wave.length);
-    assert.ok(execution.wavefront.cudaRays > 15000, 'Expected the bundle to reach CUDA');
-    assert.equal(execution.wavefront.cudaRays + execution.wavefront.cpuRetriedRays,
-      reference.reduce((sum, r) => sum + r.samples.requested, 0));
-    assert.deepEqual(execution.fallbacks, {});
-  } else {
-    assert.equal(execution.fallbacks['cuda-unavailable-or-failed'], wave.length);
+  for (const engine of ['cuda','cuda-oxide']) {
+    const {results, execution} = JSON.parse(launch(...cmd, '--engine', engine, '--threads', '2'));
+    assert.equal(results.length, wave.length);
+    assert.equal(execution.wavefront.nativeFields, wave.length);
+    assert.equal(execution.fallbacks['cuda-cpu-check-failed'], undefined,
+      'CPU rejected GPU samples on a long-radius spherical stack');
+    if (ready.has(engine) || execution.cuda || process.env.COOPT_TEST_REQUIRE_CUDA === '1') {
+      assert.equal(execution.wavefront.cudaFields, wave.length);
+      assert.ok(execution.wavefront.cudaRays > 15000, 'Expected the bundle to reach CUDA');
+      assert.equal(execution.wavefront.cudaRays + execution.wavefront.cpuRetriedRays,
+        reference.reduce((sum, r) => sum + r.samples.requested, 0));
+      assert.deepEqual(execution.fallbacks, {});
+    } else {
+      assert.equal(execution.fallbacks['cuda-unavailable-or-failed'], wave.length);
+    }
+    results.forEach((r, i) => {
+      assert.equal(r.conditions.field, i + 1);
+      assert.deepEqual(r.samples, reference[i].samples);
+      assert.ok(Math.abs(r.rms.value - reference[i].rms.value) < 1e-8);
+      assert.ok(Math.abs(r.conditions.referenceSphere.radiusMm -
+        reference[i].conditions.referenceSphere.radiusMm) < 1e-8);
+    });
+    console.log('Long-radius spherical stack passed',engine, execution.wavefront, execution.fallbacks);
   }
-  results.forEach((r, i) => {
-    assert.equal(r.conditions.field, i + 1);
-    assert.deepEqual(r.samples, reference[i].samples);
-    assert.ok(Math.abs(r.rms.value - reference[i].rms.value) < 1e-8);
-    assert.ok(Math.abs(r.conditions.referenceSphere.radiusMm -
-      reference[i].conditions.referenceSphere.radiusMm) < 1e-8);
-  });
-  console.log('Long-radius spherical stack passed', execution.wavefront, execution.fallbacks);
+}
+
+function checkNativeSpots(launch, model, ready) {
+  const args=['spot-rms',...model,'--conditions','examples/native-spot.json'];
+  const baseline=JSON.parse(launch(...args,'--engine','wasm')).results;
+  assert.equal(baseline.length,4);
+  for(const engine of ['native','cuda','cuda-oxide']) {
+    const {results,execution:e}=JSON.parse(launch(...args,'--engine',engine,'--threads','2'));
+    assert.equal(e.nativeRust,true);
+    assert.equal(e.spots.fields,baseline.length);
+    assert.equal(e.cudaOxide,e.cuda && engine==='cuda-oxide');
+    assert.equal(e.cubecl,e.cuda && engine==='cuda');
+    if(ready.has(engine) || (engine!=='native' && process.env.COOPT_TEST_REQUIRE_CUDA==='1')) {
+      assert.ok(e.spots.cudaTracedRays>0,'Expected spot traces on '+engine);
+    } else if (!e.cuda && engine!=='native') assert.ok(e.fallbacks['spot-cpu']>0);
+    assert.equal(results.length,baseline.length);
+    results.forEach((r,i)=>{
+      assert.equal(r.rms.unit,'µm');
+      assert.deepEqual(r.samples,baseline[i].samples);
+      assert.ok(r.samples.valid>0 && Math.abs(r.rms.value-baseline[i].rms.value)<1e-6);
+    });
+  }
+  assert.match(launch(...args,'--format','csv'),/rmsUm,validSamples,totalSamples/);
 }

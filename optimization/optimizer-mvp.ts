@@ -7947,12 +7947,13 @@ export async function runOptimizationMVP(options = {}) {
   // field, so no optical result survives a variable change or a restart.
   const openSpotPool = (seeds: Map<string, {x:number;y:number}>) => {
     const nativeSpotHost = hasOpticalHost() || !!cliKernel();
-    const observed = (workers:number, result:{gpuAimedRays:number;gpuTracedRays?:number;gpuDifferentiatedRays?:number;prepareMs:number;kernelMs:number;waitMs:number}) => {
+    const observed = (workers:number, result:{accelerator?:string;gpuAimedRays:number;gpuTracedRays?:number;gpuDifferentiatedRays?:number;prepareMs:number;kernelMs:number;waitMs:number}) => {
       if (result.gpuAimedRays) {
-        bumpOptimizerProfileCount('cubeclAimBatches');
-        bumpOptimizerProfileCount('cubeclAimedRays',result.gpuAimedRays);
-        if (result.gpuTracedRays) bumpOptimizerProfileCount('cubeclTracedRays',result.gpuTracedRays);
-        if (result.gpuDifferentiatedRays) bumpOptimizerProfileCount('cubeclDifferentiatedRays',result.gpuDifferentiatedRays);
+        const device=result.accelerator==='cuda-oxide'?'oxide':'cubecl';
+        bumpOptimizerProfileCount(device+'AimBatches');
+        bumpOptimizerProfileCount(device+'AimedRays',result.gpuAimedRays);
+        if (result.gpuTracedRays) bumpOptimizerProfileCount(device+'TracedRays',result.gpuTracedRays);
+        if (result.gpuDifferentiatedRays) bumpOptimizerProfileCount(device+'DifferentiatedRays',result.gpuDifferentiatedRays);
       }
       if (result.kernelMs >= COOPT_OPTIMIZER_UI_YIELD_MIN_INTERVAL_MS) lastNativeSpotResponseAt = nowMs();
       bumpOptimizerProfileCount('nativeSpotPrepareMs', result.prepareMs);

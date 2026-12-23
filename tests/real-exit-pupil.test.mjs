@@ -29,7 +29,18 @@ function input(field=3,wavelength=.5875618) {
   return zernikeRequest(primaryTraceRows(c),c.source,c.object,field-1,wavelength,32,c.systemData);
 }
 
+// Exercise first-use field preparation before explicitly loading the module.
+const coldImage=input();
+Object.assign(coldImage.objectRows[2],{position:'ImageHeight',yHeightAngle:8});
+const coldField=await prepareOpdInput(coldImage);
 const rust=await preloadRustRayTracingWasm();
+test('first real-pupil height solve uses the Rust pair solver before caching angles',async()=>{
+  const row=coldField.request.objectRows[2];
+  assert.equal(row.__cooptImageHeightSolve.solver,'rust-pair');
+  const warm=await prepareOpdInput(coldImage);
+  assert.deepEqual(warm.request.objectRows[2],row);
+  near(row.__cooptImageHeightSolve.hit.y,8,2e-6);
+});
 function map(request) {
   const m=rust.run_native_opd_map_wasm_json(JSON.stringify(request));
   return typeof m==='string'?JSON.parse(m):m;

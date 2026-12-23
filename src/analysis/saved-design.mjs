@@ -1,4 +1,4 @@
-import { waveConditions, mtfConditions } from './operation-schema.mjs';
+import { waveConditions, spotConditions, mtfConditions } from './operation-schema.mjs';
 import { surfaceAction } from './operation-schema.mjs';
 import { openSurfaceProject, isSurfaceModel, checkSurfaceRow, assertSurfaceReader } from './surface-contract.mjs';
 import { primaryTraceRows } from '../../data/optical-subsystems.ts';
@@ -33,6 +33,12 @@ export async function runSavedAnalysis({ op, model, conditions }, identity = {},
     guard(conditions?.configurationId);
     const { runSavedCalculator } = await import('./saved-calculator.mjs');
     return runSavedCalculator(model, conditions, identity, options.signal);
+  }
+  if (op === 'spot-rms') {
+    const entries=spotConditions.parse(Array.isArray(conditions)?conditions:[conditions]);
+    for (const c of entries) guard(c.configurationId);
+    const {savedSpots}=await import('./saved-spots.mjs');
+    return savedSpots(model,entries,identity,options);
   }
   if (op === 'wavefront-rms') {
     const entries = waveConditions.parse(Array.isArray(conditions) ? conditions : [conditions]);

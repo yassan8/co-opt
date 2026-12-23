@@ -10077,7 +10077,7 @@ fn run_native_opd_map_value_with_rows(
     shared_packed_meta: Option<&PackedMeta>,
     psf_grid: Option<&mut PsfPupil>,
 ) -> Result<Value, String> {
-    run_opd_internal(req, normalized_optical_rows, shared_packed_meta, psf_grid, None)
+    run_opd_internal(req, normalized_optical_rows, shared_packed_meta, psf_grid, None, None)
 }
 
 fn run_opd_internal(
@@ -10086,6 +10086,7 @@ fn run_opd_internal(
     shared_packed_meta: Option<&PackedMeta>,
     psf_grid: Option<&mut PsfPupil>,
     scalar: Option<&ScalarJob<'_>>,
+    map_job: Option<&ScalarJob<'_>>,
 ) -> Result<Value, String> {
     let req_obj = req
         .as_object()
@@ -13083,7 +13084,19 @@ fn run_opd_internal(
     let mut entrance_coordinate_x_grid = vec![vec![None::<f64>; grid_size]; grid_size];
     let mut entrance_coordinate_y_grid = vec![vec![None::<f64>; grid_size]; grid_size];
 
+    #[cfg(feature = "native-rayon")]
+    let mut device_map = map_job.map(opd_scalar::MapStrip::new);
+    #[cfg(not(feature = "native-rayon"))]
+    let _ = map_job;
     for y in 0..grid_size {
+        #[cfg(feature = "native-rayon")]
+        let mut device_row = if let Some(gpu) = &mut device_map {
+            let records = gpu.row(y, grid_size, pupil_grid_sampling == "cell-centered",
+                packed_target, target_surface_index, first_optical_surface_index, stop_surface_index,
+                object_space_n, |u,v| build_marginal_ray(u,v,effective_sampling_radius,
+                    sample_ray_launch_origin.unwrap_or(effective_emission_origin)))?;
+            Some(records.into_iter().peekable())
+        } else { None };
         for x in 0..grid_size {
             let u = if pupil_grid_sampling == "cell-centered" {
                 -1.0 + (2.0 * x as f64 + 1.0) / grid_size as f64
@@ -13103,36 +13116,48 @@ fn run_opd_internal(
             if !r2.is_finite() || (transfer_box.is_none() && r2>1.0+1e-9) { continue; }
             sample_count+=1;
             pupil_mask_grid[y][x]=Some(false);
-            let ray = if let Some((offset,radii))=transfer_box {
-                let mut ray=chief_start_dir;
-                for k in 0..3 {ray[k]+=infinite_u_axis[k]*(offset[0]+u*radii[0])+infinite_v_axis[k]*(offset[1]+v*radii[1]);}
-                ray
-            }else{
-                let Some(ray)=build_marginal_ray(u,v,effective_sampling_radius,
-                    sample_ray_launch_origin.unwrap_or(effective_emission_origin)) else {continue;};
-                ray
+            #[cfg(feature = "native-rayon")]
+            let checked = if let Some(row) = &mut device_row {
+                let Some((_,ray,hit,states)) = row.next_if(|entry| entry.0==x) else { continue; };
+                Some((ray,hit,states))
+            } else { None };
+            #[cfg(not(feature = "native-rayon"))]
+            let checked = None;
+            let (ray, target_hit, trace_checkpoints) = if let Some(result) = checked {
+                result
+            } else {
+                let ray = if let Some((offset,radii))=transfer_box {
+                    let mut ray=chief_start_dir;
+                    for k in 0..3 {ray[k]+=infinite_u_axis[k]*(offset[0]+u*radii[0])+infinite_v_axis[k]*(offset[1]+v*radii[1]);}
+                    ray
+                }else{
+                    let Some(ray)=build_marginal_ray(u,v,effective_sampling_radius,
+                        sample_ray_launch_origin.unwrap_or(effective_emission_origin)) else {continue;};
+                    ray
+                };
+                let mut trace_checkpoints = OpdTraceCheckpoints::new(
+                    first_optical_surface_index,
+                    Some(stop_surface_index),
+                    target_surface_index.checked_sub(1),
+                );
+                let target_hit = trace_single_ray_hit_point_with_meta_core_impl(
+                    &ray,
+                    target_surface_index,
+                    object_space_n,
+                    &packed_target.row_meta,
+                    &packed_target.row_params,
+                    &packed_target.row_origins,
+                    &packed_target.row_inv_rots,
+                    &packed_target.row_rots,
+                    packed_target.row_count,
+                    Some(&mut trace_checkpoints),
+                );
+                (ray, target_hit, trace_checkpoints)
             };
             if let Some((cx,cy)) = entrance_coordinates(&ray) {
                 entrance_coordinate_x_grid[y][x] = Some(cx);
                 entrance_coordinate_y_grid[y][x] = Some(cy);
             }
-            let mut trace_checkpoints = OpdTraceCheckpoints::new(
-                first_optical_surface_index,
-                Some(stop_surface_index),
-                target_surface_index.checked_sub(1),
-            );
-            let target_hit = trace_single_ray_hit_point_with_meta_core_impl(
-                &ray,
-                target_surface_index,
-                object_space_n,
-                &packed_target.row_meta,
-                &packed_target.row_params,
-                &packed_target.row_origins,
-                &packed_target.row_inv_rots,
-                &packed_target.row_rots,
-                packed_target.row_count,
-                Some(&mut trace_checkpoints),
-            );
             if (target_hit[0] - 1.0).abs() > f64::EPSILON {
                 continue;
             }
@@ -14070,7 +14095,7 @@ pub fn run_opd_scalar_wasm_json(req_json: String) -> Result<KernelValue, KernelE
     let req: Value = serde_json::from_str(&req_json)
         .map_err(|e| wire::error(&format!("invalid request json: {}", e)))?;
     opd_scalar::validate(&req).map_err(|message| wire::error(&message))?;
-    let response = run_opd_internal(&req, None, None, None, Some(&()))
+    let response = run_opd_internal(&req, None, None, None, Some(&()), None)
         .map_err(|message| wire::error(&message))?;
     wire::object(&response)
 }

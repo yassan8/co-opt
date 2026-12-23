@@ -59,7 +59,9 @@ await build({
 
 const requested = process.env.COOPT_GPU;
 const expectedGpu = requested==='cufft' ? 'cuda-cufft' : requested==='cubecl' ? 'cubecl-cuda' : undefined;
-const features = expectedGpu || process.env.COOPT_BUNDLE_GPU==='1' ? 'tauri/custom-protocol,cuda,cubecl-cuda' : 'tauri/custom-protocol';
+const rayBackend = ['cubecl','cuda-oxide'].includes(requested) ? requested : 'cpu';
+const gpuBuild = Boolean(expectedGpu || requested==='cuda-oxide' || process.env.COOPT_BUNDLE_GPU==='1');
+const features = gpuBuild ? 'tauri/custom-protocol,cuda,cubecl-cuda,cuda-oxide' : 'tauri/custom-protocol';
 const cargo = spawnSync('cargo', [
   'build', '--release', '--locked', '--manifest-path', 'src-tauri/Cargo.toml',
   '--features', features, '--example', 'verify_desktop',
@@ -167,28 +169,31 @@ assert.equal(optimizer.device, hasGpuAim?'CPU+GPU':'CPU');
 assert.equal(optimizer.cuda, String(hasGpuAim));
 assert.equal(optimizer.profile.device, optimizer.device);
 assert.equal(optimizer.profile.cudaUsed, hasGpuAim);
-assert.equal(optimizer.profile.cubeclUsed, hasGpuAim);
+assert.equal(optimizer.profile.cubeclUsed, hasGpuAim && rayBackend==='cubecl');
+assert.equal(optimizer.profile.cudaOxideUsed, hasGpuAim && rayBackend==='cuda-oxide');
 // Batches report the furthest stage that actually consumed GPU results.
-const cudaStages = new Set(optimizer.execution.steps.filter(s=>s.accelerator==='cubecl-cuda').map(s=>s.stage));
+const cudaStages = new Set(optimizer.execution.steps.filter(s=>s.accelerator===(rayBackend==='cuda-oxide' ? 'cuda-oxide' : 'cubecl-cuda')).map(s=>s.stage));
 const {gpuAimedRays, gpuTracedRays, gpuDifferentiatedRays} = optimizer.profile;
 assert.ok([gpuAimedRays,gpuTracedRays,gpuDifferentiatedRays].every(v=>Number.isSafeInteger(v) && v>=0));
 assert.ok(gpuAimedRays>=gpuTracedRays && gpuTracedRays>=gpuDifferentiatedRays);
 assert.equal(cudaStages.has('Spot derivatives'),gpuDifferentiatedRays>0);
 assert.equal(cudaStages.has('Spot tracing') || cudaStages.has('Spot derivatives'),gpuTracedRays>0);
 assert.equal(cudaStages.has('Pupil aiming') || gpuTracedRays>0,hasGpuAim);
-if (win && (expectedGpu || process.env.COOPT_BUNDLE_GPU==='1')) {
-  assert.equal(optimizer.gpuToggle, expectedGpu==='cubecl-cuda');
+if (win && gpuBuild) {
+  assert.equal(optimizer.rayBackend,rayBackend);
+  assert.deepEqual(optimizer.rayChoices,['cpu','cubecl','cuda-oxide']);
   assert.equal(optimizer.gpuCount, String(gpuAimedRays));
   assert.equal(optimizer.gpuTraced, String(gpuTracedRays));
   assert.equal(optimizer.gpuDifferentiated, String(gpuDifferentiatedRays));
 } else {
-  assert.equal(optimizer.gpuToggle, null);
+  assert.equal(optimizer.rayBackend, null);
+  assert.deepEqual(optimizer.rayChoices,[]);
   assert.equal(optimizer.gpuCount, null);
   assert.equal(optimizer.gpuTraced, null);
   assert.equal(optimizer.gpuDifferentiated, null);
 }
-if(expectedGpu!=='cubecl-cuda')assert.equal(hasGpuAim,false);
-if(full&&expectedGpu==='cubecl-cuda') {
+if(rayBackend==='cpu')assert.equal(hasGpuAim,false);
+if(full&&rayBackend!=='cpu') {
   assert.ok(hasGpuAim,'No stop launches were accepted from CUDA');
   assert.ok(gpuDifferentiatedRays>0,'No CUDA spot sensitivities were used by Cooke KKT-SQP');
 }

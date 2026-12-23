@@ -139,6 +139,7 @@ import type {
 import type { InvokeRequestEnvelope } from "../../shared/contracts/ipc";
 import { isTauriRuntime } from "../runtime";
 import { hasOpticalHost, invokeOptics } from "./optical-invoke";
+import { desktopRayBackend, desktopScalarHost, rayArguments, type RayPreference } from './ray-backend';
 import { webScalarOpd } from './opd-rms-pool';
 import { asphericSag } from "../../../raytracing/core/ray-tracing.ts";
 import { calculateFocalLength, enrichRowsWithResolvedRindex, getRefractiveIndex } from "../../../raytracing/core/ray-paraxial.ts";
@@ -1950,7 +1951,7 @@ async function runSpotWasmWorkerJobs(jobs: any[], completed: Set<Worker>): Promi
  * retries the original evaluation and must not count a failed dispatch. */
 export async function runOptimizerSpotKernel(
   job: import('../../../optimization/optimizer-spot-pool.ts').SpotJob,
-  gpuAiming?:boolean,
+  gpuAiming?:RayPreference,
 ) {
   const execution = currentExecution();
   const [{prepareSpotLaunch,spotStride}, renderer, trace] = await Promise.all([
@@ -1962,8 +1963,8 @@ export async function runOptimizerSpotKernel(
   const {p,fields}=prepareSpotLaunch(job,renderer,trace);
   const prepared=performance.now();
   const result = await invokeOptics<{values:number[]; backend:string; rayonWorkersObserved:number; jobs:number;
-    accelerator?:'cubecl-cuda'; gpuAimedRays?:number; kernelMs:number}>(
-    'run_optimizer_spot_kernel', {gpuAiming, request:{
+    accelerator?:'cubecl-cuda'|'cuda-oxide'; gpuAimedRays?:number; kernelMs:number}>(
+    'run_optimizer_spot_kernel', {...rayArguments(gpuAiming), request:{
       grid:job.pattern==='grid', count:job.count, rings:job.rings, stop:p.stop, stopOnly:p.stopOnly,
       wavelength:job.wavelength, keys:job.gradientKeys??[], fields:Array.from(fields), meta:Array.from(p.rowMeta),
       params:Array.from(p.rowParams), positions:Array.from(p.rowOrigins),
@@ -1976,13 +1977,13 @@ export async function runOptimizerSpotKernel(
   }
   const gpuAimedRays=result.gpuAimedRays??0;
   if (!Number.isSafeInteger(gpuAimedRays) || gpuAimedRays<0 || gpuAimedRays>result.jobs*job.count
-     || (gpuAimedRays>0)!==(result.accelerator==='cubecl-cuda')) throw Error('Invalid stop aiming receipt');
+     || (gpuAimedRays>0)!==(result.accelerator==='cubecl-cuda' || result.accelerator==='cuda-oxide')) throw Error('Invalid stop aiming receipt');
   if (gpuAimedRays) execution?.response('Pupil aiming', {backend:result.backend, accelerator:result.accelerator});
   // The launch may use the GPU. The physical trace and signed derivatives remain on the CPU.
   execution?.response(job.gradientKeys?.length ? 'Spot derivatives' : 'Spot tracing',
     {backend:result.backend,rayonWorkersObserved:result.rayonWorkersObserved});
   const kernelMs=Number.isFinite(result.kernelMs)?result.kernelMs:0;
-  return {metrics: Float64Array.from(result.values), workers: result.rayonWorkersObserved, gpuAimedRays,
+  return {metrics: Float64Array.from(result.values), workers: result.rayonWorkersObserved, gpuAimedRays, accelerator:result.accelerator,
     prepareMs:prepared-started, kernelMs, waitMs:Math.max(0,performance.now()-prepared-kernelMs)};
 }
 
@@ -2450,7 +2451,9 @@ export async function runNativeSpotRaytrace(
       message: `Computed via ${opticalRuntimeLabel()} spot raytrace API`,
     };
   }
-  return invokeCommand<NativeSpotRaytraceRequest, NativeSpotRaytraceResponse>("run_native_spot_raytrace", normalizedPayload);
+  return invokeCommand<NativeSpotRaytraceRequest, NativeSpotRaytraceResponse>("run_native_spot_raytrace", {
+    ...normalizedPayload, rayBackend: await desktopRayBackend(),
+  });
 }
 
 export async function runNativeSphericalAberration(
@@ -3473,6 +3476,10 @@ export async function prepareOpdInput(payload: NativeOpdMapRequest, spectralPsf 
   // An inverse solve seeded from the previously visited edge of a field can
   // select a different branch, even when the two spectra are otherwise equal.
   const fieldRows = spectralPsf || afocal || realPupil ? (referenceRows ?? traceRows) : opticalSystemRows;
+  // A cold CLI used to cache approximate field angles before the Rust pair
+  // solver was ready. The resulting reference sphere differed from Desktop
+  // on every backend. Resolve the input with the same solver from field one.
+  if (realPupil && inputObjectRows.some(isImageHeightNativeObjectRow)) await prepareRayKernels();
   objectRows = await normalizeTransverseObjectRowsForImageHeight(
     fieldRows, sourceRows, inputObjectRows, spectralPsf || afocal || realPupil ? referenceWavelength : wavelengthUm,
     { preferParaxialImageHeight: false, independentField: spectralPsf || afocal || realPupil, executionOwner },
@@ -3679,18 +3686,27 @@ export async function runNativeOpdMap(
     const { objectIndex, wavelengthUm, gridSize, surfaceIndex:targetSurface,
       chiefRayMode:requestedChiefRayMode, pupilNormalizationMode, referenceMode,
       exitPupilReferencePointMode:requestedExitPupilReferencePointMode } = request;
-    const { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
-    const rust = await preloadRustRayTracingWasm();
-    const runNativeWasm = (rust as any)?.run_native_opd_map_wasm_json;
-    if (typeof runNativeWasm !== "function") {
-      const initError = String(getRustRayTracingWasmInitError?.() || "").trim();
-      throw new Error(
-        "runNativeOpdMap(web): Rust-WASM OPD API is unavailable. "
-        + `Reason=${initError || "missing export run_native_opd_map_wasm_json"}`,
-      );
+    const rayBackend=await desktopRayBackend();
+    let wasmOut: any;
+    if (rayBackend && request.gridSize>=17 && request.gridSize<=2049 &&
+        ['pistonTiltRemoved','raw'].includes(request.opdDisplayMode) &&
+        ['exit-pupil','real-exit-pupil','afocal-image-space','image-sphere','optalix-direct'].includes(referenceMode) &&
+        !('pupilTransfer' in request) && !('angularAnalysis' in request)) {
+      wasmOut=await observeNative('run_opd_device_map',invokeOptics('run_opd_device_map',{request,rayBackend}));
+    } else {
+      const { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
+      const rust = await preloadRustRayTracingWasm();
+      const runNativeWasm = (rust as any)?.run_native_opd_map_wasm_json;
+      if (typeof runNativeWasm !== "function") {
+        const initError = String(getRustRayTracingWasmInitError?.() || "").trim();
+        throw new Error(
+          "runNativeOpdMap(web): Rust-WASM OPD API is unavailable. "
+          + `Reason=${initError || "missing export run_native_opd_map_wasm_json"}`,
+        );
+      }
+      const wasmOutRaw = runNativeWasm(JSON.stringify(request));
+      wasmOut = (typeof wasmOutRaw === "string") ? JSON.parse(wasmOutRaw) : wasmOutRaw;
     }
-    const wasmOutRaw = runNativeWasm(JSON.stringify(request));
-    const wasmOut = (typeof wasmOutRaw === "string") ? JSON.parse(wasmOutRaw) : wasmOutRaw;
     if (referenceMode === "afocal-image-space" && !wasmOut?.afocalPlane) throw new Error("Afocal reference plane unavailable. Check the calculation engine version.");
     if (referenceMode === "real-exit-pupil" &&
         (wasmOut?.referenceMode !== referenceMode || !Number.isFinite(wasmOut?.exitPupil?.positionFromLastSurfaceMm)
@@ -3710,6 +3726,9 @@ export async function runNativeOpdMap(
 
     return scaleToReferenceWavelength(clampIdealParaxialNativeOpdResponse(opticalSystemRows, {
       backend: String(wasmOut?.backend || kernelBackend('-native-api')),
+      ...(wasmOut.accelerator && {accelerator:wasmOut.accelerator,cudaRays:wasmOut.cudaRays}),
+      ...(wasmOut.fallback && {fallback:wasmOut.fallback}),
+      ...(wasmOut.rayonWorkersObserved && {rayonWorkersObserved:wasmOut.rayonWorkersObserved}),
       chiefReferenceMode: String(wasmOut?.chiefReferenceMode || ""),
       chiefRayLaunchOrigin: wasmOut?.chiefRayLaunchOrigin && typeof wasmOut.chiefRayLaunchOrigin === "object"
         ? normalizeNativePoint(wasmOut.chiefRayLaunchOrigin)
@@ -3962,7 +3981,9 @@ export async function runNativeOpdMap(
       message: String(wasmOut?.message || "Computed via Rust-WASM native OPD API"),
     } as NativeOpdMapResponse));
   }
-  const nativeResponse = await invokeCommand<NativeOpdMapRequest, NativeOpdMapResponse>("run_native_opd_map", normalizedPayload);
+  const nativeResponse = await invokeCommand<NativeOpdMapRequest, NativeOpdMapResponse>("run_native_opd_map", {
+    ...normalizedPayload, rayBackend: await desktopRayBackend(),
+  });
   return scaleToReferenceWavelength(clampIdealParaxialNativeOpdResponse(
     Array.isArray(normalizedPayload?.opticalSystemRows) ? normalizedPayload.opticalSystemRows : [],
     nativeResponse,
@@ -3984,8 +4005,9 @@ export async function runNativeOpdRmsWaves(
       : pickImageSurfaceIndexNativeLike(Array.isArray((payload as any)?.opticalSystemRows) ? (payload as any).opticalSystemRows : []),
   } as NativeOpdRmsWavesRequest;
   payload = normalizedPayload;
-  // Only merit operands may omit the full pupil maps. Keep the public API,
-  // desktop bridge and CLI packet protocol unchanged.
+  // Only merit operands may omit the full pupil maps. Reuse the validated
+  // native scalar batch on Desktop without touching CLI or browser dispatch.
+  if (operand?.scalarOnly && !scalarHost && hasOpticalHost()) scalarHost=await desktopScalarHost();
   const web = operand?.scalarOnly && !scalarHost && !hasOpticalHost() && typeof window !== 'undefined'
     && !!(await prepareRayKernels())?.run_opd_scalar_wasm_json;
   const scalar = scalarHost
@@ -4236,6 +4258,9 @@ export async function runNativeOpdRmsWaves(
       ...(directScalar ? {webWorkersObserved:wasmOut.webWorkersObserved, rayonWorkersObserved:wasmOut.rayonWorkers, accelerator:wasmOut.accelerator,
         fallback:wasmOut.fallback,cudaRays:wasmOut.cudaRays,cpuRetriedRays:wasmOut.cpuRetriedRays} : {}),
       backend: String(wasmOut?.backend || kernelBackend('-native-api')),
+      ...(wasmOut.accelerator && {accelerator:wasmOut.accelerator,cudaRays:wasmOut.cudaRays}),
+      ...(wasmOut.fallback && {fallback:wasmOut.fallback}),
+      ...(wasmOut.rayonWorkersObserved && {rayonWorkersObserved:wasmOut.rayonWorkersObserved}),
       chiefReferenceMode: String(wasmOut?.chiefReferenceMode || ""),
       chiefRayLaunchOrigin: wasmOut?.chiefRayLaunchOrigin && typeof wasmOut.chiefRayLaunchOrigin === "object"
         ? normalizeNativePoint(wasmOut.chiefRayLaunchOrigin)

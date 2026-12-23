@@ -16,7 +16,7 @@ const isPrimarySourceRow = (raw: any): boolean => {
     const s = String(raw ?? '').trim().toLowerCase();
     return s === '1' || s === 'true' || s === 'yes' || s.includes('primary');
 };
-const toSpotObjectLabel = (obj: any, index: number): string => {
+export const toSpotObjectLabel = (obj: any, index: number): string => {
     const id = String(obj?.id ?? '').trim();
     if (id) return id;
     const name = String(obj?.name ?? '').trim();
@@ -24,7 +24,7 @@ const toSpotObjectLabel = (obj: any, index: number): string => {
     const pos = String(obj?.position ?? obj?.object ?? '').trim();
     return pos ? (`Object ${index + 1} (${pos})`) : (`Object ${index + 1}`);
 };
-const collectSpotWavelengths = (rows: any[], modeRaw: string | undefined, explicitWavelengthUm?: number): Array<{ wavelengthUm: number; label: string; color: string; isPrimary: boolean }> => {
+export const collectSpotWavelengths = (rows: any[], modeRaw: string | undefined, explicitWavelengthUm?: number): Array<{ wavelengthUm: number; label: string; color: string; isPrimary: boolean }> => {
     const mode = String(modeRaw || 'all').trim().toLowerCase() === 'primary' ? 'primary' : 'all';
     const palette = ['#2563eb', '#dc2626', '#16a34a', '#7c3aed', '#ea580c', '#0891b2', '#4f46e5', '#0f766e'];
     if (Number.isFinite(Number(explicitWavelengthUm)) && Number(explicitWavelengthUm) > 0) {

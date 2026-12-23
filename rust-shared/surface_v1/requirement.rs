@@ -95,6 +95,8 @@ fn compile(v: &Value) -> Result<(Book, Spot)> {
         offsets,
         radius,
         #[cfg(feature = "native-rayon")]
+        diagram: false,
+        #[cfg(feature = "native-rayon")]
         seeds: vec![],
         #[cfg(feature = "native-rayon")]
         accepted: std::cell::Cell::new(0),
@@ -123,6 +125,8 @@ struct Spot {
     offsets: Vec<f64>,
     radius: f64,
     normal_columns: usize,
+    #[cfg(feature = "native-rayon")]
+    diagram: bool,
     #[cfg(feature = "native-rayon")]
     seeds: Vec<f64>,
     #[cfg(feature = "native-rayon")]
@@ -350,6 +354,17 @@ impl Problem for Spot {
         m["diameterUm"] = json!(2000. * max_radius);
         m["pointCount"] = json!(hits.len());
         m["aiming"] = solver.report.meta();
+        // The bounded Desktop diagram uses the exact rays of the scalar
+        // operand. No events, blocked coordinates or AD data cross the IPC.
+        #[cfg(feature = "native-rayon")]
+        if self.diagram {
+            let mut xy = Vec::with_capacity(2 * metrics.passed);
+            for [u, v] in hits.iter().filter_map(|hit| hit.xy) {
+                xy.push(Value::from(u.x * 1000.));
+                xy.push(Value::from(v.x * 1000.));
+            }
+            m["imagePointsUm"] = Value::Array(xy);
+        }
         if sys.details {
             m["intercepts"] = json!(intercepts);
         }

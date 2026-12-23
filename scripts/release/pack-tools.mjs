@@ -25,7 +25,7 @@ if (win) {
   add('runtime/co-opt-engine.exe', buildNativeCli(), true);
   add('legal/native-rust.txt', rustNotices({cli:true, gpu:true}));
 }
-for (const name of ['native-triplet', 'native-wavefront', 'native-optimize', 'candidate-unit', 'candidate-conditions']) {
+for (const name of ['native-triplet', 'native-wavefront', 'native-spot', 'native-optimize', 'candidate-unit', 'candidate-conditions']) {
   add('examples/' + name + '.json', readFileSync('tests/fixtures/' + name + '.json'));
 }
 
@@ -158,16 +158,18 @@ add('README.txt', [
   'https://github.com/yassan8/co-opt/blob/main/documentation/candidate-generation.md',
   ...(win ? [
     '',
-    'Windows x64 では --engine native でCPU並列、--engine cuda で対応する光線をGPUに送ります。',
+    'Windows x64では --engine native でCPU並列、--engine cuda でCubeCL、--engine cuda-oxide でCUDA Rustを選択できます。',
     '未指定時は従来どおりWASMです。GPUが利用できないときはCPUで再計算します。',
-    'Use --engine native for CPU, cuda for a GPU attempt with CPU fallback, wasm for comparison.',
+    'Use --engine native for CPU, cuda for CubeCL, cuda-oxide for CUDA Rust or wasm for comparison.',
     'The engine uses one Rayon pool per command. Start with --threads 8 and compare with 1.',
     run + ' inspect --model examples/native-triplet.json',
     run + ' wavefront-rms --model examples/native-triplet.json --conditions examples/native-wavefront.json --engine native --threads 8 --out cpu.json',
     run + ' wavefront-rms --model examples/native-triplet.json --conditions examples/native-wavefront.json --engine cuda --threads 8 --out gpu.json',
+    run + ' wavefront-rms --model examples/native-triplet.json --conditions examples/native-wavefront.json --engine cuda-oxide --threads 8 --out oxide.json',
+    run + ' spot-rms --model examples/native-triplet.json --conditions examples/native-spot.json --engine cuda-oxide --threads 8 --out spot.csv',
     run + ' optimize --model examples/native-triplet.json --conditions examples/native-optimize.json --engine native --threads 8 --out optimized.json',
     'JSONのexecutionで実績を確認します。threads は設定値、rayonWorkersObserved は1バッチで実際に参加した最大人数です。',
-    'Check execution.cuda, wavefront.cudaRays, slsqpSteps and fallbacks in the output JSON.',
+    'Check execution.cudaOxide, execution.cubecl, wavefront.cudaRays, spots.cudaTracedRays and fallbacks in the output JSON.',
     'https://github.com/yassan8/co-opt/blob/main/documentation/architecture/cli-native.md',
   ] : []),
   '',

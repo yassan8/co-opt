@@ -11,6 +11,8 @@ mod cufft;
 mod spot;
 #[cfg(feature = "cubecl-cuda")]
 mod wavefront;
+#[cfg(feature = "cuda-oxide")]
+pub mod oxide;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Engine {
@@ -35,6 +37,8 @@ impl Engine {
 
 type Samples = Result<Vec<f64>, String>;
 enum Job {
+    #[cfg(feature = "cuda-oxide")]
+    Oxide { kernel: oxide::Kernel, train: Vec<f64>, input: Vec<f64> },
     #[cfg(feature = "cubecl-cuda")]
     Wavefront { train:Vec<f64>, launch:Vec<f64> },
     #[cfg(feature = "cubecl-cuda")]
@@ -63,6 +67,8 @@ struct Task {
 }
 fn compute(task: &Task) -> Samples {
     match &task.job {
+        #[cfg(feature = "cuda-oxide")]
+        Job::Oxide { kernel, train, input } => oxide::run(kernel, train, input),
         #[cfg(feature = "cubecl-cuda")]
         Job::Wavefront { train, launch } => wavefront::run(train,launch),
         #[cfg(feature = "cubecl-cuda")]
@@ -178,7 +184,7 @@ pub fn predict_pupil(train: &[f64], input: &[f64]) -> Samples {
 }
 
 #[cfg(feature = "cubecl-cuda")]
-fn aim_job(train: &[f64], input: &[f64], estimate: bool) -> Samples {
+fn check_aim(train: &[f64], input: &[f64]) -> Result<(), String> {
     if train.len() % 5 != 0
         || !(1..=64).contains(&(train.len() / 5))
         || input.len() % 9 != 0
@@ -188,6 +194,12 @@ fn aim_job(train: &[f64], input: &[f64], estimate: bool) -> Samples {
     {
         return Err("Invalid pupil batch".into());
     }
+    Ok(())
+}
+
+#[cfg(feature = "cubecl-cuda")]
+fn aim_job(train: &[f64], input: &[f64], estimate: bool) -> Samples {
+    check_aim(train, input)?;
     execute(Job::Aim {
         estimate,
         train: train.to_vec(),

@@ -57,6 +57,7 @@ export interface NativeSpotSeriesStats {
 }
 
 export interface NativeSpotRaytraceRequest {
+  rayBackend?: RayBackend;
   opticalSystemRows: unknown[];
   referenceOpticalSystemRows?: unknown[];
   sourceRows?: unknown[];
@@ -90,13 +91,20 @@ export interface NativeSpotInputSeries {
   rays: NativeSpotInputRay[];
 }
 
+export type RayBackend = 'cpu' | 'cubecl' | 'cuda-oxide';
+interface RayReceipt {
+  accelerator?: 'cubecl-cuda' | 'cuda-oxide';
+  cudaRays?: number;
+  fallback?: string;
+}
+
 /** Counts come from finished work, never from the configured pool size. */
 interface KernelWorkers {
   rayonWorkersObserved?: number;
   webWorkersObserved?: number;
 }
 
-export interface NativeSpotRaytraceResponse extends KernelWorkers {
+export interface NativeSpotRaytraceResponse extends KernelWorkers, RayReceipt {
   backend: string;
   surfaceIndex: number;
   tracedRays: number;
@@ -487,6 +495,7 @@ export interface AngularMtfResult extends AngularResult {
 }
 
 export interface NativeOpdMapRequest {
+  rayBackend?: RayBackend;
   afocalReferencePlane?: AfocalLocation;
   jobId?: string;
   opticalSystemRows: unknown[];
@@ -533,7 +542,7 @@ export interface OpdExitPupil {
   axisMissMm?: number | null;
 }
 
-export interface NativeOpdMapResponse extends KernelWorkers {
+export interface NativeOpdMapResponse extends KernelWorkers, RayReceipt {
   exitPupil?: OpdExitPupil;
   afocalPlane?: AfocalPlane;
   imageSpaceIndex?: number;
@@ -693,7 +702,7 @@ export interface NativeOpdRmsWavesRequest extends Omit<NativeOpdMapRequest, 'opd
   opdDisplayMode?: NativeOpdMapRequest['opdDisplayMode'] | `pistonDefocusScaled:${string}`;
 }
 
-export interface NativeOpdRmsWavesResponse extends KernelWorkers {
+export interface NativeOpdRmsWavesResponse extends KernelWorkers, RayReceipt {
   exitPupil?: OpdExitPupil;
   chiefSurfaceTrace?: NativeOpdMapResponse['chiefSurfaceTrace'];
   effectivePupilRadiusMm?: number;

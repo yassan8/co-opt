@@ -14,6 +14,7 @@ const nativeStages: Record<string, string> = {
   run_native_paraxial_metrics: 'Paraxial calculation',
   run_native_seidel: 'Seidel coefficients',
   run_native_opd_map: 'Wavefront (OPD)',
+  run_opd_device_map: 'Wavefront (OPD)',
   run_native_opd_rms_waves: 'Wavefront (OPD)',
   run_native_psf_map: 'PSF',
   run_native_mtf_map: 'MTF',

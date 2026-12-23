@@ -7,6 +7,7 @@ publish = false
 [features]
 cuda = ["dep:co-opt-gpu", "co-opt-gpu/cuda"]
 cubecl-cuda = ["dep:co-opt-gpu", "co-opt-gpu/cubecl-cuda"]
+cuda-oxide = ["cubecl-cuda", "co-opt-gpu/cuda-oxide"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

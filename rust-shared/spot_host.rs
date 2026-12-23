@@ -103,25 +103,106 @@ impl SpotRequest {
     }
 }
 
-// The option belongs to one run. Never mutate the environment or
-// initialize CUDA merely to open an optimization panel.
+// Immutable per run. No process-wide switch and no device probe when reading
+// settings. CLI and Desktop use the same selector and acceptance accounting.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum RayBackend {
+    #[default]
+    Cpu,
+    Cubecl,
+    CudaOxide,
+}
+
+impl RayBackend {
+    pub fn compiled(self) -> bool {
+        match self {
+            Self::Cpu => true,
+            Self::Cubecl => cfg!(all(windows, feature = "cubecl-cuda")),
+            Self::CudaOxide => cfg!(all(windows, feature = "cuda-oxide")),
+        }
+    }
+
+    pub fn default_setting() -> Self {
+        let selected = match std::env::var("COOPT_GPU").unwrap_or_default().trim() {
+            "cuda-oxide" => Self::CudaOxide,
+            "cubecl" => Self::Cubecl,
+            _ => Self::Cpu,
+        };
+        if selected.compiled() {
+            selected
+        } else {
+            Self::Cpu
+        }
+    }
+
+    pub fn device(self) -> surface_origins::opd_scalar::Device {
+        use surface_origins::opd_scalar::Device;
+        match self {
+            Self::Cpu => Device::Cpu,
+            #[cfg(all(windows, feature = "cubecl-cuda"))]
+            Self::Cubecl => Device::Cuda(co_opt_gpu::trace_wavefront),
+            #[cfg(all(windows, feature = "cuda-oxide"))]
+            Self::CudaOxide => Device::Oxide(co_opt_gpu::oxide::trace_wavefront),
+            #[allow(unreachable_patterns)]
+            _ => Device::Unavailable,
+        }
+    }
+
+    fn accelerator(self, accepted: usize) -> Option<&'static str> {
+        if accepted == 0 {
+            return None;
+        }
+        self.device().accelerator()
+    }
+
+    fn aim(self, estimate: bool) -> Option<surface_origins::optimizer_spot::AimBatch> {
+        match (self, estimate) {
+            #[cfg(all(windows, feature = "cubecl-cuda"))]
+            (Self::Cubecl, false) => Some(desktop_aim),
+            #[cfg(all(windows, feature = "cubecl-cuda"))]
+            (Self::Cubecl, true) => Some(desktop_seed),
+            #[cfg(all(windows, feature = "cuda-oxide"))]
+            (Self::CudaOxide, false) => Some(co_opt_gpu::oxide::aim_pupil),
+            #[cfg(all(windows, feature = "cuda-oxide"))]
+            (Self::CudaOxide, true) => Some(co_opt_gpu::oxide::predict_pupil),
+            _ => None,
+        }
+    }
+
+    fn trace(self) -> Option<surface_origins::surface_v1::SpotTrace> {
+        match self {
+            #[cfg(all(windows, feature = "cubecl-cuda"))]
+            Self::Cubecl => Some(desktop_trace),
+            #[cfg(all(windows, feature = "cuda-oxide"))]
+            Self::CudaOxide => Some(co_opt_gpu::oxide::trace_spot_bundle),
+            _ => None,
+        }
+    }
+}
+
+// Preserve the original Desktop checkbox and IPC shape.
+impl From<Option<bool>> for RayBackend {
+    fn from(enabled: Option<bool>) -> Self {
+        match enabled {
+            Some(true) => Self::Cubecl,
+            Some(false) => Self::Cpu,
+            None => Self::default_setting(),
+        }
+    }
+}
+
+#[allow(dead_code)] // Backward-compatible Desktop command, not used in the CLI.
 pub(crate) fn optimizer_gpu_default() -> Option<bool> {
-    #[cfg(all(windows, feature = "cubecl-cuda"))]
-    {
-        Some(co_opt_gpu::Engine::selected() == Some(co_opt_gpu::Engine::CubeCl))
-    }
-    #[cfg(not(all(windows, feature = "cubecl-cuda")))]
-    {
-        None
-    }
+    RayBackend::Cubecl
+        .compiled()
+        .then(|| RayBackend::default_setting() != RayBackend::Cpu)
 }
 
-#[cfg(all(windows, feature = "cubecl-cuda"))]
-fn use_gpu(requested: Option<bool>) -> bool {
-    requested.or_else(optimizer_gpu_default).unwrap_or(false)
-}
-
-pub(crate) fn compute(r: SpotRequest, _gpu_aiming: Option<bool>) -> Result<SpotResponse, String> {
+pub(crate) fn compute(
+    r: SpotRequest,
+    backend: impl Into<RayBackend>,
+) -> Result<SpotResponse, String> {
     let params = validated_params(&r)?;
     let jobs = r.fields.len() / 25;
     let stride = if r.keys.is_empty() {
@@ -133,10 +214,8 @@ pub(crate) fn compute(r: SpotRequest, _gpu_aiming: Option<bool>) -> Result<SpotR
         parallel: true,
         ..Default::default()
     };
-    #[cfg(all(windows, feature = "cubecl-cuda"))]
-    if use_gpu(_gpu_aiming) {
-        engine.aim = Some(desktop_aim);
-    }
+    let backend = backend.into();
+    engine.aim = backend.aim(false);
     let started = std::time::Instant::now();
     let values = trace_fields(
         r.grid,
@@ -163,7 +242,7 @@ pub(crate) fn compute(r: SpotRequest, _gpu_aiming: Option<bool>) -> Result<SpotR
         rayon_workers_observed: engine.workers,
         backend: "native-rust-spot-rayon",
         jobs,
-        accelerator: (engine.accepted_gpu_rays > 0).then_some("cubecl-cuda"),
+        accelerator: backend.accelerator(engine.accepted_gpu_rays),
         gpu_aimed_rays: engine.accepted_gpu_rays,
         kernel_ms: started.elapsed().as_secs_f64() * 1000.,
     })
@@ -217,6 +296,7 @@ pub struct SurfaceSpots {
     gpu_aimed_rays: usize,
     gpu_traced_rays: usize,
     gpu_differentiated_rays: usize,
+    cpu_reference_fields: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     accelerator: Option<&'static str>,
     kernel_ms: f64,
@@ -224,7 +304,15 @@ pub struct SurfaceSpots {
 
 pub(crate) fn compute_surface_spots(
     requests: Vec<String>,
-    _gpu_aiming: Option<bool>,
+    backend: impl Into<RayBackend>,
+) -> Result<SurfaceSpots, String> {
+    resolved_spots(requests, backend.into(), false)
+}
+
+pub(super) fn resolved_spots(
+    requests: Vec<String>,
+    backend: RayBackend,
+    diagram: bool,
 ) -> Result<SurfaceSpots, String> {
     use serde_json::Value;
     if !(1..=24).contains(&requests.len())
@@ -246,6 +334,11 @@ pub(crate) fn compute_surface_spots(
                 return Err("Invalid surface spot request".to_owned());
             }
             total += count;
+            if diagram
+                && (total > 131_072 || !q["gradient"].is_null() || !q["targetFace"].is_null())
+            {
+                return Err("Invalid image diagram request".to_owned());
+            }
             if total > 8_388_608 {
                 return Err("Surface spot ray budget exceeded".to_owned());
             }
@@ -253,23 +346,25 @@ pub(crate) fn compute_surface_spots(
         })
         .collect::<Result<Vec<_>, String>>()?;
     let start = std::time::Instant::now();
-    #[cfg(all(windows, feature = "cubecl-cuda"))]
-    let device =
-        use_gpu(_gpu_aiming).then_some(desktop_seed as surface_origins::optimizer_spot::AimBatch);
-    #[cfg(not(all(windows, feature = "cubecl-cuda")))]
-    let device = None;
-    #[cfg(all(windows, feature = "cubecl-cuda"))]
-    let trace = device.map(|_| desktop_trace as surface_origins::surface_v1::SpotTrace);
-    #[cfg(not(all(windows, feature = "cubecl-cuda")))]
-    let trace = None;
-    let (answers, counts) =
-        surface_origins::surface_v1::spot_batch_with_trace(&jobs, device, trace);
+    let device = backend.aim(true);
+    let trace = backend.trace();
+    let (answers, counts) = if diagram {
+        surface_origins::surface_v1::spot_diagram_batch(&jobs, device, trace)
+    } else {
+        surface_origins::surface_v1::spot_batch_with_reference(
+            &jobs,
+            device,
+            trace,
+            backend == RayBackend::CudaOxide,
+        )
+    };
     Ok(SurfaceSpots {
         answers,
         gpu_aimed_rays: counts.aimed,
         gpu_traced_rays: counts.traced,
         gpu_differentiated_rays: counts.differentiated,
-        accelerator: (counts.aimed > 0).then_some("cubecl-cuda"),
+        cpu_reference_fields: counts.reference_fields,
+        accelerator: backend.accelerator(counts.aimed),
         kernel_ms: start.elapsed().as_secs_f64() * 1000.,
         backend: "native-rust-surface-spot-rayon",
         rayon_workers_observed: counts.workers,
@@ -284,14 +379,19 @@ mod surface_tests {
 
     #[test]
     fn gpu_preferences_are_per_run() {
-        #[cfg(all(windows, feature = "cubecl-cuda"))]
-        {
-            assert!(super::use_gpu(Some(true)));
-            assert!(!super::use_gpu(Some(false)));
-            assert_eq!(Some(super::use_gpu(None)), super::optimizer_gpu_default());
+        use super::RayBackend::*;
+        assert_eq!(super::RayBackend::from(Some(true)), Cubecl);
+        assert_eq!(super::RayBackend::from(Some(false)), Cpu);
+        for mode in [Cpu, Cubecl, CudaOxide] {
+            assert_eq!(mode.accelerator(0), None);
+            assert_eq!(mode.aim(true).is_some(), mode.compiled() && mode != Cpu);
+            assert_eq!(mode.trace().is_some(), mode.aim(true).is_some());
         }
-        #[cfg(not(all(windows, feature = "cubecl-cuda")))]
-        assert_eq!(super::optimizer_gpu_default(), None);
+        assert_eq!(
+            CudaOxide.accelerator(1),
+            CudaOxide.compiled().then_some("cuda-oxide")
+        );
+        assert_eq!(super::optimizer_gpu_default().is_some(), Cubecl.compiled());
     }
     use serde_json::{json, Value};
 
@@ -339,6 +439,35 @@ mod surface_tests {
         assert_ne!(a["spotRmsUm"], b["spotRmsUm"]);
         assert_eq!(a["rayNormal"].as_array().unwrap().len(), 3);
         assert_eq!(result.answers[1]["ok"], false);
+    }
+
+    #[test]
+    fn diagram_reuses_the_chief_reference_and_limits_the_response() {
+        let run =
+            |q: &Value| super::resolved_spots(vec![q.to_string()], super::RayBackend::Cpu, true);
+        let mut q = spot();
+        assert!(run(&q).is_err());
+        q.as_object_mut().unwrap().remove("gradient");
+        let control = compute_surface_spots(vec![q.to_string()]).unwrap();
+        let result = run(&q).unwrap();
+        let mut a = result.answers[0]["result"].clone();
+        let coords = a.as_object_mut().unwrap().remove("imagePointsUm").unwrap();
+        let points = coords.as_array().unwrap();
+        assert_eq!(a, control.answers[0]["result"]);
+        assert_eq!(points.len(), 2 * a["passed"].as_u64().unwrap() as usize);
+        let rms = (points
+            .chunks_exact(2)
+            .map(|p| {
+                let x = p[0].as_f64().unwrap() - points[0].as_f64().unwrap();
+                let y = p[1].as_f64().unwrap() - points[1].as_f64().unwrap();
+                x * x + y * y
+            })
+            .sum::<f64>()
+            / (points.len() / 2) as f64)
+            .sqrt();
+        assert!((rms - a["spotRmsUm"].as_f64().unwrap()).abs() < 1e-9);
+        q["rayCount"] = json!(131_073);
+        assert!(run(&q).is_err());
     }
 
     #[test]

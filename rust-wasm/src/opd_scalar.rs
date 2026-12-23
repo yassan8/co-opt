@@ -6,7 +6,14 @@
 mod device;
 use super::{solve_linear, PackedMeta};
 #[cfg(feature = "native-rayon")]
-pub use device::Device;
+pub use device::{detector, Device};
+#[cfg(feature = "native-rayon")]
+#[path = "opd_display.rs"]
+mod display;
+#[cfg(feature = "native-rayon")]
+pub use display::map;
+#[cfg(feature = "native-rayon")]
+pub(crate) use display::MapStrip;
 #[cfg(feature = "native-rayon")]
 use rayon::prelude::*;
 use serde_json::{json, Value};
@@ -102,12 +109,12 @@ pub fn batch(requests: &[Value], device: Device) -> Result<Value, String> {
                 gpu: Default::default(),
                 seen: AtomicU64::new(0),
             };
-            let result = super::run_opd_internal(req, None, None, None, Some(&job));
+            let result = super::run_opd_internal(req, None, None, None, Some(&job), None);
             match result {
                 Ok(mut data) => {
                     match job.gpu.get() {
                         Some(Ok((rays, retries))) => {
-                            data["accelerator"] = json!("cubecl-cuda");
+                            data["accelerator"] = json!(device.accelerator());
                             data["cudaRays"] = json!(rays);
                             data["cpuRetriedRays"] = json!(retries);
                         }
@@ -200,6 +207,14 @@ fn reduce(
     })
 }
 
+fn coordinate(i: usize, n: usize, cells: bool) -> f64 {
+    if cells {
+        -1. + (2. * i as f64 + 1.) / n as f64
+    } else {
+        -1. + 2. * i as f64 / (n - 1) as f64
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn evaluate(
     job: &Job,
@@ -214,13 +229,7 @@ pub(super) fn evaluate(
     launch: impl Fn(f64, f64) -> Option<Ray> + Sync,
     finish: impl Fn(usize, usize, Ray, Hit) -> Result<Option<Sample>, String> + Sync,
 ) -> Result<Reduction, String> {
-    let coordinate = |i: usize| {
-        if cells {
-            -1. + (2. * i as f64 + 1.) / n as f64
-        } else {
-            -1. + 2. * i as f64 / (n - 1) as f64
-        }
-    };
+    let coordinate = |i| coordinate(i, n, cells);
     let trace = |ray: &Ray| {
         let mut checks = super::OpdTraceCheckpoints::new(None, Some(stop), target.checked_sub(1));
         let hit = super::trace_single_ray_hit_point_with_meta_core_impl(
@@ -240,7 +249,16 @@ pub(super) fn evaluate(
     #[cfg(feature = "native-rayon")]
     if !matches!(job.device, Device::Cpu) {
         match device::evaluate(
-            job, n, packed, target, object_n, coordinate, &launch, &trace, &finish,
+            job,
+            n,
+            0..n,
+            packed,
+            target,
+            object_n,
+            coordinate,
+            &launch,
+            &trace,
+            &finish,
         ) {
             Ok(field) => {
                 let _ = job.gpu.set(Ok((field.gpu_rays, field.retries)));

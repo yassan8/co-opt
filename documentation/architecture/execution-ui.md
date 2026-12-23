@@ -25,7 +25,7 @@
 | JavaScript | 画面側で行った波長合成などの計算。TypeScriptから変換された処理も含む。グラフ描画や単なるデータ転送は数えない。 |
 | Rayon × n | 1バッチの計算に参加したRayonワーカーの最大実測数。1なら参加は確認済み。複数スレッドの同時稼働時間や速度向上はこの数字だけでは測れない。 |
 | Web Workers × n | アプリが分担させ、応答を受けたWeb Workerの最大数。Rustのスレッドプールと区別する。両者を足してCPU使用数にはできない。 |
-| CubeCL・CUDA | [Windowsのスポットと複素FFT](native-validation.md)でCubeCLのCUDA実行とcuFFTを区別。最適化では［実行の詳細］に照準／追跡／微分の各段階で採用した延べ光線数を表示。同じ光線を含むため、この3値は加算しない。CPUに戻した演算はGPU使用に含めない。画面描画やOS全体のGPU負荷は含まない。 |
+| GPU・CUDA | [Windowsの実行記録](native-validation.md#cuda-oxide-release)で光線追跡用のCubeCL／CUDA、cuda-oxideと、FFT用のcuFFTを区別。最適化では［実行の詳細］に照準／追跡／微分の各段階で採用した延べ光線数を表示。同じ光線を含むため、この3値は加算しない。CPUに戻した演算はGPU使用に含めない。画面描画やOS全体のGPU負荷は含まない。 |
 | 未確認 | 未実行、実行中、停止、失敗、一部の結果のみ、または実行記録なし。結果が返った段階は表示し、根拠のない否定を避ける。 |
 | 再利用 | 保存した計算値や光線を再表示した場合。新しい計算と分けて示す。ガラスマップはカタログ値の表示と明示する。 |
 
@@ -73,7 +73,7 @@
 
 1. 画面で[共通の実行ボタン](../../src/app/AnalysisRunButton.tsx)、[追加条件](../../src/app/AnalysisOptions.tsx)、[計算経路](../../src/app/ExecutionPanel.tsx)を使う。停止できる処理にだけ停止操作を付ける。光学計算を表示側に複製しない。
 2. [実行単位の記録](../../src/shared/execution.ts)を開始し、非同期処理は開始した実行へ結果を返す。再利用、停止、失敗、一部のみの完了を区別する。共通の[計算関数の記録](../../src/shared/kernel-observation.ts)に対象を登録し、通信の失敗、初期化、機能検出を計算に数えない。
-3. 並列処理では[Native Rustの計測](../../src-tauri/src/commands/execution.rs)のように処理に参加したワーカーを記録する。GPUを使う処理では、実行が成功したカーネルから方式とデバイスを返す。CubeCLとCUDAを個別に識別し、CPUへ切り替わった場合も検査する。
+3. 並列処理では[Native Rustの計測](../../src-tauri/src/commands/execution.rs)のように処理に参加したワーカーを記録する。GPUを使う処理では、実行が成功したカーネルから方式とデバイスを返す。CubeCLとcuda-oxideのどちらからCUDAを使ったかを識別し、CPUへ切り替わった場合も検査する。
 4. 画面と[Webコマンド](../web-commands.md)の `execution` を照合する。個々のステップを自動判定するには `steps[].stage` と `steps[].engine` を使う。`computeLabel` は表示言語の影響を受ける。[CLI・MCP](../local-analysis.md)でも同じ条件で確認する。
 5. [実行の単体試験](../../tests/execution.test.mjs)、[画面試験](../../tests/execution-panels.spec.ts)、[全画面の幅と操作領域](../../tests/analysis-layout.spec.ts)、[Webの全解析](../../diagnostics/web-commands-coverage.mjs)、[Desktop検証](../../diagnostics/ci/desktop-probe.mjs)に加え、入力、評価単位、数値許容差を固定した回帰試験を行う。日本語と英語、明暗、狭い画面、停止後の再実行も確認する。
 

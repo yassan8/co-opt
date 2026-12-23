@@ -36,6 +36,9 @@
 <p>Applies to OPD, Zernike, sag, ghosts and interferograms. Select Pseudo color in PSF or multi-field PSF to apply the map. True color and UV/IR false color remain spectral. Restore spectral colours in the chromatic map with Wavelength colours, or use the white-field sRGB preview for illumination. Simulated photographs keep their colours.</p>
 <h3 id="opt-debug">Debug mode for optimization</h3>
 <p>Enable Debug mode at the bottom of View to show Debug below System Console in the navigator. Inspect <a href="optimization.html#debug">timings and history</a> from the next optimization onward. The switch is off by default. The device remembers it. Run history stays out of the lens file.</p>
+<h3 id="ray-engine">Ray tracing engine</h3>
+<p>On Windows x64 choose Native Rust + Rayon (default), CubeCL + CUDA or cuda-oxide under Calculations or in Run options. The selection stays on this device and is independent of the lens file. An optimization in progress keeps the engine selected at its start.</p>
+<p>GPU modes accelerate eligible wavefront and spot rays through centered spherical and plane surfaces. The CPU handles unsupported inputs, unavailable devices and failed reference checks. Expand Computation in the analysis to see which engine ran. Diffraction FFT settings are separate.</p>
 <h3 id="opt-wait">Keep the request thread active during optimization</h3>
 <p>On Windows x64 with the shared buffer available, open Settings → Calculations and select Keep the Rust request thread active during optimization. The default is off. The setting is stored on this machine and takes effect on the next run.</p>
 <p>When selected, the thread receiving short calculations keeps polling for requests. This may reduce the delay between calls. CPU use, heat and power consumption can increase. Some designs can take longer. The Windows power plan, display sleep, Rayon worker count and CUDA selection remain unchanged.</p>

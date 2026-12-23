@@ -266,6 +266,8 @@ pub struct RaytracePreviewResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeSpotRaytraceRequest {
+    #[serde(default)]
+    pub ray_backend: Option<super::spot_kernel::RayBackend>,
     pub optical_system_rows: Vec<Value>,
     #[serde(default)]
     pub source_rows: Vec<Value>,
@@ -319,6 +321,11 @@ pub struct NativeSpotVec3 {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeSpotRaytraceResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accelerator: Option<&'static str>,
+    pub cuda_rays: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<&'static str>,
     pub rayon_workers_observed: usize,
     pub backend: String,
     pub surface_index: usize,
@@ -594,6 +601,8 @@ pub struct NativeTransverseRmsResponse {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeOpdMapRequest {
+    #[serde(default)]
+    pub ray_backend: Option<super::spot_kernel::RayBackend>,
     pub job_id: Option<String>,
     pub optical_system_rows: Vec<Value>,
     #[serde(default)]
@@ -612,6 +621,11 @@ pub struct NativeOpdMapRequest {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeOpdMapResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accelerator: Option<&'static str>,
+    pub cuda_rays: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<&'static str>,
     pub rayon_workers_observed: usize,
     pub backend: String,
     pub target_surface: usize,
@@ -1631,6 +1645,9 @@ pub fn run_native_spot_raytrace(
     let target_inv_rot = target_surface.inv_rot;
 
     let trace_start = Instant::now();
+    let device = req.ray_backend.unwrap_or_default().device();
+    let mut cuda_rays = 0;
+    let mut fallback = None;
     for (series_label, series_color, has_field_angle, rays, wl_um) in input_series {
         let packed_key = if wl_um.is_finite() && wl_um > 0.0 {
             wl_um.to_bits()
@@ -1645,30 +1662,44 @@ pub fn run_native_spot_raytrace(
             .get(&packed_key)
             .ok_or_else(|| "run_native_spot_raytrace: packed meta cache miss".to_string())?;
         let ray_count = rays.len();
+        let launch = |r: &NativeSpotInputRay| {
+            [r.start_p.x, r.start_p.y, r.start_p.z, r.dir.x, r.dir.y, r.dir.z]
+        };
+        let cpu = |ray: &[f64; 6]| detector_point(ray, packed, surface_index, 1.0);
+        // Preserve every index (including obscured samples) and the original
+        // chief-ray marker. Never use a failed series for a partial diagram.
+        let points = if device.accelerator().is_some() && (256..=262144).contains(&ray_count) {
+            let input = rays.iter().map(launch).collect::<Vec<_>>();
+            match surface_origins::opd_scalar::detector(
+                device,
+                &packed.row_meta,
+                &packed.row_params,
+                &packed.row_origins,
+                &packed.row_inv_rots,
+                &packed.row_rots,
+                surface_index,
+                1.0,
+                &input,
+                cpu,
+            ) {
+                Ok((values, accepted)) => {
+                    cuda_rays += accepted;
+                    Some(values)
+                }
+                Err(reason) => {
+                    fallback = Some(reason);
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let mut ray_hits = rays
             .par_iter()
             .inspect(super::execution::leaf())
             .enumerate()
             .filter_map(|(i, r)| {
-                let start_dir = [
-                    r.start_p.x,
-                    r.start_p.y,
-                    r.start_p.z,
-                    r.dir.x,
-                    r.dir.y,
-                    r.dir.z,
-                ];
-                let hit = trace_single_ray_hit_point_with_meta_core(
-                    &start_dir,
-                    surface_index,
-                    1.0,
-                    &packed.row_meta,
-                    &packed.row_params,
-                    &packed.row_origins,
-                    &packed.row_inv_rots,
-                    &packed.row_rots,
-                    packed.row_count,
-                );
+                let hit = points.as_ref().map_or_else(|| cpu(&launch(r)), |hits| hits[i]);
                 if (hit[0] - 1.0).abs() > f64::EPSILON {
                     return None;
                 }
@@ -1789,6 +1820,9 @@ pub fn run_native_spot_raytrace(
     let trace_ms = trace_start.elapsed().as_secs_f64() * 1000.0;
 
     Ok(NativeSpotRaytraceResponse {
+        accelerator: if cuda_rays > 0 { device.accelerator() } else { None },
+        cuda_rays,
+        fallback,
         rayon_workers_observed: observed.count(),
         backend: "native-rust-raytrace".to_string(),
         surface_index,
@@ -2124,6 +2158,56 @@ fn compute_reference_sphere_corrected_opd_waves(
     } else {
         None
     }
+}
+
+fn detector_point(ray: &[f64; 6], p: &PackedMeta, target: usize, index: f64) -> [f64; 5] {
+    let [status, opl, x, y, z, ..] = trace_single_ray_hit_point_with_meta_core(
+        ray, target, index, &p.row_meta, &p.row_params, &p.row_origins, &p.row_inv_rots,
+        &p.row_rots, p.row_count,
+    );
+    [status, opl, x, y, z]
+}
+
+// This path retains the Desktop stop-sampled map's launch and reference
+// conventions. Only the intersection/OPL calculation is shared with spot and
+// real-exit-pupil tracing. A bad tile invalidates the complete result.
+fn checked_stop_grid(
+    n: usize,
+    device: surface_origins::opd_scalar::Device,
+    packed: &PackedMeta,
+    target: usize,
+    object_n: f64,
+    launch: impl Fn(f64, f64) -> Option<[f64; 6]> + Sync,
+    cpu: impl Fn(&[f64; 6]) -> [f64; 5],
+) -> Result<(Vec<[f64; 5]>, usize), &'static str> {
+    if !(17..=1025).contains(&n) {
+        return Err("unsupported-pupil-size");
+    }
+    let mut grid = vec![[0.0; 5]; n * n];
+    let mut count = 0;
+    for offset in (0..n * n).step_by(131072) {
+        let samples = (offset..(offset + 131072).min(n * n))
+            .into_par_iter()
+            .inspect(super::execution::leaf())
+            .filter_map(|i| {
+                let u = -1.0 + 2.0 * (i % n) as f64 / ((n - 1) as f64);
+                let v = -1.0 + 2.0 * (i / n) as f64 / ((n - 1) as f64);
+                if u * u + v * v > 1.0 + 1e-9 { return None; }
+                launch(u, v).map(|ray| (i, ray))
+            }).collect::<Vec<_>>();
+        if samples.is_empty() { continue; }
+        let rays = samples.iter().map(|&(_, ray)| ray).collect::<Vec<_>>();
+        let (hits, accepted) = surface_origins::opd_scalar::detector(
+            device, &packed.row_meta, &packed.row_params, &packed.row_origins,
+            &packed.row_inv_rots, &packed.row_rots, target, object_n, &rays, &cpu,
+        )?;
+        for ((i, _), hit) in samples.into_iter().zip(hits) {
+            grid[i] = hit;
+        }
+        count += accepted;
+    }
+    if count == 0 { return Err("cuda-no-usable-rays"); }
+    Ok((grid, count))
 }
 
 #[tauri::command]
@@ -3233,6 +3317,20 @@ pub fn run_native_opd_map(
             return Err("run_native_opd_map: chief OPL is invalid".to_string());
         }
 
+        let device = req.ray_backend.unwrap_or_default().device();
+        let launch = |u: f64, v: f64| {
+            build_marginal_ray(u, v, effective_sampling_radius, effective_emission_origin)
+        };
+        let trace = |ray: &[f64; 6]| detector_point(ray, &packed_target, target_surface_index, object_space_n);
+        let (grid, cuda_rays, fallback) = if device.accelerator().is_some() {
+            match checked_stop_grid(grid_size, device, &packed_target, target_surface_index,
+                object_space_n, launch, trace) {
+                Ok((grid, count)) => (Some(grid), count, None),
+                Err(reason) => (None, 0, Some(reason)),
+            }
+        } else {
+            (None, 0, None)
+        };
         let row_results: Vec<(
             usize,
             usize,
@@ -3268,26 +3366,12 @@ pub fn run_native_opd_map(
                     }
                     attempted_samples += 1;
 
-                    let Some(ray) = build_marginal_ray(
-                        u,
-                        v,
-                        effective_sampling_radius,
-                        effective_emission_origin,
-                    ) else {
-                        continue;
+                    let target_hit = if let Some(hits) = &grid {
+                        hits[y * grid_size + x]
+                    } else {
+                        let Some(ray) = launch(u, v) else { continue; };
+                        trace(&ray)
                     };
-
-                    let target_hit = trace_single_ray_hit_point_with_meta_core(
-                        &ray,
-                        target_surface_index,
-                        object_space_n,
-                        &packed_target.row_meta,
-                        &packed_target.row_params,
-                        &packed_target.row_origins,
-                        &packed_target.row_inv_rots,
-                        &packed_target.row_rots,
-                        packed_target.row_count,
-                    );
                     if (target_hit[0] - 1.0).abs() > f64::EPSILON {
                         continue;
                     }
@@ -3402,6 +3486,9 @@ pub fn run_native_opd_map(
         let display_grid = apply_opd_display_mode_grid(&raw_grid, &mode);
 
         Ok(NativeOpdMapResponse {
+            accelerator: if cuda_rays > 0 { device.accelerator() } else { None },
+            cuda_rays,
+            fallback,
             rayon_workers_observed: observed.count(),
             backend: "native-rust-opd-map-marginal-v7".to_string(),
             target_surface: target_surface_index,
@@ -3469,6 +3556,7 @@ pub fn run_native_opd_rms_waves(
 ) -> Result<NativeOpdRmsWavesResponse, String> {
     let observed = super::execution::Scope::begin();
     let map_req = NativeOpdMapRequest {
+        ray_backend: None,
         job_id: req.job_id,
         optical_system_rows: req.optical_system_rows,
         source_rows: req.source_rows,
@@ -5339,6 +5427,7 @@ pub fn run_native_optimizer_mtf_batch(
             }
             let opd = run_native_opd_map(
                 NativeOpdMapRequest {
+                    ray_backend: None,
                     // Suppress the internal OPD/PSF/MTF analysis-event stream for
                     // the many finite-difference jobs; the optimizer owns progress.
                     job_id: Some(format!("optimizer-mtf-{}", job_index)),
@@ -5683,6 +5772,7 @@ fn compute_native_through_focus_job(
         clone_optical_system_rows_with_defocus_shift_native(optical_system_rows, defocus_mm);
     let opd_resp = run_native_opd_map(
         NativeOpdMapRequest {
+            ray_backend: None,
             job_id: Some(job_id.clone()),
             optical_system_rows: shifted_rows,
             source_rows: source_rows.to_vec(),
@@ -6226,6 +6316,7 @@ pub fn run_native_field_mtf_map(
                     0.0, // on-axis
                 );
                 let ref_req = NativeOpdMapRequest {
+                    ray_backend: None,
                     job_id: Some(format!("{}-ref-radius", job_id)),
                     optical_system_rows: req.optical_system_rows.clone(),
                     source_rows: req.source_rows.clone(),
@@ -6286,6 +6377,7 @@ pub fn run_native_field_mtf_map(
                 if use_tf_mtf_parity {
                     let opd_resp = run_native_opd_map(
                         NativeOpdMapRequest {
+                            ray_backend: None,
                             job_id: Some(format!("{}-tfparity-opd", sub_job)),
                             optical_system_rows: req.optical_system_rows.clone(),
                             source_rows: req.source_rows.clone(),
@@ -6460,6 +6552,7 @@ pub fn run_native_field_mtf_map(
                 let is_forced_mode = requested_pupil_sampling_mode.is_some();
 
                 let base_opd_req = NativeOpdMapRequest {
+                    ray_backend: None,
                     job_id: Some(sub_job.clone()),
                     optical_system_rows: req.optical_system_rows.clone(),
                     source_rows: req.source_rows.clone(),
@@ -9639,6 +9732,7 @@ fn distortion_estimate_focal_length_mm(
         "y": theta_deg
     })];
     let req = NativeSpotRaytraceRequest {
+        ray_backend: None,
         optical_system_rows: rows.to_vec(),
         source_rows: source_rows.to_vec(),
         object_rows,
@@ -9718,6 +9812,7 @@ fn distortion_estimate_height_magnification(
         "y": h_obj
     })];
     let req = NativeSpotRaytraceRequest {
+        ray_backend: None,
         optical_system_rows: rows.to_vec(),
         source_rows: source_rows.to_vec(),
         object_rows,
@@ -9860,6 +9955,7 @@ fn run_native_distortion_impl(
         .collect();
 
     let spot_response = run_native_spot_raytrace(NativeSpotRaytraceRequest {
+        ray_backend: None,
         optical_system_rows: rows.clone(),
         source_rows,
         object_rows,
@@ -10398,6 +10494,7 @@ where
         );
 
         let spot_response = run_native_spot_raytrace(NativeSpotRaytraceRequest {
+            ray_backend: None,
             optical_system_rows: rows.clone(),
             source_rows: source_rows.clone(),
             object_rows: object_rows[start..end].to_vec(),
@@ -10900,6 +10997,7 @@ fn run_native_magnification_chromatic_aberration_impl(
     for wl in &wavelengths {
         let source_rows = distortion_default_source_rows(*wl);
         let spot_response = run_native_spot_raytrace(NativeSpotRaytraceRequest {
+            ray_backend: None,
             optical_system_rows: rows.clone(),
             source_rows,
             object_rows: object_rows.clone(),

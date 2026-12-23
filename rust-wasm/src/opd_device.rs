@@ -1,6 +1,6 @@
 //! Admission and verification for FP64 sequential ray bundles. The CPU
 //! retains the full launch, reference, aperture-edge and fit semantics.
-use super::{Hit, Job, PackedMeta, Ray, Sample};
+use super::{Hit, Job, PackedMeta, Ray};
 use rayon::prelude::*;
 
 pub type Trace = fn(Vec<f64>, Vec<f64>) -> Result<Vec<f64>, String>;
@@ -11,10 +11,21 @@ pub enum Device {
     Cpu,
     Unavailable,
     Cuda(Trace),
+    Oxide(Trace),
 }
 
-pub(super) struct Completed {
-    pub rows: Vec<Vec<Sample>>,
+impl Device {
+    pub fn accelerator(self) -> Option<&'static str> {
+        match self {
+            Self::Cuda(_) => Some("cubecl-cuda"),
+            Self::Oxide(_) => Some("cuda-oxide"),
+            _ => None,
+        }
+    }
+}
+
+pub(super) struct Completed<T> {
+    pub rows: Vec<Vec<T>>,
     pub requested: usize,
     pub gpu_rays: usize,
     pub retries: usize,
@@ -87,57 +98,119 @@ fn recover(output: &[f64]) -> Option<Hit> {
     }
 }
 
+fn close(cpu: &[f64], gpu: &[f64]) -> bool {
+    cpu.iter().zip(gpu).enumerate().all(|(i, (a, b))| {
+        (a - b).abs()
+            <= match i {
+                1 => 2e-9,
+                5.. => 1e-12,
+                _ => 1e-10,
+            }
+    })
+}
+
+fn agrees_point(cpu: &[f64; 5], device: &[f64; 5]) -> bool {
+    cpu[0] == device[0] && (cpu[0] != 1. || close(cpu, device))
+}
+
 fn agrees(cpu: Hit, device: Hit) -> bool {
-    if cpu.0[0] != device.0[0] {
-        return false;
-    }
-    if cpu.0[0] != 1. {
-        return true;
-    }
-    let close = |cpu: &[f64], gpu: &[f64]| {
-        cpu.iter().zip(gpu).enumerate().all(|(i, (a, b))| {
-            (a - b).abs()
-                <= match i {
-                    1 => 2e-9,
-                    5.. => 1e-12,
-                    _ => 1e-10,
-                }
-        })
+    agrees_point(&cpu.0, &device.0)
+        && (cpu.0[0] != 1. || matches!((cpu.1,device.1),(Some(c),Some(d)) if close(&c,&d)))
+}
+
+/// Native spot diagrams use the same packed, centered prescription as OPD.
+/// A caller supplies its original point tracer for edge retries and independent
+/// checks. The order includes blocked rays so the chief-ray index cannot drift.
+#[allow(clippy::too_many_arguments)]
+pub fn detector(
+    device: Device,
+    meta: &[i32],
+    params: &[f64],
+    origins: &[f64],
+    inv: &[f64],
+    rotations: &[f64],
+    target: usize,
+    object_n: f64,
+    rays: &[[f64; 6]],
+    cpu: impl Fn(&[f64; 6]) -> [f64; 5],
+) -> Result<(Vec<[f64; 5]>, usize), &'static str> {
+    let (Device::Cuda(send) | Device::Oxide(send)) = device else {
+        return Err("cuda-not-compiled");
     };
-    match (cpu.1, device.1) {
-        (Some(c), Some(d)) => close(&cpu.0, &device.0) && close(&c, &d),
-        _ => false,
+    let n = target.saturating_add(1);
+    if n > 129
+        || meta.len() < 4 * n
+        || params.len() < 24 * n
+        || origins.len() < 3 * n
+        || inv.len() < 9 * n
+        || rotations.len() < 9 * n
+        || !(1..=262144).contains(&rays.len())
+    {
+        return Err("unsupported-detector-size");
     }
+    let packed = PackedMeta {
+        row_meta: meta.to_vec(),
+        row_params: params.to_vec(),
+        row_origins: origins.to_vec(),
+        row_inv_rots: inv.to_vec(),
+        row_rots: rotations.to_vec(),
+        row_count: n,
+    };
+    let rows = train(&packed, target, object_n).ok_or("unsupported-prescription")?;
+    let output =
+        send(rows, rays.as_flattened().to_vec()).map_err(|_| "cuda-unavailable-or-failed")?;
+    if output.len() != rays.len() * 12 {
+        return Err("cuda-response-size");
+    }
+    let stride = (rays.len() / 16).max(1);
+    let mut count = 0;
+    let mut hits = Vec::with_capacity(rays.len());
+    for (i, (ray, state)) in rays.iter().zip(output.chunks_exact(12)).enumerate() {
+        if let Some((point, _)) = recover(state) {
+            if (i % stride == 0 || i + 1 == rays.len()) && !agrees_point(&cpu(ray), &point) {
+                return Err("cuda-cpu-check-failed");
+            }
+            count += 1;
+            hits.push(point);
+        } else {
+            hits.push(cpu(ray));
+        }
+    }
+    if count == 0 {
+        return Err("cuda-no-usable-rays");
+    }
+    Ok((hits, count))
 }
 
 // Bound pinned/device memory and the number of outstanding host buffers
 // without restricting the input pupil grid. Re-evaluate the entire field
 // when a check fails. No partial reductions are returned on a retry.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn evaluate(
+pub(super) fn evaluate<T: Send>(
     job: &Job,
     n: usize,
+    lines: std::ops::Range<usize>,
     p: &PackedMeta,
     target: usize,
     object_n: f64,
     coordinate: impl Fn(usize) -> f64 + Sync,
     launch: &(impl Fn(f64, f64) -> Option<Ray> + Sync),
     trace: &(impl Fn(&Ray) -> Hit + Sync),
-    finish: &(impl Fn(usize, usize, Ray, Hit) -> Result<Option<Sample>, String> + Sync),
-) -> Result<Completed, &'static str> {
-    let Device::Cuda(send) = job.device else {
+    finish: &(impl Fn(usize, usize, Ray, Hit) -> Result<Option<T>, String> + Sync),
+) -> Result<Completed<T>, &'static str> {
+    let (Device::Cuda(send) | Device::Oxide(send)) = job.device else {
         return Err("cuda-not-compiled");
     };
     let train = train(p, target, object_n).ok_or("unsupported-prescription")?;
     let mut output = Completed {
-        rows: Vec::with_capacity(n),
+        rows: Vec::with_capacity(lines.len()),
         requested: 0,
         gpu_rays: 0,
         retries: 0,
     };
     let step = 131072 / n;
-    for y0 in (0..n).step_by(step) {
-        let end = (y0 + step).min(n);
+    for y0 in lines.clone().step_by(step) {
+        let end = (y0 + step).min(lines.end);
         let prepared = (y0..end)
             .into_par_iter()
             .map(|y| {
@@ -169,6 +242,7 @@ pub(super) fn evaluate(
             }
         }
         if input.is_empty() {
+            output.rows.extend((y0..end).map(|_| Vec::new()));
             continue;
         }
         let count = input.len() / 6;

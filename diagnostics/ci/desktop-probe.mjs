@@ -28,7 +28,7 @@ async function ready() {
   if (issues.length) throw new Error('Desktop startup errors: ' + issues.slice(0, 6).join(' / '));
 }
 
-async function verifyOptimizer({ triplet, iterations, grid, mac }) {
+async function verifyOptimizer({ triplet, iterations, grid, mac, filename='Cooke Triplet Start.json', rayBackend }) {
   const wait = async (check, description, ms = 20000) => {
     const deadline = performance.now() + ms;
     while (performance.now() < deadline) {
@@ -51,7 +51,7 @@ async function verifyOptimizer({ triplet, iterations, grid, mac }) {
   await wait(() => window.getWASMSystem?.()?.isWASMReady && window.__loadAllDataObjectIntoApp, 'design loader');
   let imported = false;
   let failure;
-  Promise.resolve(window.__loadAllDataObjectIntoApp(triplet, { filename: 'Cooke Triplet Start.json' }))
+  Promise.resolve(window.__loadAllDataObjectIntoApp(triplet, { filename }))
     .then(() => { imported = true; }, err => { failure = err; imported = true; });
   await wait(() => imported, 'Cooke design import', 30000);
   if (failure) throw failure;
@@ -71,12 +71,59 @@ async function verifyOptimizer({ triplet, iterations, grid, mac }) {
   if (!frameInfo.native || (!frameInfo.hostInvoke && !frameInfo.frameInvoke)) {
     throw Error('No native optics on the optimizer frame: ' + JSON.stringify(frameInfo));
   }
+  let analysis, outcome;
+  if (rayBackend) {
+    const receive=child.__cooptAnalysisReceive;
+    child.__cooptAnalysisReceive=(name,value)=>{
+      if(name==='optimize') {
+        const {method,iterations,variables,aborted,score,best,requirements}=value;
+        outcome={method,iterations,variables,aborted,score,best,requirements};
+      }
+      return receive?.(name,value);
+    };
+    // Change the actual selector so the settings/window storage event also
+    // reaches the parent that prepares the analysis requests.
+    const choose=await wait(()=>child.document.querySelector('[data-coopt-ray-backend]'),'ray selector');
+    choose.value=rayBackend;
+    choose.dispatchEvent(new child.Event('change',{bubbles:true}));
+    await wait(()=>choose.value===rayBackend &&
+      child.localStorage.getItem('coopt.desktop.ray-backend.v1')===rayBackend,'ray choice');
+    await new Promise(resolve=>setTimeout(resolve,100));
+    // Match the CLI control: use the actual chief ray in the last medium,
+    // with fixed focus and no fitted defocus. This profile is disposable.
+    window.__COOPT_OPD_REFERENCE_MODE='real-exit-pupil';
+    const stamp=performance.now();
+    const wave=[];
+    for (let objectIndex=0; objectIndex<8; ++objectIndex) {
+      const map=await window.runDesktopNativeOpdMapForPopup({objectIndex,gridSize:257,wavelengthUm:587.5618/1000,
+        opdDisplayMode:'pistonTiltRemoved',suppressProgressHud:true});
+      let sum=0, count=0;
+      for (const row of map.displayOpdGrid) for(const x of row) {
+        if(Number.isFinite(x)){sum+=x*x;count++;}
+      }
+      if(!count) throw Error('No pupil samples');
+      wave.push({rms:Math.sqrt(sum/count),valid:count,accelerator:map.accelerator,
+        radiusMm:map.referenceSphereRadiusMm,rayonWorkers:map.rayonWorkersObserved,
+        cudaRays:map.cudaRays,backend:map.backend,reference:map.referenceMode,
+        pupil:map.pupilSamplingMode,fallback:map.fallback});
+    }
+    const mid=performance.now();
+    const spot=await window.runDesktopNativeSpotRaytraceForPopup({
+      rayCount:4096,ringCount:10,pattern:'annular',wavelengthMode:'all'
+    });
+    const stop=performance.now();
+    analysis={wave,waveMs:mid-stamp,spotMs:stop-mid,spot:spot.series.map(s=>({
+      rms:s.rmsUm,valid:s.points?.length,wavelength:s.wavelengthUm})),
+      spotAccelerator:spot.accelerator,spotFallback:spot.fallback,spotBackend:spot.backend,
+      spotCudaRays:spot.cudaRays,spotTiming:spot.timingMs,spotWorkers:spot.rayonWorkersObserved};
+  }
   let accepted = 0;
   window.addEventListener('coopt:optimizer-lens-preview', e => {
     if (e.detail?.phase === 'accepted') accepted++;
   });
   const labels = async () => (await getAllWebviewWindows()).map(w => w.label).sort();
   const before = await labels();
+  const started=performance.now();
   const command = child.__cooptOptimizerCommand({ action: 'run', options: { method: 'kkt-sqp', maxIterations: iterations, grid } });
   await wait(() => {
     const status = child.document.querySelector('.optimize-progress-status');
@@ -87,10 +134,12 @@ async function verifyOptimizer({ triplet, iterations, grid, mac }) {
   const compute = child.document.querySelector('[data-coopt-compute]');
   const gpu = child.document.querySelector('[data-coopt-gpu-aimed]')?.dataset;
   return {
+    ...(rayBackend && {analysis,outcome,wallMs:performance.now()-started}),
     before, after: await labels(), command, accepted,
     renderFrames: document.querySelectorAll('iframe[data-coopt-window="render"]').length,
     device: compute.dataset.device, cuda: compute.dataset.cuda, label: compute.textContent,
-    gpuToggle: child.document.querySelector('[data-coopt-gpu-aim]')?.checked ?? null,
+    rayBackend: child.document.querySelector('[data-coopt-ray-backend]')?.value ?? null,
+    rayChoices: Array.from(child.document.querySelectorAll('[data-coopt-ray-backend] option'),option=>option.value),
     gpuCount: gpu?.cooptGpuAimed ?? null,
     gpuTraced: gpu?.cooptGpuTraced ?? null,
     gpuDifferentiated: gpu?.cooptGpuDifferentiated ?? null,
@@ -252,5 +301,22 @@ export async function verify({ model, conditions, waves, optimizer, spotRequests
     });
   } catch (error) {
     await emit('coopt-verified', { error: String(error) });
+  }
+}
+
+// Optional, isolated test on a workstation with an NVIDIA device. Unlike
+// the hosted smoke test this also measures the two actual analysis windows.
+export async function measureWindowsGpu(lens,rayBackend) {
+  if (window.self !== window.top || /coopt_\w+_window=1/.test(location.search)) return;
+  try {
+    await ready();
+    const data=await verifyOptimizer({triplet:lens,iterations:10,grid:32,mac:false,
+      filename:'Double Gauss F2 Reference Start.json',rayBackend});
+    if (performance.getEntriesByType('resource').some(r=>/surface_origins[^/]*\.wasm/i.test(r.name))) {
+      throw Error('Desktop loaded the Web optical runtime');
+    }
+    await emit('coopt-verified',data);
+  } catch(error) {
+    await emit('coopt-verified',{error:String(error)});
   }
 }

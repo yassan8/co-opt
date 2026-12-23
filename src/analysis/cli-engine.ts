@@ -40,15 +40,17 @@ async function submit(call: CliCall, queue: Item[]) {
       if (!Array.isArray(output.results) || output.results.length!==rows.length) throw Error('Incomplete native OPD batch.');
       const valid=output.results.filter((row:any)=>!row.error);
       if (valid.length) {
-        const gpu=valid.reduce((sum:number,row:any)=>sum+(row.accelerator==='cubecl-cuda'?row.cudaRays:0),0);
+        const rays=(id:string)=>valid.reduce((sum:number,row:any)=>sum+(row.accelerator===id?row.cudaRays:0),0);
+        const cube=rays('cubecl-cuda'),oxide=rays('cuda-oxide');
         currentExecution()?.add({stage:'Wavefront (OPD)',engine:'native-rust',
-          accelerator:gpu>0?'cubecl-cuda':undefined,rayonWorkersObserved:output.workers});
+          accelerator:oxide>0?'cuda-oxide':cube>0?'cubecl-cuda':undefined,rayonWorkersObserved:output.workers});
         const counts=(globalThis as any).__cooptOptimizerProfileContext?.counts;
         if (counts) {
           counts.nativeOpdBatches=(counts.nativeOpdBatches||0)+1;
           if (output.workers) counts.nativeOpdRayonCalls=(counts.nativeOpdRayonCalls||0)+1;
           counts.maxOpdRayonWorkers=Math.max(counts.maxOpdRayonWorkers||0,output.workers);
-          counts.cubeclOpdRays=(counts.cubeclOpdRays||0)+gpu;
+          counts.cubeclOpdRays=(counts.cubeclOpdRays||0)+cube;
+          counts.oxideOpdRays=(counts.oxideOpdRays||0)+oxide;
         }
       }
       rows.forEach(({resolve,reject},i)=>{

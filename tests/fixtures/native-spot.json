@@ -1,0 +1,6 @@
+[
+  {"configurationId":1,"field":1,"wavelengthNm":587.5618,"pattern":"annular","rayCount":4096,"ringCount":10},
+  {"configurationId":1,"field":8,"wavelengthNm":587.5618,"pattern":"annular","rayCount":4096,"ringCount":10},
+  {"configurationId":1,"field":16,"wavelengthNm":587.5618,"pattern":"annular","rayCount":4096,"ringCount":10},
+  {"configurationId":1,"field":25,"wavelengthNm":587.5618,"pattern":"annular","rayCount":4096,"ringCount":10}
+]

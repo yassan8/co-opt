@@ -25,15 +25,18 @@ export function optimizerCompute(route: 'native' | 'shared', counts: Record<stri
   if (route === 'shared' && (nativeBatches || nativeSolves)) engines.push('Rust');
   if (wasmSolves || wasmSpotBatches || workerSpotColumns || hits('kktAdWasmJobs') || hits('wasmTransferJobs')) engines.push('WASM');
   if (workerBatches || workerSpotColumns || hits('kktAdWasmJobs')) engines.push('Web Workers');
-  const gpuAimedRays = hits('cubeclAimedRays');
-  const gpuAimBatches = hits('cubeclAimBatches');
-  const gpu = (nativeSpotBatches > 0 && gpuAimBatches > 0 && gpuAimedRays > 0)
-    || (hits('nativeOpdBatches')>0 && hits('cubeclOpdRays')>0);
-  if (gpu) engines.push('CubeCL / CUDA');
+  const used = (id:string) => (nativeSpotBatches>0 && hits(id+'AimBatches')>0 && hits(id+'AimedRays')>0)
+    || (hits('nativeOpdBatches')>0 && hits(id+'OpdRays')>0);
+  const cubeclUsed = used('cubecl'), cudaOxideUsed = used('oxide');
+  const gpu = cubeclUsed || cudaOxideUsed;
+  const count = (name:string) => (cubeclUsed?hits('cubecl'+name):0) + (cudaOxideUsed?hits('oxide'+name):0);
+  if (cubeclUsed) engines.push('CubeCL / CUDA');
+  if (cudaOxideUsed) engines.push('cuda-oxide / CUDA');
   return {
-    device: gpu ? 'CPU+GPU' as const : 'CPU' as const, cudaUsed: gpu, cubeclUsed: gpu, gpuAimedRays, gpuAimBatches,
-    gpuTracedRays: gpu ? hits('cubeclTracedRays') + hits('cubeclOpdRays') : 0,
-    gpuDifferentiatedRays: gpu ? hits('cubeclDifferentiatedRays') : 0,
+    device: gpu ? 'CPU+GPU' as const : 'CPU' as const, cudaUsed: gpu, cubeclUsed, cudaOxideUsed,
+    gpuAimedRays: count('AimedRays'), gpuAimBatches: count('AimBatches'),
+    gpuTracedRays: count('TracedRays') + count('OpdRays'),
+    gpuDifferentiatedRays: count('DifferentiatedRays'),
     engines, nativeBatches, nativeSolves, wasmSolves, workerBatches,
     nativeSpotBatches, wasmSpotBatches, workerSpotColumns,
     adJacobianCalls, adFallbacks, fdJacobianCalls, rayonWorkers, nativeRayonBatches,

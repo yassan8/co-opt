@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | 構成、面数、視野数、波長、入射瞳径、参照球の確認 | `inspect` | `coopt_inspect_design` |
 | [自由曲面と瞳の評価・設計感度](architecture/surface-pupil-ad.md) | `surface` | `coopt_surface` |
+| 主光線基準のスポットRMS半径（µm） | `spot-rms` | `coopt_spot_rms` |
 | 波面RMSと有効サンプル数 | `wavefront-rms` | `coopt_wavefront_rms` |
 | 像高別のサジタル・タンジェンシャルMTF | `mtf` | `coopt_mtf` |
 | 入力仕様、コマンド、解析ID一覧 | `catalog` | `coopt_catalog` |
@@ -32,17 +33,18 @@ Macは各行の先頭の `.\co-opt.cmd` を `./co-opt` に変更する。この�
 
 MCPで使う場合は `codex.example.toml` を参照し、同梱の実行ファイル、サーバー、読み取り対象のフォルダーの絶対パスを自分の環境に合わせる。既存の設定は自動変更しない。
 
-## Windows x64で波面と最適化を並列計算する
+## Windows x64で波面・スポット・最適化を並列計算する
 
-Windows版のZIPを丸ごと展開し、同梱の25視野トリプレットで試せる。`--engine native` はCPU、`--engine cuda` は対応する光線をGPUに送る。未指定時は従来のWASMを使う。
+Windows版のZIPを丸ごと展開し、同梱の25視野トリプレットで試せる。`--engine native` はCPU、`--engine cuda` はCubeCL、`--engine cuda-oxide` はCUDA Rustで対応する光線を追跡する。未指定時は従来のWASMを使う。
 
 ```powershell
 .\co-opt.cmd inspect --model examples/native-triplet.json
 .\co-opt.cmd wavefront-rms --model examples/native-triplet.json --conditions examples/native-wavefront.json --engine native --threads 8 --out wave-cpu.json
+.\co-opt.cmd spot-rms --model examples/native-triplet.json --conditions examples/native-spot.json --engine cuda-oxide --threads 8 --out spots.csv
 .\co-opt.cmd optimize --model examples/native-triplet.json --conditions examples/native-optimize.json --engine cuda --threads 8 --out opt-gpu.json
 ```
 
-JSONの `execution` にRayonの実参加数、採用したGPU光線数、CPUに戻った理由を出す。計算方式の指定はCLI専用。[適用範囲・比較手順・出力項目](architecture/cli-native.md)を参照。
+JSONの `execution` にRayonの実参加数、採用したGPU光線数、CPUに戻った理由を出す。このオプションはCLIで指定する。Desktopでは設定と最適化から選択できる。[適用範囲・比較手順・出力項目](architecture/cli-native.md)を参照。
 
 ## ソースから試す
 

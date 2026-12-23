@@ -4,7 +4,7 @@ export type Engine = 'native-rust' | 'rust-wasm' | 'javascript';
 export type ExecutionStatus = 'idle' | 'running' | 'completed' | 'partial' | 'cancelled' | 'failed';
 export type Evidence = {
   stage: string; engine: Engine;
-  accelerator?: 'cubecl-cuda' | 'cuda-cufft';
+  accelerator?: 'cubecl-cuda' | 'cuda-oxide' | 'cuda-cufft';
   rayonWorkersObserved?: number; webWorkersObserved?: number;
 };
 export type ExecutionReport = {
@@ -75,7 +75,7 @@ export class Execution {
     const { stage, engine } = evidence;
     if (!stage || !['native-rust', 'rust-wasm', 'javascript'].includes(engine)) return;
     const accelerator = engine === 'native-rust' &&
-      (evidence.accelerator === 'cubecl-cuda' || evidence.accelerator === 'cuda-cufft')
+      (evidence.accelerator === 'cubecl-cuda' || evidence.accelerator === 'cuda-oxide' || evidence.accelerator === 'cuda-cufft')
       ? evidence.accelerator : undefined;
     const id = engine + '/' + stage + '/' + (accelerator ?? '');
     const previous = this.steps.get(id);

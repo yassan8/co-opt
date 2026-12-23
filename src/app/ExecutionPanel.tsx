@@ -28,6 +28,8 @@ export function ExecutionPanel({ operation }: { operation?: string }) {
 export function ExecutionDetails({ operation, report }: { operation?: string; report: ExecutionReport }) {
   const { steps, nativeRust, rustWasm, rayon, cubecl, cuda, rayonWorkersObserved, webWorkersObserved } = report;
   const hasResult = steps.length > 0;
+  const oxide = steps.some(s=>s.accelerator==='cuda-oxide');
+  const cufft = steps.some(s=>s.accelerator==='cuda-cufft');
   const reused = report.reused.length > 0;
   const engines = (Object.keys(labels) as Engine[]).filter(e => steps.some(s => s.engine === e));
   const summary = engines.map(e => labels[e]).join(' + ');
@@ -37,7 +39,7 @@ export function ExecutionDetails({ operation, report }: { operation?: string; re
     ['Native Rust', usage(nativeRust)], ['Rust-WASM', usage(rustWasm)],
     ['Rayon', rayon ? t('Used') + ' × ' + rayonWorkersObserved : usage(rayon)],
     ['Web Workers', webWorkersObserved || usage(report.status === 'completed' && hasResult ? false : null)],
-    ['CubeCL', usage(cubecl)], ['CUDA', usage(cuda)],
+    ['CubeCL', usage(cubecl)], ['cuda-oxide', usage(oxide || (cuda===null ? null : false))], ['CUDA', usage(cuda)],
   ];
   return <details className="execution-panel" data-execution={report.status}
     data-operation={report.operation || operation}>
@@ -47,13 +49,13 @@ export function ExecutionDetails({ operation, report }: { operation?: string; re
         data-device={hasResult ? (cuda ? 'CPU+GPU' : 'CPU') : report.status === 'idle' ? 'idle' : 'unknown'}
         data-native-rust={state(nativeRust)} data-rust-wasm={state(rustWasm)}
         data-rayon={state(rayon)} data-rayon-workers={rayonWorkersObserved}
-        data-web-workers={webWorkersObserved} data-cubecl={state(cubecl)} data-cuda={state(cuda)}>
+        data-web-workers={webWorkersObserved} data-cubecl={state(cubecl)} data-cuda-oxide={oxide} data-cuda={state(cuda)}>
         {report.status !== 'completed' && <span className="execution-state">{phase}</span>}
         {hasResult ? <>
           <strong>{cuda ? 'CPU + GPU' : 'CPU'} · {summary}</strong>
           <span>Rayon {rayon ? '× ' + rayonWorkersObserved : usage(rayon)}</span>
           {webWorkersObserved > 0 && <span>Web Workers × {webWorkersObserved}</span>}
-          {cuda ? <><span>CubeCL {usage(cubecl)}</span><span>CUDA {cubecl ? t('Used') : '· cuFFT'}</span></>
+          {cuda ? <span>{[cubecl && 'CubeCL',oxide && 'cuda-oxide',cufft && 'cuFFT'].filter(Boolean).join(' + ')} · CUDA</span>
             : <span>CubeCL / CUDA {usage(cuda)}</span>}
         </> : report.status === 'completed' && !reused ? <span>{t('Unconfirmed')}</span> : null}
         {reused && <span>{report.reused.map(stage=>t(stage)).join(', ')} · {t('Reused')}</span>}
@@ -66,7 +68,7 @@ export function ExecutionDetails({ operation, report }: { operation?: string; re
       {hasResult && <dl className="execution-steps">
         {steps.map(({stage, engine, accelerator, rayonWorkersObserved: r, webWorkersObserved: w}) =>
           <div key={stage + engine + (accelerator ?? '')}><dt>{t(stage)}</dt>
-            <dd>{labels[engine]}{accelerator === 'cuda-cufft' ? ' · cuFFT (CUDA)' : accelerator ? ' · CubeCL (CUDA)' : ''}{r ? ' · Rayon × ' + r : ''}{w ? ' · Web Workers × ' + w : ''}</dd>
+            <dd>{labels[engine]}{accelerator === 'cuda-cufft' ? ' · cuFFT (CUDA)' : accelerator === 'cuda-oxide' ? ' · cuda-oxide (CUDA)' : accelerator ? ' · CubeCL (CUDA)' : ''}{r ? ' · Rayon × ' + r : ''}{w ? ' · Web Workers × ' + w : ''}</dd>
           </div>)}
       </dl>}
       {reused && <p>{t('Cached results do not count as a new calculation.')}</p>}

@@ -8,6 +8,7 @@ import { basename } from 'node:path';
 
 export function buildNativeCli() {
   assert.equal(process.platform + '-' + process.arch,'win32-x64');
+  execFileSync(process.execPath,['crates/co-opt-gpu/oxide/build.mjs','--check'],{windowsHide:true,stdio:'inherit'});
   const flags = process.env.CARGO_ENCODED_RUSTFLAGS?.split('\x1f') ??
     (process.env.RUSTFLAGS || '').split(/\s+/).filter(Boolean);
   for (const [source, target] of [[homedir(),'/local'],[process.cwd(),'/co-opt']]) {
@@ -20,7 +21,7 @@ export function buildNativeCli() {
   if (!cpp.includes('/DNDEBUG')) cpp.push('/DNDEBUG');
   const raw = execFileSync('cargo', [
     'build', '--release', '--locked', '--manifest-path', 'src-tauri/cli-engine/Cargo.toml',
-    '--features', 'cuda,cubecl-cuda', '--message-format=json-render-diagnostics',
+    '--features', 'cuda,cubecl-cuda,cuda-oxide', '--message-format=json-render-diagnostics',
   ], {
     env:{...process.env,CXXFLAGS:cpp.join(' '),CARGO_ENCODED_RUSTFLAGS:flags.join('\x1f')}, windowsHide:true,
     stdio:['ignore','pipe','inherit'], encoding:'utf8', maxBuffer:64 * 1024 ** 2,
@@ -28,7 +29,7 @@ export function buildNativeCli() {
   const bins = raw.trim().split(/\r?\n/).map(line=>JSON.parse(line)).filter(
     m=>m.reason==='compiler-artifact' && m.executable && m.target.name==='co-opt-engine');
   assert.equal(bins.length,1,'Cargo must produce one native CLI engine');
-  assert.ok(bins[0].features.includes('cubecl-cuda') && bins[0].features.includes('cuda'));
+  assert.ok(bins[0].features.includes('cubecl-cuda') && bins[0].features.includes('cuda') && bins[0].features.includes('cuda-oxide'));
   assert.equal(basename(bins[0].executable),'co-opt-engine.exe');
   const exe = readFileSync(bins[0].executable);
   assert.equal(exe.readUInt16LE(0x00),0x5a4d,'Windows executable');
