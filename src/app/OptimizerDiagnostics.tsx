@@ -25,11 +25,12 @@ function caption(report:RunReport, t:Label) {
 
 function Timings({r,t}:{r:RunReport;t:Label}) {
   const c = r.counters;
+  // The first progress report can arrive before the solver binds its counters.
+  if (!c) return <p>{t('この計算経路からは時間内訳を受信していません。反復履歴をご覧ください。',
+    'Timing details are unavailable on this route. See the iteration history.')}</p>;
   const gpuAimed = (c.cubeclAimedRays || 0) + (c.oxideAimedRays || 0);
   const gpuTraced = (c.cubeclTracedRays || 0) + (c.oxideTracedRays || 0) + (c.cubeclOpdRays || 0) + (c.oxideOpdRays || 0);
   const gpuDiff = (c.cubeclDifferentiatedRays || 0) + (c.oxideDifferentiatedRays || 0);
-  if (!c) return <p>{t('この計算経路からは時間内訳を受信していません。反復履歴をご覧ください。',
-    'Timing details are unavailable on this route. See the iteration history.')}</p>;
   const stages:[string,number,number][] = [
     [t('評価','Evaluations'), c.evaluations, c.evaluationMs],
     [t('自動微分の試行','AD attempts'), c.kktAdJacobianCalls + c.kktAdFallbacks, c.kktAdJacobianMs],

@@ -28,7 +28,7 @@ export function ExecutionPanel({ operation }: { operation?: string }) {
 export function ExecutionDetails({ operation, report }: { operation?: string; report: ExecutionReport }) {
   const { steps, nativeRust, rustWasm, rayon, cubecl, cuda, rayonWorkersObserved, webWorkersObserved } = report;
   const hasResult = steps.length > 0;
-  const oxide = steps.some(s=>s.accelerator==='cuda-oxide');
+  const oxide = cuda === null ? null : steps.some(s=>s.accelerator==='cuda-oxide');
   const cufft = steps.some(s=>s.accelerator==='cuda-cufft');
   const reused = report.reused.length > 0;
   const engines = (Object.keys(labels) as Engine[]).filter(e => steps.some(s => s.engine === e));
@@ -39,7 +39,7 @@ export function ExecutionDetails({ operation, report }: { operation?: string; re
     ['Native Rust', usage(nativeRust)], ['Rust-WASM', usage(rustWasm)],
     ['Rayon', rayon ? t('Used') + ' × ' + rayonWorkersObserved : usage(rayon)],
     ['Web Workers', webWorkersObserved || usage(report.status === 'completed' && hasResult ? false : null)],
-    ['CubeCL', usage(cubecl)], ['cuda-oxide', usage(oxide || (cuda===null ? null : false))], ['CUDA', usage(cuda)],
+    ['CubeCL', usage(cubecl)], ['cuda-oxide', usage(oxide)], ['CUDA', usage(cuda)],
   ];
   return <details className="execution-panel" data-execution={report.status}
     data-operation={report.operation || operation}>
@@ -49,7 +49,7 @@ export function ExecutionDetails({ operation, report }: { operation?: string; re
         data-device={hasResult ? (cuda ? 'CPU+GPU' : 'CPU') : report.status === 'idle' ? 'idle' : 'unknown'}
         data-native-rust={state(nativeRust)} data-rust-wasm={state(rustWasm)}
         data-rayon={state(rayon)} data-rayon-workers={rayonWorkersObserved}
-        data-web-workers={webWorkersObserved} data-cubecl={state(cubecl)} data-cuda-oxide={oxide} data-cuda={state(cuda)}>
+        data-web-workers={webWorkersObserved} data-cubecl={state(cubecl)} data-cuda-oxide={state(oxide)} data-cuda={state(cuda)}>
         {report.status !== 'completed' && <span className="execution-state">{phase}</span>}
         {hasResult ? <>
           <strong>{cuda ? 'CPU + GPU' : 'CPU'} · {summary}</strong>

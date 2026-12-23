@@ -127,7 +127,7 @@ test('PSF shows only observed kernels, supports keyboard disclosure and retains 
   const toggle = panel.locator('summary');
   await expect(panel).toHaveAttribute('data-execution','idle');
   await expect(live).toContainText('未実行');
-  for(const key of ['native-rust','rust-wasm','rayon','cubecl','cuda']) {
+  for(const key of ['native-rust','rust-wasm','rayon','cubecl','cuda-oxide','cuda']) {
     await expect(live).toHaveAttribute('data-'+key,'unknown');
   }
   const action = view.locator('[data-coopt-action=calculate]');
@@ -138,10 +138,10 @@ test('PSF shows only observed kernels, supports keyboard disclosure and retains 
   await expect(live).toHaveAttribute('data-device','CPU');
   await expect(live).toHaveAttribute('data-native-rust','false');
   await expect(live).toHaveAttribute('data-rust-wasm','true');
-  for(const key of ['rayon','cubecl','cuda']) await expect(live).toHaveAttribute('data-'+key,'false');
+  for(const key of ['rayon','cubecl','cuda-oxide','cuda']) await expect(live).toHaveAttribute('data-'+key,'false');
   await expect(live).toContainText('Rust-WASM');
   await toggle.press('Space');
-  await expect(panel.locator('.execution-tools dt')).toHaveText(['Native Rust','Rust-WASM','Rayon','Web Workers','CubeCL','CUDA']);
+  await expect(panel.locator('.execution-tools dt')).toHaveText(['Native Rust','Rust-WASM','Rayon','Web Workers','CubeCL','cuda-oxide','CUDA']);
   const stages=panel.locator('.execution-steps');
   await expect(stages).toBeVisible();
   for (const stage of ['波面（OPD）','検出器','PSF','波長合成']) await expect(stages).toContainText(stage);
