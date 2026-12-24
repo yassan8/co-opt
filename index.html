@@ -60,7 +60,12 @@
       window.dataLayer = window.dataLayer || [];
       window.gtag = function () { window.dataLayer.push(arguments); };
       window.gtag('js', new Date());
-      window.gtag('config', measurement);
+      // Keep file names, model URL parameters and navigation state out of the report.
+      window.gtag('config', measurement, {
+        coopt_platform: 'web', page_title: 'co-opt Web',
+        page_location: 'https://yassan8.github.io/co-opt/', page_referrer: '',
+      });
+      window.gtag('event', 'web_start', {coopt_platform:'web'});
       const tag = document.createElement('script');
       tag.async = true;
       tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + measurement;

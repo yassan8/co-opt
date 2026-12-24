@@ -198,3 +198,54 @@ test('Desktop spot points preserve field order, chief reference, units and devic
   invalid.answers[0].result.imagePointsUm.pop();
   assert.throws(()=>read(invalid),/Incomplete/);
 });
+
+test('optional desktop statistics only carry a closed tuple across the frame boundary', async()=>{
+  const {usagePacket,validIdentity,validPacket,usageLabels} = await import('../src/shared/usage-schema.ts');
+  const {WIN_ANALYSIS_ITEMS} = await import('../src/app/analysis-menu.ts');
+  const bad='C:/PRIVATE/SECRET-513-A.json';
+  for(const {value} of WIN_ANALYSIS_ITEMS) {
+    const packet=usagePacket(value,undefined,'completed',10,[]);
+    assert.ok(validPacket(packet));
+    assert.equal(usageLabels(packet).coopt_feature,value);
+  }
+  for(const id of ['optimize','opd','sag','glass-map','render','system-data','lens-drawing']){
+    assert.equal(usageLabels(usagePacket(id,undefined,'opened',0,[])).coopt_outcome,'opened');
+  }
+  assert.equal(usagePacket('render',undefined,'completed',250,[]),null);
+  assert.equal(usagePacket(bad,'kkt-sqp','completed',450,[]),null);
+  assert.equal(usagePacket('opd',undefined,bad,450,[]),null);
+  for(const invalid of [null,[],[1,1,0,0,0,bad],[bad,0,0,0,0],[1,1,0,0,0.5],[2,3,0,0,Infinity],[-1,0,0,0,0],Array(5)])assert.equal(validPacket(invalid),false);
+  const identity={clientId:'ba71a6c5b4c84642a00c792b28c79e1b',os:'macos',version:'0.1.10'};
+  assert.ok(validIdentity(identity));
+  for(const key of Object.keys(identity)) assert.equal(validIdentity({...identity,[key]:bad}),false);
+  const privateFields=[{engine:'native-rust',stage:bad,accelerator:bad,rayonWorkersObserved:8,score:-270.12345,config:{lens:bad}}];
+  assert.deepEqual(usageLabels(usagePacket('optimize',bad,'failed',15299.55,privateFields)),{
+    coopt_feature:'optimize',coopt_method:'unknown',coopt_engine:'rayon',coopt_outcome:'failed',coopt_duration:'5_to_30s',
+  });
+  for(const name of ['cuda-oxide','cubecl-cuda','cuda-cufft']){
+    const code=usagePacket('opd',undefined,'partial',123456,[{engine:'native-rust',accelerator:name}]);
+    assert.equal(usageLabels(code).coopt_engine,name);
+  }
+});
+
+test('desktop measurement follows actual execution and omits values, stale operations and free text',()=>{
+  const packets=[];
+  const old=globalThis.window;
+  globalThis.window={top:{__cooptUsageHost:{ capture:()=>p=>packets.push(p) }}};
+  try {
+    const stale=beginExecution('mtf');
+    const run=beginExecution('optimize','slsqp');
+    run.add({stage:'PRIVATE_SURFACE',engine:'native-rust',accelerator:'cuda-oxide'});
+    computationFailed(new Error('PRIVATE_INPUT'),run);
+    stale.finish();
+    run.finish();
+    run.finish();
+    assert.equal(packets.length,1);
+    assert.ok(packets[0].every(Number.isInteger));
+    assert.equal(packets[0][2],3);
+    assert.equal(packets[0][3],3);
+    assert(!JSON.stringify(packets).includes('PRIVATE_'));
+    beginExecution('malicious-file.json').finish();
+    assert.equal(packets.length,1);
+  }finally{if(old===undefined)delete globalThis.window;else globalThis.window=old;resetExecution();}
+});

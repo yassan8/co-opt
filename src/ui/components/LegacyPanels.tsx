@@ -2961,7 +2961,9 @@ export default function LegacyPanels() {
           }}
         >
           <div style={{ color: "black" }}>
-            <strong>{uiText("Privacy Policy:")}</strong> {uiText("We use Google Analytics to improve our service, but no personally identifiable information is collected.")}
+            <strong>{uiText("Privacy Policy:")}</strong> {uiText(import.meta.env.MODE === 'desktop'
+              ? "Usage sharing is optional. Change it in Settings → Privacy."
+              : "We use Google Analytics to improve our service, but no personally identifiable information is collected.")}
           </div>
           <div style={{ color: "black" }}>{uiText("Also, your design data is processed locally and never sent to our server.")}</div>
         </div>

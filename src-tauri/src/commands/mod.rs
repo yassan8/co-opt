@@ -8,6 +8,7 @@ pub mod optimizer;
 pub mod power;
 pub mod project;
 pub mod settings;
+pub mod usage;
 pub mod spot_kernel;
 pub mod psf_kernel;
 pub mod mtf_kernel;

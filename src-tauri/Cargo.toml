@@ -5,7 +5,7 @@ resolver = "2"
 
 [package]
 name = "co-opt-pro"
-version = "0.1.9"
+version = "0.1.10"
 description = "co-opt-pro desktop backend"
 authors = ["co-opt-pro"]
 edition = "2021"
@@ -24,6 +24,7 @@ cuda-oxide = ["cubecl-cuda", "co-opt-gpu/cuda-oxide"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 # Keep all FP64 bits when Tauri parses numeric optimizer frames. A single

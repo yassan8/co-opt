@@ -1,5 +1,7 @@
 // English source labels and their Japanese interface equivalents.
 export const uiMessages: Record<string, string> = {
+  "Privacy": "プライバシー",
+  "Usage sharing is optional. Change it in Settings → Privacy.": "利用状況の共有は任意です。［設定］→［プライバシー］で変更できます。",
   "Discrete variable groups": "離散変数グループ",
   "Digit check": "数字照合",
   "Variable limits": "変数の範囲",

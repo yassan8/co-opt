@@ -1,6 +1,8 @@
 import { OpticsChart } from './shared/optics-chart';
 import { webCommands } from './commands/web-api.mjs';
 import { uiText } from './shared/ui-language';
+import { installUsageHost } from './desktop/usage';
+import { DesktopPrivacy } from './app/DesktopPrivacy';
 import { installVersionUpdatePrompt } from './shared/app-update';
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -52,9 +54,11 @@ const bootReactApp = () => {
       if (!event.persisted) root.unmount();
     });
   }
+  if (import.meta.env.MODE === 'desktop') installUsageHost();
   root.render(
     <React.Suspense fallback={<div role="status">{uiText('Loading...')}</div>}>
       <App />
+      {import.meta.env.MODE === 'desktop' && window.self === window.top && <DesktopPrivacy />}
     </React.Suspense>
   );
   if (import.meta.env.MODE !== 'desktop') {

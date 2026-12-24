@@ -109,6 +109,8 @@ import DesignIntentSection, { OPEN_LENS_WORKSPACE } from "../ui/components/Desig
 import { ExtendedDataEditor } from "../ui/components/ExtendedDataEditor";
 import RequirementsSection from "../ui/components/RequirementsSection";
 import { RequirementTotal } from "../ui/components/RequirementTotal";
+import { DesktopPrivacy } from './DesktopPrivacy';
+import { getUsageHost, recordToolOpen } from '../shared/usage-channel';
 import LegacyPanels from "../ui/components/LegacyPanels";
 import { LiteratureImportPanel, SystemDataPanel } from "../ui/components/LegacyPanels";
 import {
@@ -3968,9 +3970,11 @@ const settingsTabs = [
   ['wavefront', 'Wavefront / OPD'],
   ['glass', 'Glass Map'],
 ] as const;
+const desktopTabs = [...settingsTabs, ['privacy','Privacy']] as const;
 
 function DesktopSettingsPage() {
-  const [tab, setTab] = useState<typeof settingsTabs[number][0]>('display');
+  const hasPrivacy = import.meta.env.MODE==='desktop' && !!getUsageHost();
+  const [tab, setTab] = useState<typeof desktopTabs[number][0]>('display');
   const editorDigits=useEditorDecimalPlaces();
   const language = useUiLanguage();
   const [forceMode, setForceMode] = useState<'stop' | 'entrance' | ''>(readForceModeFromUrl);
@@ -4121,7 +4125,7 @@ function DesktopSettingsPage() {
 
   return (
     <div className="settings-page">
-      <EditorTabs<typeof tab> id="settings" label="Settings" tabs={settingsTabs} active={tab} select={setTab} />
+      <EditorTabs<typeof tab> id="settings" label="Settings" tabs={hasPrivacy?desktopTabs:settingsTabs} active={tab} select={setTab} />
       <div {...panel('display')}>
         <div className="settings-section-title is-first">{uiText('Appearance')}</div>
         <LayoutPreference />
@@ -4158,6 +4162,7 @@ function DesktopSettingsPage() {
         <div className="settings-section-help">{uiText('Open Debug in the navigator to inspect the next optimization run.')}</div>
       </div>
 
+      {hasPrivacy && <div {...panel('privacy')}><DesktopPrivacy settings /></div>}
       <div {...panel('quadrature')}>
         <SurfaceSession view="pupil" />
       </div>
@@ -9563,6 +9568,7 @@ const collectLegacyCrossRays = async (
         rows = primaryTraceRows(activeCfg) ?? rows;
       } catch (_) {}
       if (!Array.isArray(rows) || rows.length === 0) {
+        computationFailed();
         setOptimizeState((prev: any) => ({ ...prev, status: 'error', issue: 'No optical system data', phase: 'error' }));
         return;
       }
@@ -9668,6 +9674,7 @@ const collectLegacyCrossRays = async (
         const issue = language === 'ja'
           ? `評価項目 ${missing.id} の${missing.kind === 'field' ? '視野' : '波長'} ${missing.index} がありません。入力を確認してください。`
           : `Requirement ${missing.id} refers to missing ${missing.kind === 'field' ? 'field' : 'wavelength'} ${missing.index}.`;
+        computationFailed();
         setOptimizeState((prev: any) => ({ ...prev, status: 'error', phase: 'error', issue }));
         return;
       }
@@ -10965,7 +10972,7 @@ const collectLegacyCrossRays = async (
       setOptMethod(settings.method);
       setOptMaxIterations(settings.maxIterations);
       setOptRunGrid(settings.grid);
-      trackAnalysisRun(() => withOptimizerWorkerMode(() => runOptimize(settings)));
+      trackAnalysisRun(() => withOptimizerWorkerMode(() => runOptimize(settings)), 'optimize', settings.method);
       return settings;
     };
 
@@ -12473,6 +12480,7 @@ const collectLegacyCrossRays = async (
 
 
   const openMdiAuxWindow = (id: string, title: string, url: string, defaultBounds?: { width?: number; height?: number; x?: number; y?: number }) => {
+    if(!mdiAuxWindows[id]?.open) recordToolOpen(id);
     setPhonePage(id);
     const nextZ = getNextMdiZIndex();
     setMdiAuxWindows((prev) => {
@@ -12568,7 +12576,7 @@ const collectLegacyCrossRays = async (
   };
 
   const openSettingsMdiWindow = () => {
-    openMdiAuxWindow('settings', 'Settings', buildMdiModeUrl('settings'), { width: 520, height: 620, x: 220, y: 110 });
+    openMdiAuxWindow('settings', 'Settings', buildMdiModeUrl('settings'), { width: getUsageHost() ? 628 : 520, height: 620, x: 220, y: 110 });
   };
 
   const openOptimizeMdiWindow = () => {

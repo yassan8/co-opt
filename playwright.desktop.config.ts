@@ -6,7 +6,7 @@ const baseURL = 'http://127.0.0.1:5289/';
 const testMatch = [
   'ci-optics.spec.ts', 'optimizer-double-gauss.spec.ts', 'optimization-debug.spec.ts', 'execution-panels.spec.ts', 'surface-editor.spec.ts','afocal.spec.ts',
   'lens-drawing.spec.ts', 'iso12233.spec.ts', 'requirement-cases.spec.ts',
-  'settings-tabs.spec.ts','interferogram.spec.ts','layout-navigation.spec.ts', 'map-palette.spec.ts', 'zernike.spec.ts', 'geometric-mtf.spec.ts',
+  'desktop-usage.spec.ts','settings-tabs.spec.ts','interferogram.spec.ts','layout-navigation.spec.ts', 'map-palette.spec.ts', 'zernike.spec.ts', 'geometric-mtf.spec.ts',
 ];
 export default defineConfig({
   ...web,

@@ -109,7 +109,7 @@ export default defineConfig(({ mode }) => ({
       input: {
         app: "index.html",
         main: "main.ts",
-        ...(mode === 'desktop' ? {} : { download: 'download/index.html' }),
+        ...(mode === 'desktop' ? {} : { download: 'download/index.html', usage: 'usage/v1.html' }),
       },
       output: {
         assetFileNames: 'assets/[name]-[hash][extname]',

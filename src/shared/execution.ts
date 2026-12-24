@@ -1,3 +1,6 @@
+import { getUsageHost } from './usage-channel';
+import { usagePacket } from './usage-schema';
+
 /** Per-view trace. Only successful optical kernels can add evidence. Environment,
  * availability, settings, attempted calls and graphics are deliberately ignored. */
 export type Engine = 'native-rust' | 'rust-wasm' | 'javascript';
@@ -67,7 +70,9 @@ export class Execution {
   private status: ExecutionStatus = 'running';
   private outcome?: 'failed' | 'cancelled' | 'partial';
 
-  constructor(readonly operation: string) {}
+  private readonly sendUsage = getUsageHost()?.capture();
+  private readonly startedAt = this.sendUsage ? performance.now() : 0;
+  constructor(readonly operation: string, private readonly method?:string) {}
 
   /** A late worker or a stale popup must never update the next calculation. */
   add = (evidence: Evidence) => {
@@ -117,6 +122,13 @@ export class Execution {
     this.status = this.outcome ?? 'completed';
     this.publish();
     if (active === this) active = undefined;
+    if (this.sendUsage) {
+      try {
+        const packet=usagePacket(this.operation, this.method, this.status,
+          performance.now()-this.startedAt, Array.from(this.steps.values()));
+        if(packet) this.sendUsage(packet);
+      } catch { /* Optional usage reporting must not interfere with a result. */ }
+    }
   }
 
   publish() {
@@ -143,8 +155,8 @@ export function executionReport(operation: string, status: ExecutionStatus, step
   };
 }
 
-export function beginExecution(operation: string) {
-  active = new Execution(operation);
+export function beginExecution(operation: string, method?:string) {
+  active = new Execution(operation, method);
   active.publish();
   return active;
 }

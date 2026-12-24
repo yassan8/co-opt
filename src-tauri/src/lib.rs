@@ -116,6 +116,7 @@ pub fn desktop_builder() -> tauri::Builder<tauri::Wry> {
             commands::io::export_free_cad_document,
             commands::ai::ai_chat_stub,
             commands::project::load_default_project,
+            commands::usage::desktop_usage_preference,
             commands::settings::read_desktop_setting,
             commands::settings::write_desktop_setting,
             commands::settings::get_desktop_settings_path,
@@ -128,6 +129,7 @@ pub fn desktop_builder() -> tauri::Builder<tauri::Wry> {
 
 pub fn run() {
     desktop_builder()
+        .manage(commands::usage::UsageHost::default())
         .setup(|app| {
             let _ = commands::settings::ensure_desktop_settings_file(app.handle());
             Ok(())

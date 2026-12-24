@@ -65,6 +65,36 @@ model {
     component desktop 'Desktop' {
       technology 'Tauri IPC'
       description 'Windows x64・Apple Silicon。TauriからNative Rustを直接呼び出す。Windowsの小さい像高・横収差・開口の反復はWebView2共有バッファを使い、大きい要求や非対応の環境では通常の受け渡しを使う。'
+      source consent '初回起動と設定' {
+        description '同意前は計測を開始しない。設定のプライバシーで変更できる。'
+      }
+      verified localOnly '外部通信なし' {
+        description '未選択・拒否・撤回・検証実行は計測しない。オフラインでも光学計算を利用できる。'
+      }
+      task grant '端末に選択を保存' {
+        description 'Tauriで同意とランダムIDを設計と別に保存。撤回で計測を停止し、IDを削除する。'
+      }
+      verified usage '機能と計算の分類' {
+        description '解析・手法・実際に使用した演算方式・成否・時間帯を固定の分類番号に制限。設計値やファイル名は渡さない。'
+      }
+      task receiver '計測専用ページ' {
+        technology 'Pages / MessageChannel'
+        description '同意後だけ設計画面と別のオリジンでGoogleタグを読み込む。起動情報と分類番号を検査する。'
+      }
+      source webStats '公開Web版の起動' {
+        description 'Webは web_start。ローカル・自動試験・子画面を除外。'
+      }
+      verified ga 'Google Analytics 4' {
+        description '同じ測定IDで区別。Desktopは desktop_start、desktop_tool_open、desktop_analysis、desktop_optimize。'
+      }
+      consent -> localOnly '送信しない'
+      consent -> grant '同意'
+      grant -> localOnly '撤回'
+      grant -> usage '同意中のみ'
+      usage -> receiver '分類番号のみ'
+      grant -> receiver 'OS・版・ランダムID'
+      receiver -> ga 'desktop'
+      webStats -> ga 'web'
     }
     component cli 'CLI（AI契約不要）' {
       technology 'Node.js 24'
@@ -1497,10 +1527,23 @@ views {
     style current.execution { color slate }
     include current.saved with { navigateTo surfacePath }
     include current.web with { navigateTo phoneDesign }
+    include current.desktop with { navigateTo desktopPrivacy }
     include current.psf with { navigateTo spectralPsf }
     include current.gpu with { navigateTo nativeFft }
     include current.execution with { navigateTo executionUi }
     include current.cliEngine with { navigateTo windowsCli }
+  }
+  view desktopPrivacy of current.desktop {
+    title '05・06｜利用状況の共有と停止'
+    description 'Desktopの同意設定と集計経路。光学設計データは計測に使用しない。'
+    autoLayout TopBottom 42 32
+    include *
+    style consent, localOnly, grant, usage, receiver, webStats, ga {
+      textSize lg
+      padding sm
+    }
+    style localOnly { color slate }
+    style usage, ga { color green }
   }
   view phoneDesign of current.web {
     title '02・05・08｜スマホとPCで設計する'

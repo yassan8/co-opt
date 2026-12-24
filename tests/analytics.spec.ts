@@ -35,6 +35,11 @@ test('only the published workspace starts Analytics, once, and remembers an excl
   await page.goto(root+'?v=normal');
   expect(await snapshot()).toEqual({disabled:false,configured:1,scripts:1});
   expect(tags).toEqual(['https://www.googletagmanager.com/gtag/js?id='+id]);
+  const measurement = await page.evaluate(()=> (window as any).dataLayer.map((a:any)=>Array.from(a)).slice(1));
+  expect(measurement).toEqual([
+    ['config',id,{coopt_platform:'web',page_title:'co-opt Web',page_location:root,page_referrer:''}],
+    ['event','web_start',{coopt_platform:'web'}],
+  ]);
   const frame = page.frameLocator('#analysis');
   await page.evaluate(src=>{
     const child=document.createElement('iframe');

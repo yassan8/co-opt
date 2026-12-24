@@ -6,6 +6,8 @@ LikeC4 の `implementationStatus` で入口・計算・検証の差を、`priori
 
 実案件の光学判断を、保存したモデルと評価条件から再現できるようにする。焦点距離150 mmのレンズ反転比較とZ 28–400mmのMTF比較を、計算結果と条件の再現性を確認するケースに使う。
 
+[Desktopの利用状況の共有](desktop-privacy.md)は初回起動時の同意制。LikeC4の `desktopPrivacy` に計測範囲と撤回時の動作を示す。設計データは渡さない。
+
 ## 00｜運用・Codexへの依頼先
 
 00は参照用の目次。方針・仕様とその経緯は01に残す。設計図の正本は [co-opt.c4](co-opt.c4)。手元の開発環境では検査後に `tools/development/generated/likec4/index.html` を開くと、サーバーなしで全図を参照できる。図を更新したら `npm --prefix tools/development run check -- architecture` で再生成する。

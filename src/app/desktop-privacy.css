@@ -1,0 +1,24 @@
+dialog.desktop-privacy {
+  box-sizing: border-box;
+  color: #1c2c44;
+  background: #fff;
+  width: min(466px, 92vw);
+  max-height: 90vh;
+  padding: 17px 20px 14px;
+  border: 1px solid #92a4be;
+  border-radius: 6px;
+  box-shadow: 0 9px 24px #162e492b;
+  font: 13px/1.58 system-ui, sans-serif;
+  margin: auto;
+}
+dialog.desktop-privacy::backdrop { background: #14233845; }
+body.dark-mode dialog.desktop-privacy { color: #f0f4fa; background:#192435; border-color:#536880; }
+.desktop-privacy h2 { font-size: 16px; margin: 0 0 11px; color: inherit; }
+.desktop-privacy p { margin: 9px 0; line-height: 1.6; max-width: 72ch; }
+.desktop-privacy summary { width: fit-content; cursor: pointer; text-decoration: underline; }
+.desktop-privacy [role=alert] { color:#ac361a; }
+body.dark-mode .desktop-privacy [role=alert] { color: #ffae8d; }
+.desktop-privacy .privacy-actions { display: flex; flex-wrap:wrap; justify-content:flex-end; gap: 9px; margin-top:15px; }
+.desktop-privacy .privacy-actions button { min-width:112px; font: inherit; padding: 4px 13px; color:inherit; background:transparent; border:1px solid #8498b0; border-radius:4px; }
+.desktop-privacy .privacy-actions button:hover { background: #6499dc27; }
+.desktop-privacy button:focus-visible { outline:2px solid #397fe3; outline-offset:2px; }
