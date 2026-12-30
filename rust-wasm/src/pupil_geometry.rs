@@ -41,12 +41,22 @@ pub(super) fn from_vertex(
     image: usize,
     wavelength: f64,
 ) -> Option<f64> {
+    exit_conjugate(rows, stop, image, wavelength).map(|(z, _)| z)
+}
+
+/// Position relative to the last vertex and signed pupil magnification.
+pub(super) fn exit_conjugate(
+    rows: &[Value],
+    stop: usize,
+    image: usize,
+    wavelength: f64,
+) -> Option<(f64, f64)> {
     if image > rows.len() || stop >= image {
         return None;
     }
     // The stop is its own conjugate when it is also the last surface.
     if stop + 1 == image {
-        return Some(0.);
+        return Some((0., 1.));
     }
     let mut m = [1., 0., 0., 1.];
     let mut medium = 1.;
@@ -64,6 +74,11 @@ pub(super) fn from_vertex(
         } else {
             0.
         };
+        let power = if i > stop {
+            power + super::surface_v1::diffractive::vertex_power(row, wavelength)?
+        } else {
+            power
+        };
         let gap = if i + 1 == image {
             0.
         } else {
@@ -75,8 +90,8 @@ pub(super) fn from_vertex(
     if m[3].abs() < 1e-12 {
         return None;
     }
-    let z = exit_from_matrix(m, 0., medium).0;
-    z.is_finite().then_some(z)
+    let (z, beta) = exit_from_matrix(m, 0., medium);
+    (z.is_finite() && beta.is_finite()).then_some((z, beta))
 }
 
 #[cfg(test)]
@@ -95,11 +110,35 @@ mod tests {
             json!({"object type":"Image"}),
         ];
         // Front section power is 0.025/mm. Six mm in n=1.5 gives A=0.9 and B=-4.
-        let p = super::super::estimate_entrance_pupil_json(&rows, 2, 8.).unwrap();
+        let p = super::super::estimate_entrance_pupil_json(&rows, 2, 8., 0.5876).unwrap();
         assert!((p.position_mm - 4. / 0.9).abs() < 1e-12);
         assert!((p.diameter_mm - 8. / 0.9).abs() < 1e-12);
         assert!((p.magnification - 1. / 0.9).abs() < 1e-12);
         assert!(super::entrance_from_matrix([0., 1., -1., 0.], 8.).is_none());
+    }
+
+    #[test]
+    fn diffractive_pupil_transfer_includes_power_but_not_the_final_gap_twice() {
+        let mut rows = [
+            json!({"object type":"Object","thickness":"INF"}),
+            json!({"object type":"Stop","material":"AIR","thickness":20.,"semidia":1.}),
+            json!({"material":"AIR","radius":"INF","thickness":100.,"physical":{
+                "diffraction":{"kind":"kinoform","focalMm":100.,"designNm":550.,"order":1}
+            }}),
+            json!({"object type":"Image"}),
+        ];
+        let (z, beta) = super::exit_conjugate(&rows, 1, 3, 0.55).unwrap();
+        assert!((z + 25.).abs() < 1e-11);
+        assert!((beta - 1.25).abs() < 1e-11);
+        let pos = |r: &[serde_json::Value], nm: f64| from_vertex(r, 1, 3, nm / 1000.).unwrap();
+        assert!((pos(&rows, 440.) + 20. / 0.84).abs() < 1e-11);
+        rows[2]["thickness"] = json!(235.);
+        assert_eq!(pos(&rows, 550.), z);
+        let st = super::super::trace_paraxial_ray_from_stop_json(&rows, 1, 0.55).unwrap();
+        assert!((st.image_distance_mm - z).abs() < 1e-11);
+        let last = super::super::trace_paraxial_ray_from_stop_json(&rows, 2, 0.55).unwrap();
+        assert_eq!(last.image_distance_mm, 0.);
+        assert_eq!(last.initial_alpha, last.final_alpha);
     }
 
     #[test]

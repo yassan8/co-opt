@@ -1,5 +1,5 @@
 import type { AngularInput, AngularMtfInput, AngularPsfResult, AngularMtfResult } from '../../shared/contracts/optics';
-import { newShape, requireLegacy } from '../../analysis/surface-contract.mjs';
+import { usesSurfaceTrace, requireLegacy } from '../../analysis/surface-contract.mjs';
 import { checkAnalysisRows, classicalSeidelRows } from '../../../raytracing/core/versioned-trace.ts';
 import { preloadRustRayTracingWasm as prepareRayKernels } from '../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 
@@ -12,7 +12,7 @@ import { aimInfiniteAngle } from '../../../evaluation/spot-aim.ts';
 
 async function prepareVersionedTrace(request: { opticalSystemRows?: unknown } | null | undefined) {
   const rows = request?.opticalSystemRows;
-  if (!Array.isArray(rows) || !rows.some(newShape)) return;
+  if (!Array.isArray(rows) || !rows.some(usesSurfaceTrace)) return;
   await prepareRayKernels();
   checkAnalysisRows(rows);
 }
@@ -33,7 +33,7 @@ function opticalRuntimeLabel(): string {
 // platforms. Raw host commands only understand the historical row layout.
 function needsSharedTrace(request: any): boolean {
   return Array.isArray(request?.opticalSystemRows) && request.opticalSystemRows.some((row:any)=>{
-    if (newShape(row)) return true;
+    if (usesSurfaceTrace(row)) return true;
     const value=String(row?.__cooptGapMaterial??row?.__cooptActualMaterial??row?.material??'').trim();
     return value && !Number.isFinite(Number(value)) && !/^(air|vacuum|empty|mirror|null|-)$/i.test(value);
   });
@@ -2654,7 +2654,7 @@ async function addAxisResolvedParaxialMetrics(
 
   // Aperture magnification also changes with meridian. Reuse the merit
   // kernel's pupil transfer for each section of a centered prescription.
-  const directional = opticalSystemRows.some(newShape) && !hasDecenteredGeometry(opticalSystemRows);
+  const directional = opticalSystemRows.some(usesSurfaceTrace) && !hasDecenteredGeometry(opticalSystemRows);
   const horizontal = directional ? requirementParaxialMetrics(opticalSystemRows, wavelength, "sagittal") : null;
   const vertical = directional ? requirementParaxialMetrics(opticalSystemRows, wavelength, "tangential") : null;
   const x = buildAxisParaxialMetricSet(
@@ -2701,7 +2701,7 @@ export async function runNativeParaxialMetrics(
   const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
   const objectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
 
-  if (!hasOpticalHost() || opticalSystemRows.some(newShape)) {
+  if (!hasOpticalHost() || opticalSystemRows.some(usesSurfaceTrace)) {
     if (opticalSystemRows.length === 0) throw new Error("runNativeParaxialMetrics(web): opticalSystemRows is empty");
 
     const { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
@@ -2771,7 +2771,7 @@ export async function runNativeParaxialMetrics(
 export async function runNativeSeidel(
   payload: NativeSeidelRequest,
 ): Promise<NativeSeidelResponse> {
-  if (payload?.opticalSystemRows?.some(newShape)) {
+  if (payload?.opticalSystemRows?.some(usesSurfaceTrace)) {
     await prepareVersionedTrace(payload);
     payload = {...payload, opticalSystemRows: classicalSeidelRows(payload.opticalSystemRows)};
   }
@@ -8426,7 +8426,7 @@ export async function runNativeGridDistortion(
     const hasFiniteFocalLengthY = Number.isFinite(focalLengthY) && Math.abs(focalLengthY) > 1e-12;
     // Without an angular scale the grid has no physical size. An actual
     // finite-conjugate object-height grid can use its magnification instead.
-    if (opticalSystemRows.some(newShape) && (!hasFiniteFocalLengthX || !hasFiniteFocalLengthY)
+    if (opticalSystemRows.some(usesSurfaceTrace) && (!hasFiniteFocalLengthX || !hasFiniteFocalLengthY)
         && !(finiteSystem && gridFieldMode === 'height' && magnificationX > 1e-9 && magnificationY > 1e-9)) {
       throw new DistortionScaleError();
     }
@@ -8580,7 +8580,7 @@ export async function runNativeGridDistortion(
       // project each traced radial image height back onto its grid azimuth.
       // Equal first-order powers do not imply rotational symmetry. XY and
       // spline terms may act only away from both axes.
-      const needsXY = opticalSystemRows.some(newShape);
+      const needsXY = opticalSystemRows.some(usesSurfaceTrace);
       if (typeof traceRadialDistortion === "function" && !axisAnamorphic && !needsXY) {
         try {
           const radialSamples = idealX.map((x, index) => {

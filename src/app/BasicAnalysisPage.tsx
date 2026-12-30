@@ -14,7 +14,7 @@ import { primaryTraceRows } from '../../data/optical-subsystems';
 import { uiText } from '../shared/ui-language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getRustRayTracingWasmSync, preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
-import { newShape } from '../analysis/surface-contract.mjs';
+import { usesSurfaceTrace } from '../analysis/surface-contract.mjs';
 import { generateSurfaceOptions } from '../../evaluation/spot-diagram.ts';
 import { AnalysisGridSamplingField } from './AnalysisGridSamplingField';
 import { AnalysisRayCountField } from './AnalysisRayCountField';
@@ -729,7 +729,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
             });
             nativeRendered = true;
           } catch (nativeError) {
-            if (getOpticalRowsFromHost(nativeRunner.host).some(newShape)) throw nativeError;
+            if (getOpticalRowsFromHost(nativeRunner.host).some(usesSurfaceTrace)) throw nativeError;
             console.warn('[Spot Diagram] Native path failed; falling back to Rust-WASM.', nativeError);
           }
         }

@@ -4102,7 +4102,7 @@ class SystemRequirementsEditor {
     }
 
     w.__cooptLastRequirementsEval = {at: Date.now(), stage: 'done', updated: updates.length};
-    if (!options?.displayOnly) this._publishRequirementScore('system-requirements-editor', activeConfigId);
+    if (!options?.displayOnly && !options?.privateRead) this._publishRequirementScore('system-requirements-editor', activeConfigId);
     };
 
     // A row edit can replace the table while an older sweep is running.
@@ -4455,11 +4455,11 @@ try {
   if (typeof window !== 'undefined') {
     (window as any).__cooptInitSystemRequirementsEditor = __cooptInitSystemRequirementsEditor;
     let reader: SystemRequirementsEditor | undefined;
-    (window as any).__cooptEvaluateCommittedRequirements = async (rows: any[], displayOnly = false) => {
+    (window as any).__cooptEvaluateCommittedRequirements = async (rows: any[], displayOnly = false, privateRead = false) => {
       const detached = new SystemRequirementsEditor(structuredClone(rows));
       if (displayOnly) reader = detached;
       try {
-        await detached.evaluateAndUpdateNow({ reason: 'optimize-final-score', forceSilent: true, silent: true, displayOnly });
+        await detached.evaluateAndUpdateNow({ reason: 'optimize-final-score', forceSilent: true, silent: true, displayOnly, privateRead });
         return detached.getData();
       } finally {
         if (reader === detached) reader = undefined;

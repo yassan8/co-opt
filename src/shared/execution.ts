@@ -7,6 +7,7 @@ export type Engine = 'native-rust' | 'rust-wasm' | 'javascript';
 export type ExecutionStatus = 'idle' | 'running' | 'completed' | 'partial' | 'cancelled' | 'failed';
 export type Evidence = {
   stage: string; engine: Engine;
+  computeDevice?: 'Metal' | 'Vulkan' | 'WebGPU';
   accelerator?: 'cubecl-cuda' | 'cuda-oxide' | 'cuda-cufft';
   rayonWorkersObserved?: number; webWorkersObserved?: number;
 };

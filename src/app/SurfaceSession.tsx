@@ -2,9 +2,10 @@ import {createContext, useContext, lazy, Suspense, useEffect, useState, type Rea
 import {setCellControl} from '../../data/lens-cell-controls';
 import {getActiveConfiguration,type Configuration} from '../../data/table-configuration';
 import {opticalSubsystems} from '../../data/optical-subsystems';
-import {commitSubsystemChange} from './configuration-lens-session';
+import {fieldRevisionRows} from '../../data/field-position';
+import {commitLensDrawing,commitSubsystemChange,lensProjectRevision} from './configuration-lens-session';
 import {commitDraft} from '../analysis/surface-edit.mjs';
-import {newShape} from '../analysis/surface-contract.mjs';
+import {newShape,usesSurfaceTrace} from '../analysis/surface-contract.mjs';
 import {useLabel, type Data, type SurfaceDraft} from '../ui/components/SurfaceControls';
 
 export const ShapeOptimizer=lazy(()=>import('../ui/components/ShapeOptimizer'));
@@ -39,7 +40,40 @@ function editReference(id:unknown, data:Pick<Configuration['systemData'],'imageS
     c.systemData = {...c.systemData,...data};
   },title);
 }
-const session={active:getActiveConfiguration,commit,editReference};
+// One undo step per Apply. Effects belong to the sequential row and follow
+// it when the prescription is saved, reordered or duplicated. No analysis
+// maps, fitted spectra or mutable worker output are stored in the design.
+function commitPhysical(configId:unknown, expected:string, settings:Data|undefined, effects:(Data|null)[]|null, title:string) {
+  commitSubsystemChange(project=>{
+    const active=project.configurations.find(c=>String(c.id)===String(project.activeConfigId));
+    if(!active||active.id!==configId)throw Error('The active configuration changed. / 構成が変更されました。');
+    if(active.metadata?.locked)throw Error('Locked configuration / 読取専用の構成です。');
+    active.opticalSubsystems??=opticalSubsystems(active);
+    const group=active.opticalSubsystems.find(g=>g.id==='sequential');
+    if(group?.source!=='rows'||(effects&&group.rows.length!==effects.length)||surfaceRevision(active,group)!==expected)
+      throw Error('The prescription changed. Reload settings. / 光学系が変わりました。設定を読み直してください。');
+    // A co-light transfer may only update the housing. Preserve every other
+    // optical setting and avoid writing resolved scenario values to the LDE.
+    if(effects===null){
+      if(!settings?.coLight)throw Error('Missing co-light housing');
+      active.physicalOptics={version:1,...active.physicalOptics,coLight:structuredClone(settings.coLight)};
+      return;
+    }
+    if(settings)active.physicalOptics=structuredClone(settings);
+    group.rows.forEach((row:Data,i)=>{
+      const effect=effects[i];
+      if (effect&&Object.keys(effect).length) row.physical=structuredClone(effect);
+      else delete row.physical;
+    });
+  },title);
+}
+const session={active:getActiveConfiguration,epoch:lensProjectRevision,commit,editReference,commitLensDrawing,commitPhysical};
+export function applyPhysicalSettings(...args:Parameters<typeof commitPhysical>) {
+  connect().commitPhysical(...args);
+}
+export function changeLensDrawing(...args:Parameters<typeof commitLensDrawing>) {
+  connect().commitLensDrawing(...args);
+}
 export function changeImageSpace(id:unknown,enabled:boolean,plane:'exit-pupil'|'image-plane',title:string) {
   connect().editReference(id,{imageSpace:enabled?'afocal':'focal',afocalReferencePlane:plane},title);
 }
@@ -63,8 +97,10 @@ function workspace():Workspace {
 const connect=()=>workspace().__cooptSurfaceSession??session;
 
 export function surfaceRevision(config:Data,group:Data) {
-  return JSON.stringify([config.id,config.metadata?.locked,config.surfaceV1,config.systemData,config.sourceSets,
-    config.fieldSets,config.object,config.source,group]);
+  const fields=Array.isArray(config.fieldSets)?config.fieldSets.map((set:Data)=>set&&Array.isArray(set.rows)?
+    {...set,rows:fieldRevisionRows(set.rows)}:set):config.fieldSets;
+  return JSON.stringify([config.id,config.metadata?.locked,config.physicalOptics,config.surfaceV1,config.systemData,config.sourceSets,
+    fields,fieldRevisionRows(config.object),config.source,group,connect().epoch?.()??0]);
 }
 export function applySurfaceDraft(config:Data,initial:Data,draft:SurfaceDraft,restore:boolean,title:string) {
   connect().commit(config.id,initial,draft,restore,title);
@@ -74,29 +110,52 @@ function readContext() {
   if (!config) return null;
   const group=opticalSubsystems(config).find(g=>g.id==='sequential');
   if (group?.source!=='rows'||group.rows.length<3) return null;
-  return {config,group,revision:surfaceRevision(config,group),special:group.rows.some(newShape),
+  return {config,group,epoch:connect().epoch?.()??0,revision:surfaceRevision(config,group),special:group.rows.some(usesSurfaceTrace),
     configured:!!((group as Data).surfaceV1||(config as Data).surfaceV1)};
 }
-export function useSurfaceContext(enabled=true) {
+// Multiple MDI windows receive the very same configuration notification.
+// Resolve and serialize the prescription once per event, not once per window.
+const revisionByEvent=new WeakMap<Event,ReturnType<typeof readContext>>();
+function eventSnapshot(event?:Event){
+  if(!event)return readContext();
+  if(!revisionByEvent.has(event))revisionByEvent.set(event,readContext());
+  return revisionByEvent.get(event)??null;
+}
+export function useSurfaceContext(enabled=true,includeDrawings=false) {
   const [context,setContext]=useState(()=>enabled?readContext():null);
   const [selected,choose]=useState(false);
   useEffect(()=>{
     if(!enabled)return;
     const host=workspace();
-    const refresh=()=>{const next=readContext();setContext(old=>old?.revision===next?.revision?old:next);};
-    const reset=()=>{choose(false);refresh();};
+    const refresh=(event?:Event)=>{
+      const next=eventSnapshot(event);
+      setContext(old=>{
+        if(!old||!next||old.revision!==next.revision)return next;
+        if(includeDrawings&&JSON.stringify(old.config.lensDrawings)!==JSON.stringify(next.config.lensDrawings))
+          return {...old,config:next.config};
+        return old;
+      });
+    };
+    // Keep the geometry reference stable for annotation-only changes.
+    const drawingChanged=(event:Event)=>{
+      const {id,drawings}=(event as CustomEvent).detail;
+      setContext(old=>old&&old.config.id===id?{...old,config:{...old.config,lensDrawings:drawings}}:old);
+    };
+    if(includeDrawings)host.addEventListener('coopt:lens-drawings-updated',drawingChanged);
+    const reset=(event:Event)=>{choose(false);refresh(event);};
     const names=['coopt:surface-session-ready','coopt:system-configurations-updated'];
     names.forEach(name=>host.addEventListener(name,refresh));
     host.addEventListener('coopt:project-replaced',reset);
-    const storage=()=>{if(host===window)refresh();};
+    const storage=(event:StorageEvent)=>{if(host===window)refresh(event);};
     window.addEventListener('storage',storage);
     refresh();
     return ()=>{
       names.forEach(name=>host.removeEventListener(name,refresh));
+      if(includeDrawings)host.removeEventListener('coopt:lens-drawings-updated',drawingChanged);
       host.removeEventListener('coopt:project-replaced',reset);
       window.removeEventListener('storage',storage);
     };
-  },[enabled]);
+  },[enabled,includeDrawings]);
   return {context,selected,choose};
 }
 
@@ -138,7 +197,7 @@ export function SurfaceSession({view,children}:{view:Exclude<SurfaceView,'shape'
   if(view==='pupil')return panel;
   if(view==='targets'){
     const s=(group as Data).surfaceV1??(config as Data).surfaceV1;
-    if(!special&&!s?.optimization?.variables?.length&&!s?.gradient?.variables?.length)return null;
+    if(!group.rows.some(newShape)&&!s?.optimization?.variables?.length&&!s?.gradient?.variables?.length)return null;
     return <details className="sv-targets">
       <summary>{t('面係数の試算条件','Coefficient trial settings')}</summary>
       <Suspense fallback={null}>{panel}</Suspense>

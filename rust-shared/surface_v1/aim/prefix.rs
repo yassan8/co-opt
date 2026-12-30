@@ -40,6 +40,7 @@ impl Prefix {
         for (s, f) in sys.faces.iter().zip(&l.f).take(stop + 1) {
             if !centered(f)
                 || !s.default_range
+                || s.diffracts()
                 || s.action == Action::Reflect
                 || !s.shape.comps.is_empty()
                 || s.aim_reference.is_some()

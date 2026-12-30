@@ -2,7 +2,8 @@ import { higherTermsKey } from '../../../optical/asphere-polynomial';
 import { lazy, Suspense, useEffect, useId, useState } from 'react';
 import {newShape} from '../../analysis/surface-contract.mjs';
 import {surfaceRevision} from '../../app/SurfaceSession';
-import {confirmPrescription,editFace,faceType,specialAvailable,typeList,typeLabel} from './SurfaceTypes';
+import {openOptics} from '../../app/physical/tools';
+import {baseType,diffractionChoice,confirmPrescription,editFace,faceType,specialAvailable,typeList,typeLabel} from './SurfaceTypes';
 import { getActiveConfiguration, loadSystemConfigurations } from '../../../data/table-configuration';
 import { editPrescriptionSurface, opticalSubsystems, prescriptionValue, type PrescriptionField } from '../../../data/optical-subsystems';
 import { editConfigurationLensValue, lensFieldLabels, lensValue, lensValueScope, parseLensValue, resolveLensTarget, supportsLensField, type LensField } from '../../../data/configuration-lens-values';
@@ -121,6 +122,7 @@ export function ExtendedDataEditor({openLde}: {openLde:()=>void}) {
              JSON.stringify(owner.rows[index])!==JSON.stringify(selected.row))throw Error(uiText('The configuration changed. Select the surface again.'));
           editFace(owner,live,index,value);
         },uiText('Surface type'));
+        if(diffractionChoice(value))openOptics('relief',index);
         setError('');
       }catch(e){setError(String(e.message??e));}
     });
@@ -222,11 +224,19 @@ export function ExtendedDataEditor({openLde}: {openLde:()=>void}) {
       {group && !showList && <label>{uiText('Selected surface')}<select aria-label={uiText('Selected surface')} value={selected?.id??''} onChange={e=>selectLensTarget({groupId:group.id,surfaceId:e.target.value})}>
         {!selected && <option value="">{uiText('Unused in this configuration')}</option>}
         {faces.map(face=><option key={face.id} value={face.id}>S{face.number}{face.label?' · '+face.label:''}</option>)}</select></label>}
+
       {canChoose&&selected?.row&&<label>{uiText('Surface type')}
         <select aria-label={uiText('Surface type')} value={faceType(selected.row)} disabled={locked}
           onChange={e=>chooseType(e.target.value)}>
           {typeList(selected.row,true).map(k=><option key={k} value={k}>{typeLabel(k)}</option>)}
         </select></label>}
+      {canChoose&&selected?.row&&group?.id==='sequential'&&<>
+        {selected.row.physical?.diffraction&&<span>{uiText('Base surface')} · {typeLabel(baseType(selected.row))}</span>}
+        <button type="button" onClick={()=>openOptics('coating',index)}>{uiText('Coating assignment')}</button>
+        <button type="button" onClick={()=>openOptics('plate',index)}>{uiText('Surface polarization')}</button>
+        <button type="button" onClick={()=>openOptics('relief',index)}>{uiText('Diffraction settings')}</button>
+        <button type="button" onClick={()=>openOptics('sag',index)}>{uiText('Surface sag')}</button>
+      </>}
       <button type="button" onClick={openLde}>{uiText('Open lens data editor')}</button>
       {!comparing && !special && available.length>0 && group?.source==='rows' && <label className="extended-control-filter"><input type="checkbox" checked={controlledOnly}
         onChange={e=>setControlledOnly(e.target.checked)}/>{uiText('V/S only')}</label>}

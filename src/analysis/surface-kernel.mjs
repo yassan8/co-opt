@@ -18,7 +18,8 @@ export async function invokeSurface(input,signal) {
 export function invokeSurfaceSync(input,kernel) {
   return runSerialized(serialize(input),kernel);
 }
-function runSerialized(text,kernel,signal) {
+// Internal use with the result of serialize(), including the exact merit cache key.
+export function runSerialized(text,kernel,signal) {
   if (!kernel?.surface_v1_wasm_json) throw new Error('UNSUPPORTED_API_VERSION / Missing Rust surface v1 kernel');
   signal?.throwIfAborted();
   const answer=kernel.surface_v1_wasm_json(text);

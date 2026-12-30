@@ -1,3 +1,5 @@
+import {drawingInputs,type LensDrawings,type SurfaceSpec,type SheetFields} from '../../../data/lens-drawings';
+import {asphereDefinitions, type Asphere} from './asphere';
 import {displaySurfaceNumber, surfaceIdentity, type RowSubsystem} from '../../../data/optical-subsystems';
 import {surfaceSagRequest} from '../../analysis/surface-model.mjs';
 import {runSurfaceWorker} from '../../analysis/surface-worker-client.mjs';
@@ -5,13 +7,11 @@ import type {Engine} from '../../shared/execution';
 
 type Row = Record<string,any>;
 export type Text = (ja:string, en:string)=>string;
-export type Lens = {id:string; start:number; end:number; numbers:number[]; rows:Row[]; materials:string[]};
-export type Section = {s:number; radius:number; clear:number; kind:string; rotational:boolean; z:number[]};
+export type Lens = {id:string; surfaceIds:string[]; start:number; end:number; numbers:number[]; rows:Row[]; materials:string[]};
+export type Section = {s:number; radius:number; clear:number; kind:string; rotational:boolean; z:number[]; definitions?:Asphere[]};
 export type Drawing = {faces:Section[]; y:number[]; materials:string[]; vertices:number[]; diameter:number;
   thickness:number[]; backend:Engine; workers?:number};
-export type SurfaceSpec = {radius:string; bevel:string; coating:string; form:string; centre:string; defects:string};
-export type Options = {od:string; odTol:string; title:string; no:string; revision:string; remark:string; cement:string;
-  thickness:string[]; faces:SurfaceSpec[]; parts:boolean; materialQuality:string; stress:string; inclusions:string; striae:string};
+export type Options = SheetFields & {thickness:string[]; faces:SurfaceSpec[]};
 
 const glass = (r:Row) => {
   const name = String(r?.material??'').trim();
@@ -24,9 +24,9 @@ const glass = (r:Row) => {
 export function lensChoices(group:RowSubsystem):Lens[] {
   const result:Lens[]=[], rows=group.rows;
   function add(start:number,end:number) {
-    const selected=rows.slice(start,end+1);
+    const selected=rows.slice(start,end+1), surfaceIds=selected.map(surfaceIdentity);
     result.push({start,end,rows:selected,materials:selected.slice(0,-1).map(glass),
-      numbers:selected.map((_,i)=>displaySurfaceNumber(group,start+i)),id:JSON.stringify(selected.map(surfaceIdentity))});
+      numbers:selected.map((_,i)=>displaySurfaceNumber(group,start+i)),surfaceIds,id:JSON.stringify(surfaceIds)});
   }
   for(let i=1;i<rows.length-1;){
     if(!glass(rows[i])){i++;continue;}
@@ -39,11 +39,9 @@ export function lensChoices(group:RowSubsystem):Lens[] {
 }
 
 export const faceSpan=({numbers:n}:Lens)=>`S${n[0]}-S${n[n.length-1]}`;
-export const defaultOptions=(lens:Lens):Options=>({
-  od:'',odTol:'',title:'',no:faceSpan(lens),revision:'',remark:'',cement:'',parts:lens.materials.length>1,materialQuality:'',stress:'',inclusions:'',striae:'',
-  thickness:lens.materials.map(()=>''),
-  faces:lens.rows.map(r=>({radius:'',bevel:'',coating:typeof r.coating==='string'?r.coating:'',form:'',centre:'',defects:''})),
-});
+export const drawingOptions=(lens:Lens,data?:LensDrawings):Options=>drawingInputs(data,lens.surfaceIds,{
+  od:'',odTol:'',title:'',no:faceSpan(lens),revision:'',remark:'',cement:'',parts:lens.materials.length>1,equations:true,materialQuality:'',stress:'',inclusions:'',striae:'',
+},lens.rows.map(r=>({radiusTolerance:'',bevel:'',coating:r.physical?.film?.name || (typeof r.coating==='string'?r.coating:''),form:'',centre:'',defects:''})));
 export const value=(mm:number)=>Number.isFinite(mm)?(Math.abs(mm)>999999||Math.abs(mm)>0&&Math.abs(mm)<.0001
   ?mm.toExponential(5):Number(mm.toFixed(6)).toString()):'∞';
 export const dia=(lens:Lens)=>2*Math.max(...lens.rows.map(r=>Number(r.__cooptActualSemidia??r.semidia)));
@@ -58,7 +56,8 @@ function sectionInfo(row:Row, index:number, t:Text) {
     throw Error(t('中心のそろった円形開口の屈折面を選んでください。','Select centered circular refracting surfaces.'));
   }
   const basic=b?.kind==='conic'||b?.kind==='plane';
-  const asphere=shape.kind!=='graph'||!basic||b.k||shape.deformations?.some(d=>d.terms?.some(term=>term.a)||!d.terms);
+  const asphere=/^(aspheric even|aspheric odd|qcon)$/i.test(String(row.surfType)) ||
+    shape.kind!=='graph'||!basic||b.k||shape.deformations?.some(d=>d.terms?.some(term=>term.a)||!d.terms);
   const rotational=shape.kind==='graph'&&(basic||b?.kind==='multiZone')&&
     (shape.deformations??[]).every(d=>d.kind==='radial'||d.kind==='qcon'||d.terms?.every(term=>!term.a));
   const curvature=b?.kind==='plane'?0:b?.kind==='multiZone'?b.zones[0].c:b?.c;
@@ -89,6 +88,10 @@ export async function makeDrawing(lens:Lens, od:string, signal:AbortSignal,t:Tex
     const h=half*Math.sin(i*Math.PI/1024);
     heights.add(h); heights.add(-h);
   }
+  const definitions=info.map(f=>f.kind?asphereDefinitions(f.q.shape,f.clear/2,half):[]);
+  for(const list of definitions)for(const def of list)for(const h of def.heights){
+    heights.add(h); heights.add(-h);
+  }
   for(const f of info) {
     for(const h of [f.clear/2,...(f.q.shape.base?.zones??[]).map(z=>z.innerMm)]){
       if(h>=0&&h<=half){heights.add(h);heights.add(-h);}
@@ -107,7 +110,7 @@ export async function makeDrawing(lens:Lens, od:string, signal:AbortSignal,t:Tex
       const prev=faces[i-1];
       if(prev&&z.some((v,j)=>v+thickness[i-1]<=prev.z[j]))
         throw Error(t('指定した外径内で隣の面と交差または接触します。','Adjacent surfaces meet or cross inside the requested diameter.'));
-      faces.push({s,radius,clear,kind,rotational,z});
+      faces.push({s,radius,clear,kind,rotational,z,definitions:definitions[i]});
       backend=answer.backend;workers=answer.webWorkersObserved;
     }catch(e){throw Error('S'+s+' / '+(e as Error).message);}
   }

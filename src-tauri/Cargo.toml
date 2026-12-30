@@ -5,7 +5,7 @@ resolver = "2"
 
 [package]
 name = "co-opt-pro"
-version = "0.1.10"
+version = "0.1.11"
 description = "co-opt-pro desktop backend"
 authors = ["co-opt-pro"]
 edition = "2021"
@@ -40,6 +40,16 @@ lazy_static = "1.5"
 rayon = "1.10"
 # Reuse the FP64 numerical functions compiled for the host, without a WASM runtime.
 surface_origins = { path = "../rust-wasm", features = ["native-rayon"] }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# Headless physical-field kernels. WGPU selects Metal on Apple Silicon
+# and Vulkan on Windows. No CUDA toolkit is needed for this path.
+wgpu = { version = "=30.0.2", default-features = false, features = ["std", "wgsl", "vulkan", "metal"] }
+futures-lite = "2.7"
+bytemuck = "1.25"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dev-dependencies]
+naga = { version = "=30.0.2", features = ["wgsl-in", "msl-out"] }
 
 [target.'cfg(windows)'.dependencies]
 co-opt-gpu = { path = "../crates/co-opt-gpu", optional = true }

@@ -387,11 +387,56 @@
       }
     ]
   },
+  "physical-optics": {
+    "files": [
+      "src/app/physical/PhysicalOptics.tsx",
+      "rust-shared/surface_v1/physical/film.rs",
+      "rust-shared/surface_v1/physical/polarization.rs",
+      "rust-shared/surface_v1/physical/diffraction.rs",
+      "rust-shared/surface_v1/physical/trace.rs",
+      "rust-shared/surface_v1/physical/sensor.rs",
+      "rust-shared/surface_v1/physical/wave.rs",
+      "data/physical-operands.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R67",
+          "R72"
+        ],
+        "ja": "各境界の複素振幅と各層の位相を組み合わせ、光束で規格化します。透過率と反射率はs、pで別々に求め、膜厚は重み付き最小二乗で調整します。",
+        "en": "Combine complex interface amplitudes with phase through the layers. Use flux-normalized s and p powers and a weighted least-squares fit for thicknesses."
+      },
+      {
+        "refs": [
+          "R69",
+          "R71"
+        ],
+        "ja": "光線ごとに局所s/p基底へ変換してJones行列を積み、検出面の共通座標でストークス量を加えます。規約を比較するための資料です。",
+        "en": "Transform into the local s/p basis along each ray. Compose Jones matrices and add Stokes values in a common detector frame. The references explain the conventions."
+      },
+      {
+        "refs": [
+          "R68"
+        ],
+        "ja": "局所位相勾配が次数別の方向を決めます。階段近似の1周期をフーリエ展開し、各次数の複素振幅を求めます。",
+        "en": "A local phase gradient determines the direction of each order. Fourier coefficients over a single staircase period supply its complex amplitude."
+      },
+      {
+        "refs": [
+          "R70"
+        ],
+        "ja": "波長別の受光エネルギーを光子数と電子数に換算します。SNRは信号と暗電流のショット雑音、読み出し雑音、量子化雑音を含む予測値です。EMVAに従った実機測定は別途必要です。",
+        "en": "Convert received energy per wavelength to photons and electrons. The predicted SNR includes signal and dark shot noise, read noise and quantization. EMVA characterization still requires measurements."
+      }
+    ]
+  },
   "ghost": {
     "analysis": "ghost",
     "files": [
       "src/app/GhostPage.tsx",
-      "rust-wasm/src/ghost.rs"
+      "rust-wasm/src/ghost.rs",
+      "rust-shared/surface_v1/physical/bounce.rs"
     ],
     "notes": [
       {

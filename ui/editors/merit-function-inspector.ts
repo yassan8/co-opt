@@ -1,4 +1,5 @@
 import {zoneDefinitions,zoneKeys} from '../../data/zone-operands';
+import {physicalDefinitions,physicalGroups} from '../../data/physical-operands';
 import { diagramDefinitions,diagramMetrics } from '../../data/curve-operand-definitions';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
@@ -368,6 +369,7 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
   },
   ...diagramDefinitions,
   ...zoneDefinitions,
+  ...physicalDefinitions,
   "TA_RMS_UM": {
     name: "Transverse Aberration RMS (µm)",
     description: "Transverse Aberration RMS",
@@ -782,6 +784,7 @@ export const OPERAND_GROUPS: {ja:string; en:string; keys:string[]}[] = [
   {ja:'三次収差・色収差', en:'Third-order and chromatic aberrations', keys:[
     'TOT3_SPH','TOT3_COMA','TOT3_ASTI','TOT3_FCUR','TOT3_DIST','TOT3_PETZ','TOT_LCA','TOT_TCA']},
   {ja:'屈折力・ゾーン', en:'Power and zones', keys:zoneKeys},
+  ...physicalGroups,
   {ja:'経路・検出面', en:'Routes and detectors', keys:[
     'ROUTE_OPL','ROUTE_OPD','ROUTE_CX','ROUTE_CY','ROUTE_POWER','ROUTE_SPOT',
     'ROUTE_PSF_RMS','ROUTE_WFE','ROUTE_STREHL','ROUTE_MTF','ROUTE_VIS']},

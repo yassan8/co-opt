@@ -158,7 +158,7 @@ pub fn trace_astigmatism_fans_with_meta(
             .all(|r| r == [1., 0., 0., 0., 1., 0., 0., 0., 1.])
         && row_meta
             .chunks_exact(4)
-            .all(|m| m[1] & (4 | crate::surface_v1::packed::FLAG) == 0);
+            .all(|m| m[1] & (4 | crate::surface_v1::packed::FLAG | crate::surface_v1::diffractive::FLAG) == 0);
 
     let mut result = vec![f64::NAN; launches.len() / 6 * 5];
     parallel::records(&mut result, 5, 4, |i, dst| {

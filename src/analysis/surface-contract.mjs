@@ -2,15 +2,17 @@ export const surfaceVersion = 1;
 export const surfaceTag = 'Freeform v1';
 export const defaultRule = Object.freeze({version:1,kind:'gaussDisk',rings:3,innerRatio:0,phaseRad:0,
   normalization:'mean',domain:'entrance',illumination:'uniform'});
-export const surfaceOperations = ['capabilities','compileShape','evalXY','evalUV','sagMap','zonePower','rayCoordinate','entrancePupilDiameter','intersect','localGeometry','manufacturing','thickness',
+export const physicalOperations = ['physicalTrace','lightTrace','physicalProfile','diffractionOrders','filmSpectrum','filmDesign'];
+export const surfaceOperations = ['capabilities',...physicalOperations,'compileShape','evalXY','evalUV','sagMap','zonePower','rayCoordinate','entrancePupilDiameter','intersect','localGeometry','manufacturing','thickness',
   'samplePupil','reduceMetrics','inspectSystem','traceWithJacobian','checkConvergence','applyParameters','optimize'];
 export const isSurfaceModel = m => !!m && typeof m==='object' && (m.kind==='co-opt.surface' ||
   (m.version!=null && (Array.isArray(m.surfaces)||m.op && surfaceOperations.includes(m.op)) && !m.configurations));
 export const newShape = row => !!row && (row.shape != null || row.surfType===surfaceTag);
+export const usesSurfaceTrace = row=>newShape(row)||!!row?.physical?.diffraction;
 export const surfaceKey = (row,i) => String(row.surfaceId ?? row.configurationSurfaceId ?? ('S'+(row.id??i)));
 const fail=(id,msg)=>{throw new Error('Surface '+id+' / '+msg)};
 export function requireLegacy(rows, op) {
-  const i=Array.isArray(rows)?rows.findIndex(newShape):-1;
+  const i=Array.isArray(rows)?rows.findIndex(usesSurfaceTrace):-1;
   if (i>=0) fail(surfaceKey(rows[i],i), 'UNSUPPORTED_SHAPE — '+op+' cannot evaluate versioned surfaces. Use surface v1.');
 }
 
@@ -62,8 +64,8 @@ export function openSurfaceProject(document) {
 }
 export function requiresSurfaceReader(project) {
   const configs=project?.configurations?.configurations??[];
-  return configs.some(config=>config.surfaceV1 || config.opticalSystem?.some(newShape) ||
-    config.opticalSubsystems?.some(group=>group.surfaceV1 || group.rows?.some(newShape)));
+  return configs.some(config=>config.surfaceV1 || config.opticalSystem?.some(usesSurfaceTrace) ||
+    config.opticalSubsystems?.some(group=>group.surfaceV1 || group.rows?.some(usesSurfaceTrace)));
 }
 export function saveSurfaceProject(project) {
   if (!requiresSurfaceReader(project)) return project;

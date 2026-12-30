@@ -2,7 +2,7 @@ import { formatRequirementScore } from '../../optimization/requirement-score';
 import { uiText as t } from '../shared/ui-language';
 
 type Fit = {
-  round:number; iterations:number; score:number; feasible?:boolean; aborted?:boolean;
+  round:number; iterations:number; score:number; feasible?:boolean; aborted?:boolean; failed?:string[];
   start?:{phase:'initial'|'selected'|'continued'; checked:number; usable:number};
 };
 
@@ -26,7 +26,7 @@ export function FitComparison({rounds,winner}:{rounds:Fit[];winner:number}) {
           </td>}
           {multi && <td>{r.start && r.start.phase!=='initial'?r.start.usable+' / '+r.start.checked:'—'}</td>}
           <td>{formatRequirementScore(r.score)}</td>
-          <td>{r.aborted?t('Stopped'):r.feasible==null?'—':t(r.feasible?'Limits met':'Limits violated')}</td>
+          <td>{r.failed?.length ? t('Evaluation failed')+' · '+r.failed.join(', ') : r.aborted?t('Stopped'):r.feasible==null?'—':t(r.feasible?'Limits met':'Limits violated')}</td>
         </tr>)}</tbody>
       </table>
     </div>

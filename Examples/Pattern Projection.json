@@ -1,0 +1,339 @@
+{
+  "source": [
+    {
+      "id": 1,
+      "wavelength": 0.55,
+      "weight": 1,
+      "primary": "Primary Wavelength",
+      "angle": 0
+    }
+  ],
+  "object": [
+    {
+      "id": 1,
+      "enabled": true,
+      "position": "Rectangle",
+      "xHeightAngle": 0,
+      "yHeightAngle": 0,
+      "angle": 0
+    },
+    {
+      "id": 2,
+      "enabled": true,
+      "position": "Rectangle",
+      "xHeightAngle": 0,
+      "yHeightAngle": 1.5,
+      "angle": 0
+    }
+  ],
+  "systemData": {
+    "referenceFocalLength": "",
+    "paraxialWorkingFNumber": 4.8076923076923075,
+    "entrancePupilDiameterMm": 5.2
+  },
+  "meritFunction": [],
+  "systemRequirements": [
+    {
+      "id": 1,
+      "operand": "PROJ_RMS",
+      "configId": "1",
+      "enabled": true,
+      "fieldScope": "DEFAULT",
+      "wavelengthScope": "PRIMARY",
+      "param1": "",
+      "param2": "",
+      "param3": "",
+      "param4": "",
+      "param5": "",
+      "sqpRole": "objective",
+      "op": "=",
+      "target": 0,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "15点すべてが受光する範囲で最大RMS半径 (µm) を最小化",
+      "current": null,
+      "status": "Pending"
+    },
+    {
+      "id": 2,
+      "operand": "PROJ_WIDTH",
+      "configId": "1",
+      "enabled": true,
+      "fieldScope": "DEFAULT",
+      "wavelengthScope": "PRIMARY",
+      "param1": "",
+      "param2": "",
+      "param3": "",
+      "param4": "",
+      "param5": "",
+      "sqpRole": "constraint",
+      "op": ">=",
+      "target": 9.3,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "投影幅の下限 (mm)",
+      "current": null,
+      "status": "Pending"
+    },
+    {
+      "id": 3,
+      "operand": "RX_EFF",
+      "configId": "1",
+      "enabled": true,
+      "fieldScope": "DEFAULT",
+      "wavelengthScope": "PRIMARY",
+      "param1": "",
+      "param2": "",
+      "param3": "",
+      "param4": "",
+      "param5": "",
+      "sqpRole": "constraint",
+      "op": ">=",
+      "target": 0.9,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "受光効率の下限",
+      "current": null,
+      "status": "Pending"
+    }
+  ],
+  "configurations": {
+    "activeConfigId": 1,
+    "configurations": [
+      {
+        "id": 1,
+        "name": "Pattern Projection",
+        "schemaVersion": "0.1",
+        "object": [
+          {
+            "id": 1,
+            "enabled": true,
+            "position": "Rectangle",
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "angle": 0
+          },
+          {
+            "id": 2,
+            "enabled": true,
+            "position": "Rectangle",
+            "xHeightAngle": 0,
+            "yHeightAngle": 1.5,
+            "angle": 0
+          }
+        ],
+        "systemData": {
+          "referenceFocalLength": "",
+          "paraxialWorkingFNumber": 4.8076923076923075,
+          "entrancePupilDiameterMm": 5.2
+        },
+        "meritFunction": [],
+        "opticalSurfaces": [],
+        "opticalSubsystems": [
+          {
+            "id": "sequential",
+            "name": "Pattern Projection",
+            "source": "rows",
+            "pathId": "main",
+            "visible": true,
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ],
+            "rows": [
+              {
+                "id": 0,
+                "configurationSurfaceId": "grid-s0",
+                "object type": "Object",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": "INF",
+                "material": "AIR",
+                "thickness": 36.6,
+                "semidia": 4
+              },
+              {
+                "id": 1,
+                "configurationSurfaceId": "grid-s1",
+                "object type": "Stop",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": 25.5,
+                "material": "N-BK7",
+                "thickness": 3.5,
+                "semidia": 2.6,
+                "physical": {
+                  "film": {
+                    "name": "3L AR 550",
+                    "layers": [
+                      {
+                        "name": "L",
+                        "n": 1.38,
+                        "k": 0,
+                        "thicknessNm": 95,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "H",
+                        "n": 2.08,
+                        "k": 0,
+                        "thicknessNm": 127,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "M",
+                        "n": 1.7,
+                        "k": 0,
+                        "thicknessNm": 75,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "id": 2,
+                "configurationSurfaceId": "grid-s2",
+                  "lensCellControls": { "thickness": { "mode": "V" } },
+                "object type": "",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": -25.5,
+                "material": "AIR",
+                "thickness": 74,
+                "semidia": 3.1,
+                "physical": {
+                  "film": {
+                    "name": "1L AR 550",
+                    "layers": [
+                      {
+                        "name": "L",
+                        "n": 1.38,
+                        "k": 0,
+                        "thicknessNm": 99.6376811594203,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "id": 3,
+                "configurationSurfaceId": "grid-s3",
+                "object type": "Image",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": "INF",
+                "material": "AIR",
+                "thickness": 0,
+                "semidia": 10
+              }
+            ]
+          }
+        ],
+        "designConnections": [],
+        "metadata": {
+          "locked": false
+        },
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {
+                "id": 1,
+                "wavelength": 0.55,
+                "weight": 1,
+                "primary": "Primary Wavelength",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "enabled": true,
+                "position": "Rectangle",
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "enabled": true,
+                "position": "Rectangle",
+                "xHeightAngle": 0,
+                "yHeightAngle": 1.5,
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "lensSectionInputs": [],
+        "portRoutes": [],
+        "routeSets": [],
+        "physicalOptics": {
+          "layoutRays": true,
+          "version": 1,
+          "spectralMode": "primary",
+          "fieldNumber": 1,
+          "probe": [
+            0,
+            0
+          ],
+          "emitter": {
+            "mode": "projection",
+            "powerMw": 0.001,
+            "widthMm": 5,
+            "heightMm": 3,
+            "distanceMm": 36.6,
+            "pattern": "dots",
+            "columns": 5,
+            "rows": 3,
+            "samples": 1024
+          },
+          "sensor": {
+            "widthMm": 13,
+            "heightMm": 9,
+            "binsX": 208,
+            "binsY": 144,
+            "pixelsX": 2080,
+            "pixelsY": 1440,
+            "qe": 0.62,
+            "fullWellE": 36000,
+            "gainDnE": 0.1,
+            "readNoiseE": 1.8,
+            "exposureMs": 0.01,
+            "roi": 0.7,
+            "frequencyLpMm": 10
+          }
+        }
+      }
+    ],
+    "optimizationRules": {"runSettings":{"method":"kkt-sqp","maxIterations":6,"inequalityConstraints":true,"autoRender":true,"grid":32}},
+    "toleranceStudies": []
+  }
+}

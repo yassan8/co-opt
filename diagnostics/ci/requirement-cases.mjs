@@ -2,6 +2,39 @@
 // Prescriptions are in mm, source wavelengths in µm, field angles in degrees.
 // Do not replace a missing measurement by zero or the editor penalty.
 export async function measureRequirements(michelson) {
+  // Physical optics needs distinct illumination, projection and pupil data.
+  // Do not add these cases to the unrelated F2 sequential-only prescription.
+  async function bench(calc) {
+      const field={id:1,enabled:true,position:'Angle',xHeightAngle:0,yHeightAngle:0};
+      const source=[{id:1,primary:'Primary Wavelength',wavelength:.55,weight:1}];
+      const face=(id,type,material,t,a)=>({id,'object type':type,material,thickness:t,semidia:a,conic:0,radius:'INF',surfType:'Spherical'});
+      const detector={widthMm:.45,heightMm:.45,pixelsX:90,pixelsY:90,binsX:16,binsY:16,frequencyLpMm:10,
+        exposureMs:.01,readNoiseE:2,qe:.6,fullWellE:32000,gainDnE:.1,roi:.5};
+      const emit={mode:'pupil',samples:512,powerMw:.001,stokes:[1,.3,.4,-.5]};
+      const s=face(1,'Stop','AIR',100,1);
+      const config={id:1,name:'test',object:[field],source,systemData:{entrancePupilDiameterMm:2},
+        physicalOptics:{version:1,emitter:emit,sensor:detector,waveMap:{engine:'cpu',grid:33,widthUm:134.16,heightUm:134.16}}};
+      const rows=[face(0,'Object','AIR','INF',2),s,face(2,'Image','AIR',0,25)];
+      s.material='N-BK7';
+      s.physical={film:{layers:[{n:1.38,k:0,thicknessNm:95},{n:2.08,k:0,thicknessNm:120}]}};
+      await calc(config,rows,['FILM_R','FILM_T','FILM_RS','FILM_RP','FILM_TS','FILM_TP','FILM_DELTA_R','FILM_DELTA_T'],{param1:'550',param2:'25',param3:'1'});
+      s.material='AIR';
+      s.physical={diffraction:{kind:'kinoform',levels:8,designNm:550,order:1,depthUm:1.1,deltaN:.5,focalMm:100}};
+      await calc(config,rows,['DOE_EFF','DOE_ANGLE'],{param1:'550',param2:'0',param3:'1',param4:'.5',param5:'0'});
+      await calc(config,rows,['WAVE_FWHM_X','WAVE_FWHM_Y','WAVE_MTF_X','WAVE_MTF_Y'],{});
+      delete s.physical;
+      s.thickness=10;
+      Object.assign(detector,{widthMm:2.4,heightMm:2.4,roi:.5,frequencyLpMm:2});
+      await calc(config,rows,['POL_DOP','POL_DOLP','POL_Q','POL_U','POL_V','RAY_T','RX_EFF','RX_MW','RX_MEAN','RX_UNIF',
+        'RX_CV','RX_RMS','RX_CENTER_X','RX_CENTER_Y','RX_SNR','RX_SAT','RX_MTF_X','RX_MTF_Y'],{});
+      s.material='N-BK7';s.radius=25.5;s.thickness=3.5;s.semidia=2.6;
+      rows[0].thickness=36.6;
+      const rear=face(2,'','AIR',74,3.1);
+      rear.radius=-25.5; rows[2].id=3; rows.splice(2,0,rear);
+      Object.assign(detector,{widthMm:13,heightMm:9,pixelsX:2080,pixelsY:1440,frequencyLpMm:10});
+      Object.assign(emit,{mode:'projection',distanceMm:36.6,widthMm:5,heightMm:3,pattern:'dots',columns:5,rows:3,samples:256,stokes:[1,0,0,0]});
+      await calc(config,rows,['PROJ_WIDTH','PROJ_HEIGHT','PROJ_DIST','PROJ_RMS','PROJ_MTF'],{});
+  }
   async function extraRequirements(michelson) {
     const editor = Object.create(window.meritFunctionEditor);
     const original = window.__cooptSystemConfig, override = window.__cooptPreferRuntimeSystemConfig;
@@ -230,6 +263,16 @@ export async function measureRequirements(michelson) {
     }
     const extra = await extraRequirements(michelson);
     const all={...out,...extra.out};
+    const original=window.__cooptSystemConfig;
+    const physical=Object.create(editor);
+    try {
+      await bench(async (config,rows,keys,params)=>{
+        window.__cooptSystemConfig={activeConfigId:1,configurations:[config]};
+        physical.getOpticalSystemDataByConfigId=()=>rows;
+        physical.getConfigTablesByConfigId=()=>({source:config.source,object:config.object});
+        for(const operand of keys)all[operand]=await physical.calculateOperandValueAsync({operand,configId:1,...params});
+      });
+    }finally{window.__cooptSystemConfig=original;}
     // Each live operand must also enter the same batched SQP path on Web
     // and Desktop. Use different operators and tolerances on successive rows.
     const inputs=[],expected=[],signed=[];
@@ -395,7 +438,50 @@ export async function measureMixedRequirements({model,cases,method='kkt-sqp',pai
 
 // Regression anchors for one prescription, independent of external comparison.
 // THIC excludes the zero-thickness image. Zernike units are converted once.
+// Regression values on the small prescriptions in bench(), using the
+// deterministic FP64 sampler. Also check the closed-form efficiencies,
+// no-loss Stokes vector, power and thin-film energy balance below.
+const physicalReference = {
+  FILM_R: 0.007957424987735707,
+  FILM_T: 0.9920425750122643,
+  FILM_RS: 0.010094950059208647,
+  FILM_RP: 0.005819899916262769,
+  FILM_TS: 0.9899050499407912,
+  FILM_TP: 0.9941801000837374,
+  FILM_DELTA_R: 165.25931928831727,
+  FILM_DELTA_T: 0.03226133347971927,
+  DOE_EFF: (Math.sin(Math.PI/8)/(Math.PI/8))**2,
+  DOE_ANGLE: Math.atan(.5/100)*180/Math.PI,
+  WAVE_FWHM_X: 28.414130147215264,
+  WAVE_FWHM_Y: 28.333220818922513,
+  WAVE_MTF_X: 0.6998634147980772,
+  WAVE_MTF_Y: 0.7009271488425078,
+  POL_DOP: Math.SQRT1_2,
+  POL_DOLP: 0.5,
+  POL_Q: 0.3,
+  POL_U: 0.4,
+  POL_V: -0.5,
+  RAY_T: 1,
+  RX_EFF: 1,
+  RX_MW: 0.001,
+  RX_MEAN: 0.31738281249999983,
+  RX_UNIF: 0.5470085470085473,
+  RX_CV: 0.2063708797888844,
+  RX_RMS: 707.1059746670169,
+  RX_CENTER_X: 0.0007529598800348548,
+  RX_CENTER_Y: 0.0007573913301837103,
+  RX_SNR: 71.51948831315987,
+  RX_SAT: 0,
+  RX_MTF_X: 0.02533512984141234,
+  RX_MTF_Y: 0.023787552573798065,
+  PROJ_WIDTH: 9.920346373089645,
+  PROJ_HEIGHT: 5.952282404794439,
+  PROJ_DIST: 0.01598599947924676,
+  PROJ_RMS: 86.69721096168519,
+  PROJ_MTF: 0.062273021585032576,
+};
 export const reference = {
+  ...physicalReference,
   FL: 49.96041961080653,
   EFL: 49.96041961080653,
   PP1: 14.662181600412595,
@@ -516,6 +602,8 @@ export function compareRequirements(measured,native) {
     close('primary SA ' + key, measured.spherical[key][0], measured.out.SA);
     close('primary LA ' + key, measured.spherical[key][1], measured.out.LA_RMS_UM);
   }
+  close('Film s conservation',measured.out.FILM_RS+measured.out.FILM_TS,1,1e-12);
+  close('Film p conservation',measured.out.FILM_RP+measured.out.FILM_TP,1,1e-12);
   close('finite OBJD',measured.finiteObject.OBJD,250);
   close('finite FNO_OBJ',measured.finiteObject.FNO_OBJ,24.782059473222226);
   close('finite NA_OBJ',measured.finiteObject.NA_OBJ,0.020175885726537994);
@@ -526,7 +614,7 @@ export function compareRequirements(measured,native) {
   close('invalid cell precedence',measured.worst,1,0,0);
   close('violation',measured.violation,1,0,0);
   close('contribution',measured.contribution,4,0,0);
-  for (const k of ['paraxial','cardinal','HFOV','REAY','ENPD_REAL','REQMATH','route','ROUTE_OPD','ROUTE_VIS','CONNECTED_LENGTH',
+  for (const k of [...Object.keys(physicalReference),'paraxial','cardinal','HFOV','REAY','ENPD_REAL','REQMATH','route','ROUTE_OPD','ROUTE_VIS','CONNECTED_LENGTH',
     'CONNECTED_EFL','PHASE_DIFF','PHASE_PV','PHASE_RMS','ZERN_COEFF','LA_RMS_UM','SA','TA_RMS_UM','LCA_RMS_UM','DIST','distortion_shift','MTFT','MTFS','MTFA',
     'EDGE','ALL_EDGE_ELEMENT','EDGE_AIR','ALL_EDGE_AIR','CTCT','RADI','RADI_ALL','SDIST','GAP','THIC',
     'ZONE_POWER','ZONE_ADD','ZONE_SPREAD','LENS_DPTR','IMAGE_DPTR','DEFOCUS_DPTR','SA_AT','FIELD_M_AT','FIELD_S_AT','AST_AT','DIST_AT','TA_M_AT','COMA_AT']) {

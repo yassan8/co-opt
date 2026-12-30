@@ -1,6 +1,7 @@
 import { yieldAnalysis } from '../shared/analysis-task.ts';
 import { useImageViewport } from './useImageViewport';
 import { AnalysisRunButton } from './AnalysisRunButton';
+import {UseSensorSize} from './physical/UseSensorSize';
 import { AnalysisOptions } from './AnalysisOptions';
 import { ExecutionPanel } from './ExecutionPanel';
 import { computationFailed, currentExecution } from '../shared/execution';
@@ -872,6 +873,9 @@ export function ImageSimulationPage() {
             <option value="sensor-width">{uiText("Sensor size")}</option>
             <option value="pixel-pitch">{uiText("Pixel pitch")}</option>
           </select></label>
+          <UseSensorSize disabled={busy} copy={({width,height})=>{
+            setScaleMode('sensor-width');setSensorWidthMm(width);setSensorHeightMm(height);
+          }}/>
           {scaleMode === 'sensor-width' ? <>
             <label className="analysis-window-field"><span>{uiText("Sensor width (mm)")}</span><input id="image-simulation-sensor-width-input" type="number" min="0.001" step="0.1" value={sensorWidthMm} onChange={(event) => setSensorWidthMm(event.target.value)} /></label>
             <label className="analysis-window-field"><span>{uiText("Sensor height (mm)")}</span><input id="image-simulation-sensor-height-input" type="number" min="0.001" step="0.1" value={sensorHeightMm} onChange={(event) => setSensorHeightMm(event.target.value)} /></label>

@@ -1,3 +1,4 @@
+import {invokePhysicalWorker} from './physical-gpu.mjs';
 import {invokeSurface} from './surface-kernel.mjs';
 self.onmessage=async ({data})=>{
   try {
@@ -5,7 +6,10 @@ self.onmessage=async ({data})=>{
     // a page, a CLI client or any of the shared analytical workers.
     if(data.request.op==='optimize')self.cooptSurfaceIteration=(iterations,accepted,cost,best)=>
       self.postMessage({progress:{iterations,accepted,cost,best}});
-    const response=await invokeSurface(data.request);
+    const device=(data.request.op==='physicalTrace'&&data.request.waveMap)||
+      (data.request.op==='filmSpectrum'&&data.request.angleMap);
+    const response=device && data.expected==='rust-wasm'
+      ? await invokePhysicalWorker(data.request) : await invokeSurface(data.request);
     if (response.backend!==data.expected) throw new Error('Unexpected kernel '+response.backend);
     self.postMessage(response);
   } catch (e) {

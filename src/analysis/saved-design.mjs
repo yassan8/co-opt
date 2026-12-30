@@ -1,6 +1,6 @@
 import { waveConditions, spotConditions, mtfConditions } from './operation-schema.mjs';
 import { surfaceAction } from './operation-schema.mjs';
-import { openSurfaceProject, isSurfaceModel, checkSurfaceRow, assertSurfaceReader } from './surface-contract.mjs';
+import { openSurfaceProject, physicalOperations, isSurfaceModel, checkSurfaceRow, assertSurfaceReader } from './surface-contract.mjs';
 import { primaryTraceRows } from '../../data/optical-subsystems.ts';
 import { designConfigurations, selectDesignConfiguration } from './configurations.mjs';
 import { runFieldMtf } from '../commands/field-mtf-job.mjs';
@@ -22,7 +22,17 @@ export async function runSavedAnalysis({ op, model, conditions }, identity = {},
   }
   if (op==='surface') {
     const {runSavedSurface}=await import('./surface-v1.mjs');
-    return runSavedSurface(model,conditions,identity,options.signal);
+    let execute;
+    if(options.nativeCall && physicalOperations.includes(conditions?.op)){
+      const {readSurfaceAnswer}=await import('./surface-kernel.mjs');
+      execute=async(request,signal)=>{
+        signal?.throwIfAborted();
+        const answer=await options.nativeCall({op:'physical',request});
+        signal?.throwIfAborted();
+        return readSurfaceAnswer(answer,'native-rust');
+      };
+    }
+    return runSavedSurface(model,conditions,identity,options.signal,execute);
   }
   if (isSurfaceModel(model)) throw new Error('UNSUPPORTED_SHAPE / Select the surface operation for a v1 design');
   const guard=id=>{

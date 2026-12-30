@@ -144,7 +144,15 @@ test('floating navigator leaves the entire desktop available, even on narrow scr
     await page.mouse.move(x,y,{steps:8});await page.mouse.up();
   };
   await button.click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
+  const items=page.locator('#coopt-navigator-items');
+  await expect(items.getByRole('combobox',{name:'使用中の構成',exact:true})).toBeVisible();
+  const leaves=items.locator('.win-tree-leaf');
+  await expect(leaves.filter({hasText:/^光学系編集$/})).toBeVisible();
+  await expect(leaves.locator('svg[aria-hidden="true"][focusable="false"]')).toHaveCount(await leaves.count());
+  // Clicking the icon should behave exactly like clicking the text.
+  const icon=leaves.filter({hasText:/^光学系編集$/}).locator('svg');
+  const glyph=(await icon.boundingBox())!;
+  await page.mouse.click(glyph.x+glyph.width/2,glyph.y+glyph.height/2);
   await expect(button).toHaveAttribute('aria-expanded','false');
   await expect(window).toBeVisible();
   const initial=(await button.boundingBox())!;

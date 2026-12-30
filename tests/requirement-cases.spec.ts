@@ -9,7 +9,7 @@ test('every available design requirement uses the reviewed Web values', async ({
   await page.waitForFunction(()=>!!(window as any).getWASMSystem?.()?.isWASMReady && !!(window as any).meritFunctionEditor);
   const michelson = JSON.parse(readFileSync('Examples/Michelson_Interferometer.json','utf8'));
   const values = await page.evaluate(measureRequirements,michelson);
-  expect(compareRequirements(values, false)).toMatchObject({operands:88,pairs:3828});
+  expect(compareRequirements(values, false)).toMatchObject({operands:125,pairs:7750});
   expect(compareMerit(values)).toMatchObject({operands:61,comparisons:81});
   const model=JSON.parse(readFileSync('Examples/Double Gauss F2 Reference Start.json','utf8'));
   for (const method of ['kkt-sqp','al-gn']) {

@@ -1,12 +1,14 @@
 // All dimensions, font sizes and line weights use paper millimetres.
 // The SVG preview and vector PDF consume exactly the same ordered primitives.
+import {aspherePages} from './asphere-page';
+import {faceType} from './asphere';
 import {value, type Drawing, type Options, type Text} from './model';
 
 export type Point=[number,number];
 type Role='profile'|'hatch'|'frame'|'dimension';
 export type Line={role?:Role;points:Point[];stroke:number;solid?:boolean;dash?:number[]};
 export type Label={x:number;y:number;text:string;size:number;vertical:boolean;align:'start'|'middle'|'end'};
-export type Sheet={first:number;last:number;origin:Point;lines:Line[];labels:Label[];title:string;scale:number;name:string};
+export type Sheet={detail?:string;first:number;last:number;origin:Point;lines:Line[];labels:Label[];title:string;scale:number;name:string};
 const lineWidth=(s:string)=>Array.from(s).reduce((n,c)=>n+(/^[\x00-\x7f]$/.test(c)?.5:1),0);
 
 // Clip a short-long-short group of hatch lines against both real contours.
@@ -35,7 +37,7 @@ const tol=(s:string)=>s.trim()?(/^\d+(\.\d+)?$/.test(s.trim())?' ±':' ')+s.trim
 const scaleChoices=[100,50,20,10,5,2,1,.5,.2,.1,.05,.02,.01];
 const scaleLabel=(s:number)=>s<1?'1 : '+value(1/s):value(s)+' : 1';
 
-function sheet(d:Drawing,o:Options,t:Text,part:number,num:number,count:number):Sheet {
+function sheet(d:Drawing,o:Options,t:Text,part:number,num:number,count:number,refs:string[]):Sheet {
   const first=part??0, last=part===null?d.materials.length:part+1;
   const faces=d.faces.slice(first,last+1), glasses=d.materials.slice(first,last);
   const v=d.vertices.slice(first,last+1), n=glasses.length, total=v[n]-v[0];
@@ -105,7 +107,7 @@ function sheet(d:Drawing,o:Options,t:Text,part:number,num:number,count:number):S
   line(188,10,188,112,.35);
   label(191,16,name,3.7,91);line(188,21,287,21,.28);
   label(191,25.5,t('部品','Part'),3,13);label(206,25.5,t('硝材','Material'),3,36);
-  label(245,25.5,t('中心厚','Center'),3,20);label(267,25.5,t('縁厚（参考）','Edge (ref.)'),3,19);
+  label(245,25.5,t('中心厚','Center'),3,20);label(267,25.5,t('コバ厚（参考）','Edge (ref.)'),3,19);
   line(188,29,287,29);
   glasses.forEach((g,i)=>{
     const p=first+i, y=33+i*7;
@@ -118,16 +120,18 @@ function sheet(d:Drawing,o:Options,t:Text,part:number,num:number,count:number):S
   line(188,67,287,67,.22);
   label(191,72,t('指示事項','Instructions'),3.4,92);
   const hasAsphere=faces.some(f=>!!f.kind);
+  const missing=faces.filter((f,i)=>f.kind&&!refs[first+i]).map(f=>'S'+f.s);
   const note=assembled?t('接合剤','Cement')+'  '+(o.cement||t('未指定','Unspecified')):
     (part==null?t('単体','Element'):t('組立図','Assembly')+'  '+o.no+'  /  P'+(part+1));
   label(191,79,note,3.2,93);
   label(191,86,o.od.trim()?t('外径は入力値。φe は光学的有効径。','Specified OD. φe is the clear aperture.'):
     t('外径は最大有効径を仮置き。加工外径は未指定。','OD = largest clear aperture (provisional).'),3.1,93);
-  label(191,93,hasAsphere?t('非球面のRは基底値。係数・形状は処方を参照。','Base R only. See the prescription for aspheres.'):
+  label(191,93,missing.length ? missing.join('/')+t('  式は別途処方参照','  See prescription for shape') :
+    hasAsphere?t('非球面の式・変位量は面番号別の付表を参照。','See the surface sheets for equations and sag.'):
     t('公差・仕様の空欄は未指定。','Blank tolerances and specifications are unspecified.'),3.1,93);
   label(191,100,o.remark,3.1,93);
   label(191,107,assembled?t('接合層の厚さを含まない。','Cement layer thickness excluded.'):
-    t('縁厚は外径の下端、面取り前。','Edge thickness before bevel, at -Y.'),3,93);
+    t('コバ厚は外径の下端、面取り前。','Edge thickness before bevel, at -Y.'),3,93);
 
   // JIS B 0090-10: single lens (left/material/right) or one column per
   // distinct surface. A cemented interface is not counted twice.
@@ -146,13 +150,18 @@ function sheet(d:Drawing,o:Options,t:Text,part:number,num:number,count:number):S
     const spec=o.faces[first+i], fromLeft=f.radius>0?'CX':'CC',fromRight=f.radius>0?'CC':'CX';
     const shape=i===0?fromLeft:i===n?fromRight:fromRight+'/'+fromLeft;
     const rad=Number.isNaN(f.radius)?'R -':Number.isFinite(f.radius)?
-      'R '+value(Math.abs(f.radius))+tol(spec.radius)+' '+shape:'R∞';
+      'R '+value(Math.abs(f.radius))+tol(spec.radiusTolerance)+' '+shape:'R∞';
     const bonded=first+i>0&&first+i<d.materials.length;
     const side=assembled&&bonded?t('接合面','Joint')+` P${i}/P${i+1}`:
       (i===0?t('左面','Left'):t('右面','Right'))+(bonded?t('（接合面）',' (cemented)'):'');
+    const ref=refs[first+i];
+    const def=f.definitions?.[0];
+    const signedR=Number.isFinite(f.radius)?'R '+(f.radius>0?'+':'')+value(f.radius)+tol(spec.radiusTolerance):'R∞';
+    const aspheric=def?faceType(def,t)+(def.zone?'':'  '+signedR):
+      t('特殊面','Special')+(Number.isNaN(f.radius)?'':'  '+signedR);
     table(!assembled&&i?2:i,[
-      'S'+f.s+'   '+side,
-      rad+(f.kind?'  *':''),
+      'S'+f.s+'   '+side+(ref?'   p.'+ref:''),
+      f.kind ? aspheric : rad,
       'φe  '+value(f.clear),
       t('保護面取り','Bevel')+'   '+spec.bevel,
       t('コーティング','Coating')+'   '+spec.coating,
@@ -176,8 +185,8 @@ function sheet(d:Drawing,o:Options,t:Text,part:number,num:number,count:number):S
   label(23,180.5,title,4.5,122);label(153,180.5,t('図番','No.')+'  '+id,3.6,64);
   label(223,180.5,t('尺度','Scale')+'  '+scaleLabel(scale),3.3,29);
   mid(271,180.5,'A4  /  mm',3.5,28);
-  label(23,193.5,t('設計検討図  JIS B 0090-1・-10 参照   加工前に仕様照合','Design review   JIS B 0090-1 / -10   Check before manufacture'),3.3,122);
-  label(153,193.5,(faces.some(f=>f.kind)?'*  ':'')+`S${faces[0].s} - S${faces[n].s}`+
+  label(23,193.5,hasAsphere?t('設計検討図  JIS B 0090-1・-10・-12 参照   加工前に仕様照合','Design review   JIS B 0090-1 / -10 / -12   Check before manufacture'):t('設計検討図  JIS B 0090-1・-10 参照   加工前に仕様照合','Design review   JIS B 0090-1 / -10   Check before manufacture'),3.3,122);
+  label(153,193.5,`S${faces[0].s} - S${faces[n].s}`+
     (assembled?'    '+t('接合面 CX/CC は左右部品順','CX/CC in part order'):''),3.1,64);
   label(223,193.5,'Rev.  '+o.revision,3.3,29);mid(271,193.5,`${num} / ${count}`,3.5,27);
   out.lines.push({role,points:[[20,10],[287,10],[287,200],[20,200],[20,10]],stroke:.5});
@@ -187,5 +196,6 @@ function sheet(d:Drawing,o:Options,t:Text,part:number,num:number,count:number):S
 export function buildSheets(d:Drawing,o:Options,t:Text){
   const all=o.parts&&d.materials.length>1;
   const order=[null,...(all?d.materials.map((_,i)=>i):[])];
-  return order.map((p,i)=>sheet(d,o,t,p,i+1,order.length));
+  const {notes,refs}=aspherePages(d,o,t,order.length);
+  return [...order.map((p,i)=>sheet(d,o,t,p,i+1,order.length+notes.length,refs)),...notes];
 }

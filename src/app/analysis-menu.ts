@@ -45,3 +45,10 @@ export const WIN_ANALYSIS_GROUPS = [
   },
 ];
 export const WIN_ANALYSIS_ITEMS = WIN_ANALYSIS_GROUPS.flatMap((group) => group.items);
+
+// Put the long aberration list beside the other families. New groups stay
+// reachable without having to update numeric positions in the menu.
+const rightColumn = new Set(['aberrations','simulation']);
+export const ANALYSIS_MENU_COLUMNS = [false,true].map(right=>
+  WIN_ANALYSIS_GROUPS.filter(group=>rightColumn.has(group.id)===right)
+).filter(column=>column.length);

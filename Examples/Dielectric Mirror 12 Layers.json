@@ -1,0 +1,494 @@
+{
+  "source": [
+    {
+      "id": 1,
+      "wavelength": 0.55,
+      "weight": 1,
+      "primary": "Primary Wavelength",
+      "angle": 0
+    }
+  ],
+  "object": [
+    {
+      "id": 1,
+      "enabled": true,
+      "position": "Angle",
+      "xHeightAngle": 0,
+      "yHeightAngle": 0,
+      "angle": 0
+    },
+    {
+      "id": 2,
+      "enabled": true,
+      "position": "Angle",
+      "xHeightAngle": 0,
+      "yHeightAngle": 6,
+      "angle": 0
+    }
+  ],
+  "systemData": {
+    "referenceFocalLength": "",
+    "paraxialWorkingFNumber": 6,
+    "entrancePupilDiameterMm": 5
+  },
+  "meritFunction": [],
+  "systemRequirements": [
+    {
+      "id": 1,
+      "operand": "FILM_R",
+      "configId": "1",
+      "enabled": true,
+      "fieldScope": "DEFAULT",
+      "wavelengthScope": "PRIMARY",
+      "param1": "550",
+      "param2": "0",
+      "param3": "1",
+      "param4": "",
+      "param5": "",
+      "sqpRole": "objective",
+      "op": ">=",
+      "target": 0.98,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "12層誘電体ミラー・垂直入射",
+      "current": null,
+      "status": "Pending"
+    },
+    {
+      "id": 2,
+      "operand": "FILM_RS",
+      "configId": "1",
+      "enabled": true,
+      "fieldScope": "DEFAULT",
+      "wavelengthScope": "PRIMARY",
+      "param1": "550",
+      "param2": "25",
+      "param3": "1",
+      "param4": "",
+      "param5": "",
+      "sqpRole": "objective",
+      "op": ">=",
+      "target": 0.95,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "入射角25°・s偏光",
+      "current": null,
+      "status": "Pending"
+    },
+    {
+      "id": 3,
+      "operand": "FILM_RP",
+      "configId": "1",
+      "enabled": true,
+      "fieldScope": "DEFAULT",
+      "wavelengthScope": "PRIMARY",
+      "param1": "550",
+      "param2": "25",
+      "param3": "1",
+      "param4": "",
+      "param5": "",
+      "sqpRole": "objective",
+      "op": ">=",
+      "target": 0.95,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "入射角25°・p偏光",
+      "current": null,
+      "status": "Pending"
+    },
+    {
+      "id": 4,
+      "operand": "RX_EFF",
+      "configId": "1",
+      "enabled": true,
+      "fieldScope": "DEFAULT",
+      "wavelengthScope": "PRIMARY",
+      "param1": "550",
+      "param2": "",
+      "param3": "",
+      "param4": "",
+      "param5": "",
+      "sqpRole": "objective",
+      "op": ">=",
+      "target": 0.98,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "反射後の受光効率、垂直入射",
+      "current": null,
+      "status": "Pending"
+    }
+  ],
+  "configurations": {
+    "activeConfigId": 1,
+    "configurations": [
+      {
+        "id": 1,
+        "name": "Dielectric Mirror 12 Layers",
+        "schemaVersion": "0.1",
+        "object": [
+          {
+            "id": 1,
+            "enabled": true,
+            "position": "Angle",
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "angle": 0
+          },
+          {
+            "id": 2,
+            "enabled": true,
+            "position": "Angle",
+            "xHeightAngle": 0,
+            "yHeightAngle": 6,
+            "angle": 0
+          }
+        ],
+        "systemData": {
+          "referenceFocalLength": "",
+          "paraxialWorkingFNumber": 6,
+          "entrancePupilDiameterMm": 5
+        },
+        "meritFunction": [],
+        "opticalSurfaces": [],
+        "opticalSubsystems": [
+          {
+            "id": "sequential",
+            "name": "Dielectric Mirror 12 Layers",
+            "source": "rows",
+            "pathId": "main",
+            "visible": true,
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ],
+            "rows": [
+              {
+                "id": 0,
+                "configurationSurfaceId": "mirror-s0",
+                "object type": "Object",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": "INF",
+                "material": "AIR",
+                "thickness": "INF",
+                "semidia": 4
+              },
+              {
+                "id": 1,
+                "configurationSurfaceId": "mirror-s1",
+                "object type": "Stop",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": "INF",
+                "material": "MIRROR",
+                "thickness": -30,
+                "semidia": 2.5,
+                "physical": {
+                  "film": {
+                    "name": "HL × 6 · 550 nm",
+                    "layers": [
+                      {
+                        "name": "H",
+                        "n": 2.25,
+                        "k": 0,
+                        "thicknessNm": 61.111111111111114,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "L",
+                        "n": 1.45,
+                        "k": 0,
+                        "thicknessNm": 94.82758620689656,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "H",
+                        "n": 2.25,
+                        "k": 0,
+                        "thicknessNm": 61.111111111111114,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "L",
+                        "n": 1.45,
+                        "k": 0,
+                        "thicknessNm": 94.82758620689656,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "H",
+                        "n": 2.25,
+                        "k": 0,
+                        "thicknessNm": 61.111111111111114,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "L",
+                        "n": 1.45,
+                        "k": 0,
+                        "thicknessNm": 94.82758620689656,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "H",
+                        "n": 2.25,
+                        "k": 0,
+                        "thicknessNm": 61.111111111111114,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "L",
+                        "n": 1.45,
+                        "k": 0,
+                        "thicknessNm": 94.82758620689656,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "H",
+                        "n": 2.25,
+                        "k": 0,
+                        "thicknessNm": 61.111111111111114,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "L",
+                        "n": 1.45,
+                        "k": 0,
+                        "thicknessNm": 94.82758620689656,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "H",
+                        "n": 2.25,
+                        "k": 0,
+                        "thicknessNm": 61.111111111111114,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "L",
+                        "n": 1.45,
+                        "k": 0,
+                        "thicknessNm": 94.82758620689656,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      }
+                    ],
+                    "backing": {
+                      "n": 1.52,
+                      "k": 0
+                    }
+                  }
+                },
+                "interaction": "reflect"
+              },
+              {
+                "id": 2,
+                "configurationSurfaceId": "mirror-s2",
+                "object type": "Image",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": "INF",
+                "material": "AIR",
+                "thickness": 0,
+                "semidia": 10
+              }
+            ]
+          }
+        ],
+        "designConnections": [],
+        "metadata": {
+          "locked": false
+        },
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {
+                "id": 1,
+                "wavelength": 0.55,
+                "weight": 1,
+                "primary": "Primary Wavelength",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "enabled": true,
+                "position": "Angle",
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "enabled": true,
+                "position": "Angle",
+                "xHeightAngle": 0,
+                "yHeightAngle": 6,
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "lensSectionInputs": [],
+        "portRoutes": [],
+        "routeSets": [],
+        "physicalOptics": {
+          "version": 1,
+          "spectralMode": "primary",
+          "fieldNumber": 1,
+          "probe": [
+            0,
+            0.6
+          ],
+          "emitter": {
+            "mode": "pupil",
+            "stokes": [
+              1,
+              0,
+              0,
+              0
+            ],
+            "powerMw": 0.003,
+            "samples": 2048
+          },
+          "sensor": {
+            "widthMm": 14,
+            "heightMm": 14,
+            "binsX": 64,
+            "binsY": 64,
+            "pixelsX": 1280,
+            "pixelsY": 960,
+            "qe": 0.62,
+            "fullWellE": 36000,
+            "gainDnE": 0.1,
+            "readNoiseE": 1.8,
+            "exposureMs": 0.1,
+            "roi": 0.7
+          },
+          "filmDesign": {
+            "start": 400,
+            "end": 750,
+            "count": 176,
+            "angle": 0,
+            "iterations": 20,
+            "targets": [
+              {
+                "wavelengthNm": 500,
+                "angleDeg": 0,
+                "quantity": "r",
+                "target": 1,
+                "weight": 1
+              },
+              {
+                "wavelengthNm": 500,
+                "angleDeg": 25,
+                "quantity": "r",
+                "target": 1,
+                "weight": 1
+              },
+              {
+                "wavelengthNm": 525,
+                "angleDeg": 0,
+                "quantity": "r",
+                "target": 1,
+                "weight": 1
+              },
+              {
+                "wavelengthNm": 525,
+                "angleDeg": 25,
+                "quantity": "r",
+                "target": 1,
+                "weight": 1
+              },
+              {
+                "wavelengthNm": 550,
+                "angleDeg": 0,
+                "quantity": "r",
+                "target": 1,
+                "weight": 1
+              },
+              {
+                "wavelengthNm": 550,
+                "angleDeg": 25,
+                "quantity": "r",
+                "target": 1,
+                "weight": 1
+              },
+              {
+                "wavelengthNm": 575,
+                "angleDeg": 0,
+                "quantity": "r",
+                "target": 1,
+                "weight": 1
+              },
+              {
+                "wavelengthNm": 575,
+                "angleDeg": 25,
+                "quantity": "r",
+                "target": 1,
+                "weight": 1
+              },
+              {
+                "wavelengthNm": 600,
+                "angleDeg": 0,
+                "quantity": "r",
+                "target": 1,
+                "weight": 1
+              },
+              {
+                "wavelengthNm": 600,
+                "angleDeg": 25,
+                "quantity": "r",
+                "target": 1,
+                "weight": 1
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "optimizationRules": [],
+    "toleranceStudies": []
+  }
+}

@@ -1,3 +1,4 @@
+import {physicalOperations} from '../../src/analysis/surface-contract.mjs';
 import { csvCell as cell, surfaceCsv } from '../../src/analysis/surface-csv.mjs';
 
 function table(op, data) {
@@ -82,7 +83,7 @@ export function* csvChunks(op,data) {
     return;
   }
   if ((op==='surface' || (['analyze','optimize'].includes(op)&&data.conditions?.requestSha256)) &&
-      ((data.result?.result??data.result)?.rows?.length || data.result?.sagMm?.length ||
+      (physicalOperations.includes(data.conditions?.op) || (data.result?.result??data.result)?.rows?.length || data.result?.sagMm?.length ||
        (data.result?.powerMode && data.result?.points?.length))) {
     yield* surfaceCsv(data);
     return;

@@ -1,11 +1,15 @@
 import type { OpdExitPupil, OpdReferenceMode } from '../../src/shared/contracts/optics';
 import { limitCode, requirementWasm, usedRequirementKernel } from '../../rust-wasm/ts/requirement-kernels.ts';
 import { OPERAND_DEFINITIONS } from './merit-function-inspector.ts';
+import {isPhysicalMetric} from '../../data/physical-operands';
 
 type Dimension = 'field' | 'wavelength';
 type Row = Record<string, any>;
 
 export function getScopeParamKey(operand: unknown, scope: Dimension): string | null {
+  // Physical optics uses an explicit wavelength in nm or its saved source
+  // spectrum. A wavelength row number must not overwrite this value.
+  if(isPhysicalMetric(operand))return null;
   const params = OPERAND_DEFINITIONS[String(operand ?? '').trim()]?.parameters ?? [];
   for (const p of params) {
     const label = String(p.label ?? '').toLowerCase();

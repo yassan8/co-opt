@@ -9,7 +9,7 @@ test('settings tabs and row height update existing editor tables without changin
   await page.waitForFunction(() => window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp === 'function');
   await page.evaluate(data => window.__loadAllDataObjectIntoApp(data, {filename:'triplet.json'}), expandedTriplet());
   const nav = page.getByRole('button', { name: 'ナビゲーターを開く', exact:true });
-  for (const name of ['光源', '視野', '評価・制約']) {
+  for (const name of ['光源スペクトル', '視野', '評価・制約']) {
     if (await nav.isVisible()) await nav.click();
     await page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+name+'$')}).click();
   }
@@ -24,7 +24,7 @@ test('settings tabs and row height update existing editor tables without changin
   const rows = [
     lens.locator('tbody tr').nth(1),
     plane.locator('tbody tr').first(),
-    ...['光源','視野','評価・制約'].map(name => page.getByRole('grid', {name,exact:true}).locator('tbody tr').first()),
+    ...['光源スペクトル','視野','評価・制約'].map(name => page.getByRole('grid', {name,exact:true}).locator('tbody tr').first()),
   ];
   const measure = async () => Promise.all(rows.map(row => row.evaluate(el => Math.round(el.getBoundingClientRect().height))));
   const before = await measure();

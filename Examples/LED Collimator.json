@@ -1,0 +1,355 @@
+{
+  "source": [
+    {
+      "id": 1,
+      "wavelength": 0.45,
+      "weight": 1,
+      "primary": "",
+      "angle": 0
+    },
+    {
+      "id": 2,
+      "wavelength": 0.55,
+      "weight": 1,
+      "primary": "Primary Wavelength",
+      "angle": 0
+    },
+    {
+      "id": 3,
+      "wavelength": 0.65,
+      "weight": 1,
+      "primary": "",
+      "angle": 0
+    }
+  ],
+  "object": [
+    {
+      "id": 1,
+      "enabled": true,
+      "position": "Rectangle",
+      "xHeightAngle": 0,
+      "yHeightAngle": 0,
+      "angle": 0
+    }
+  ],
+  "systemData": {
+    "referenceFocalLength": "",
+    "paraxialWorkingFNumber": 1.5625,
+    "entrancePupilDiameterMm": 16
+  },
+  "meritFunction": [],
+  "systemRequirements": [
+    {
+      "id": 1,
+      "operand": "RX_EFF",
+      "configId": "1",
+      "enabled": true,
+      "fieldScope": "DEFAULT",
+      "wavelengthScope": "PRIMARY",
+      "param1": "",
+      "param2": "",
+      "param3": "",
+      "param4": "",
+      "param5": "",
+      "sqpRole": "objective",
+      "op": ">=",
+      "target": 0.95,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "全波長の受光効率",
+      "current": null,
+      "status": "Pending"
+    },
+    {
+      "id": 2,
+      "operand": "RX_UNIF",
+      "configId": "1",
+      "enabled": true,
+      "fieldScope": "DEFAULT",
+      "wavelengthScope": "PRIMARY",
+      "param1": "",
+      "param2": "",
+      "param3": "",
+      "param4": "",
+      "param5": "",
+      "sqpRole": "objective",
+      "op": ">=",
+      "target": 0.5,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "中心50%幅で最小放射照度 / 平均放射照度",
+      "current": null,
+      "status": "Pending"
+    },
+    {
+      "id": 3,
+      "operand": "RX_CV",
+      "configId": "1",
+      "enabled": true,
+      "fieldScope": "DEFAULT",
+      "wavelengthScope": "PRIMARY",
+      "param1": "",
+      "param2": "",
+      "param3": "",
+      "param4": "",
+      "param5": "",
+      "sqpRole": "objective",
+      "op": "<=",
+      "target": 0.3,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "ROIの変動係数",
+      "current": null,
+      "status": "Pending"
+    }
+  ],
+  "configurations": {
+    "activeConfigId": 1,
+    "configurations": [
+      {
+        "id": 1,
+        "name": "LED Collimator",
+        "schemaVersion": "0.1",
+        "object": [
+          {
+            "id": 1,
+            "enabled": true,
+            "position": "Rectangle",
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "angle": 0
+          }
+        ],
+        "systemData": {
+          "referenceFocalLength": "",
+          "paraxialWorkingFNumber": 1.5625,
+          "entrancePupilDiameterMm": 16
+        },
+        "meritFunction": [],
+        "opticalSurfaces": [],
+        "opticalSubsystems": [
+          {
+            "id": "sequential",
+            "name": "LED Collimator",
+            "source": "rows",
+            "pathId": "main",
+            "visible": true,
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ],
+            "rows": [
+              {
+                "id": 0,
+                "configurationSurfaceId": "led-s0",
+                "object type": "Object",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": "INF",
+                "material": "AIR",
+                "thickness": 23.3,
+                "semidia": 8
+              },
+              {
+                "id": 1,
+                "configurationSurfaceId": "led-s1",
+                "object type": "Stop",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": 25.5,
+                "material": "N-BK7",
+                "thickness": 4,
+                "semidia": 8,
+                "physical": {
+                  "film": {
+                    "name": "3L AR 550",
+                    "layers": [
+                      {
+                        "name": "L",
+                        "n": 1.38,
+                        "k": 0,
+                        "thicknessNm": 95,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "H",
+                        "n": 2.08,
+                        "k": 0,
+                        "thicknessNm": 127,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "M",
+                        "n": 1.7,
+                        "k": 0,
+                        "thicknessNm": 75,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "id": 2,
+                "configurationSurfaceId": "led-s2",
+                "object type": "",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": -25.5,
+                "material": "AIR",
+                "thickness": 70,
+                "semidia": 8.5,
+                "physical": {
+                  "film": {
+                    "name": "1L AR 550",
+                    "layers": [
+                      {
+                        "name": "L",
+                        "n": 1.38,
+                        "k": 0,
+                        "thicknessNm": 99.6376811594203,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "id": 3,
+                "configurationSurfaceId": "led-s3",
+                "object type": "Image",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": "INF",
+                "material": "AIR",
+                "thickness": 0,
+                "semidia": 10
+              }
+            ]
+          }
+        ],
+        "designConnections": [],
+        "metadata": {
+          "locked": false
+        },
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {
+                "id": 1,
+                "wavelength": 0.45,
+                "weight": 1,
+                "primary": "",
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "wavelength": 0.55,
+                "weight": 1,
+                "primary": "Primary Wavelength",
+                "angle": 0
+              },
+              {
+                "id": 3,
+                "wavelength": 0.65,
+                "weight": 1,
+                "primary": "",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "enabled": true,
+                "position": "Rectangle",
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "lensSectionInputs": [],
+        "portRoutes": [],
+        "routeSets": [],
+        "physicalOptics": {
+          "layoutRays": true,
+          "version": 1,
+          "spectralMode": "source",
+          "fieldNumber": 1,
+          "probe": [
+            0,
+            0
+          ],
+          "emitter": {
+            "mode": "illumination",
+            "powerMw": 2,
+            "profile": "disk",
+            "widthMm": 0.45,
+            "heightMm": 0.45,
+            "angular": "lambertian",
+            "halfAngleDeg": 17,
+            "distanceMm": 23.3,
+            "samples": 32768
+          },
+          "sensor": {
+            "widthMm": 16,
+            "heightMm": 16,
+            "binsX": 32,
+            "binsY": 32,
+            "pixelsX": 1024,
+            "pixelsY": 1024,
+            "qe": 0.62,
+            "fullWellE": 36000,
+            "gainDnE": 0.1,
+            "readNoiseE": 1.8,
+            "exposureMs": 0.01,
+            "roi": 0.5,
+            "qeCurve": [
+              [
+                430,
+                0.42
+              ],
+              [
+                550,
+                0.72
+              ],
+              [
+                670,
+                0.48
+              ]
+            ]
+          }
+        }
+      }
+    ],
+    "optimizationRules": [],
+    "toleranceStudies": []
+  }
+}

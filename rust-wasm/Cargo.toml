@@ -23,6 +23,10 @@ default = []
 native-rayon = ["dep:rayon"]
 wasm-threads = ["dep:rayon", "dep:wasm-bindgen-rayon"]
 
+# The separate co-light crate builds the shared optics without the optimizer.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(co_light_only)"] }
+
 [profile.release]
 opt-level = 3
 lto = "thin"

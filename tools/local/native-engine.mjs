@@ -67,12 +67,13 @@ export async function withEngine(op, options, run) {
   if (!['auto','wasm','native','cuda','cuda-oxide'].includes(requested)) throw Error('Use --engine auto, native, cuda, cuda-oxide or wasm.');
   if (workers!==undefined && !/^(?:[1-9]|[1-5][0-9]|6[0-4])$/.test(workers)) throw Error('--threads must be an integer in 1..64.');
   if (requested==='wasm' && workers !== undefined) throw Error('Use --threads with a native engine.');
-  if (!['optimize','workflow','wavefront-rms','spot-rms'].includes(op)) {
-    if (options.engine!==undefined || options.threads!==undefined) throw Error('Select an engine for wavefront-rms, spot-rms, optimize or workflow.');
+  if (!['optimize','workflow','wavefront-rms','spot-rms','surface'].includes(op)) {
+    if (options.engine!==undefined || options.threads!==undefined) throw Error('Select an engine for wavefront-rms, spot-rms, surface, optimize or workflow.');
     return run();
   }
   const threads = workers ? Number(workers) : Math.min(64,availableParallelism());
   const gpu = requested === 'cuda' || requested === 'cuda-oxide';
+  if (op==='surface' && gpu) throw Error('Use --engine native with waveMap.engine or angleMap.engine = gpu for wave images and coating maps (Metal or Vulkan).');
   const accelerator = requested === 'cuda-oxide' ? 'cuda-oxide' : 'cubecl-cuda';
   const report = {
     requested, threads:0, nativeRust:false, gpuCompiled:false, cuda:false, cubecl:false, cudaOxide:false,
@@ -113,6 +114,16 @@ export async function withEngine(op, options, run) {
             ++report.wavefront.wasmFields;
             fallback('wasm-opd-unsupported');
             return;
+          }
+          if (packet.op==='physical' && op==='surface'){
+            const answer=await child.send(packet);
+            report.nativeRust=true;
+            const trace=answer?.result;
+            const fields=trace?.angleMap?.engine?[trace.angleMap.engine]:(trace?.waveMap?.engines??[]);
+            report.rayonWorkersObserved=Math.max(report.rayonWorkersObserved,trace?.rayonWorkers??0,trace?.angleMap?.rayonWorkers??0);
+            report.physical={operation:packet.request.op,fields,accelerated:fields.some(f=>f.maxAuditError!=null)};
+            for(const field of fields)if(field.fallback)fallback(field.fallback);
+            return answer;
           }
           if (!['opd','spot','surface-spots','slsqp.start','slsqp.advance','slsqp.refine','slsqp.free'].includes(packet.op)) throw Error('Unknown numeric operation.');
           const result = await child.send(packet);
@@ -157,6 +168,7 @@ export async function withEngine(op, options, run) {
     if (!invoke && op==='wavefront-rms') report.wavefront.wasmFields=output.results.length;
     if (invoke && !report.nativeRust && report.wavefront.wasmFields===0) fallback('no-eligible-kernel');
     report.engine=report.nativeRust ? (report.cuda ? 'native-rust+'+accelerator : 'native-rust') : 'rust-wasm';
+    if(report.physical?.accelerated) report.engine='native-rust+wgpu';
     return {...output,execution:report};
   } finally {
     if (child) await child.close();

@@ -37,7 +37,7 @@ export function storeGroupTrial(model:Model) {
 const trialKeys=['__cooptSystemConfig','__cooptPreferRuntimeSystemConfig','__cooptDisablePersistedTableFallback',
   '__cooptPrescriptionOverride','__cooptAssemblyOverride','__cooptOpticalSystemRowsOverride','__cooptScenarioOverride',
   '__cooptOpticalSystemByConfigId','__cooptDeferDerivedUiUntil','__cooptLastRequirementsEval','__cooptSpotSizeDebugByReqRowId'];
-async function detached<T>(model:Model,fn:()=>Promise<T>):Promise<T> {
+export async function withTrialModel<T>(model:Model,fn:()=>Promise<T>):Promise<T> {
   // A completed global round is measured inside its private solver frame.
   // Restore its pinned context before continuing with the next start.
   const parent=trial;
@@ -63,7 +63,7 @@ function enabled(row:any) {
 async function measure(model:Model,original:any[]):Promise<Measurement> {
   refreshGroupOptics(model);
   const fresh=original.map(r=>({...r,current:null,status:'Pending',score:null,_violation:null,_contribution:null}));
-  const evaluated:any[]=await detached(model,()=>window.__cooptEvaluateCommittedRequirements(fresh,true));
+  const evaluated:any[]=await withTrialModel(model,()=>window.__cooptEvaluateCommittedRequirements(fresh,true));
   const rows=evaluated.filter(enabled);
   if (!rows.length || rows.length!==original.filter(enabled).length) throw Error('Incomplete evaluation');
   const {score}=requirementTableScore(evaluated);
@@ -194,7 +194,7 @@ async function search(initial:Model,options:Options,solve:Solver) {
       return checked;
     };
     try {
-      result=await detached(inner,()=>solve({...options,
+      result=await withTrialModel(inner,()=>solve({...options,
         __groupFit:true,__groupRound:mode?inspectRound:undefined,escapeSnapshotResetOnRun:false,
         ...(mode==='multistart'?{searchSeed}:{}),
         method,maxIterations:iterations,kktRequirementsAsConstraints:true,

@@ -12,10 +12,11 @@ use super::{
 };
 use serde_json::{json, Value};
 use std::f64::consts::TAU;
+mod emitter;
 
 // Tabulate actual sag for the viewer. Section cuts and mesh vertices share
 // the same local polar table. This approximation is never used by follow().
-fn mesh(sys: &System, x: &[D<0>], indices: &[usize]) -> Result<Vec<Value>> {
+fn mesh(req: &Value, sys: &System, x: &[D<0>], indices: &[usize]) -> Result<Vec<Value>> {
     const R: usize = 40;
     const M: usize = 80;
     let mut out = vec![];
@@ -33,11 +34,18 @@ fn mesh(sys: &System, x: &[D<0>], indices: &[usize]) -> Result<Vec<Value>> {
         })?;
         let radius = x[ap.outer].x;
         let chart = Chart::new(&face.shape, x)?;
-        let mut sag = Vec::with_capacity((R + 1) * M);
+        let bounds = super::physical::profile::zones(&req["surfaces"][i]);
+        let count = if bounds.is_empty() { R } else { 2 * R };
+        let mut radii: Vec<_> = (0..=count)
+            .map(|k| radius * k as f64 / count as f64)
+            .collect();
+        radii.extend(bounds.into_iter().filter(|r| *r < radius));
+        radii.sort_by(f64::total_cmp);
+        radii.dedup_by(|a, b| (*a - *b).abs() < 1e-13);
+        let mut sag = Vec::with_capacity(radii.len() * M);
         for j in 0..M {
             let (s, c) = (TAU * j as f64 / M as f64).sin_cos();
-            for k in 0..=R {
-                let r = radius * k as f64 / R as f64;
+            for &r in &radii {
                 let z = chart
                     .point([r * c, r * s], x)
                     .map_err(|e| e.at("surfaceId", face.shape.id.as_str()))?
@@ -47,7 +55,15 @@ fn mesh(sys: &System, x: &[D<0>], indices: &[usize]) -> Result<Vec<Value>> {
                 sag.push(z);
             }
         }
-        out.push(json!({"face":i,"radius":radius,"radial":R,"angles":M,"sag":sag}));
+        let mut grid =
+            json!({"face":i,"radius":radius,"radial":radii.len()-1,"angles":M,"sag":sag});
+        if count != R {
+            grid["radii"] = json!(radii);
+        }
+        if let Some(d) = face.physical.as_ref().and_then(|p| p.diffraction.as_ref()) {
+            grid["relief"] = super::physical::profile::relief_table(d, radius)?;
+        }
+        out.push(grid);
     }
     Ok(out)
 }
@@ -239,14 +255,23 @@ pub fn api(req: &Value) -> Result<Value> {
     let mut drawing = Drawing::default();
     let allow_rim = req["layoutRimReference"] == true;
     let mut shapes = vec![];
+    let mut source = None;
     for (i, field) in fields.iter().enumerate() {
         let mut book = Book::default();
         v["field"] = field.clone();
         let sys = System::read(&mut book, &v)?;
         if i == 0 {
-            shapes = mesh(&sys, &book.values(), &faces)?;
+            shapes = mesh(req, &sys, &book.values(), &faces)?;
         }
-        if !uv.is_empty() {
+        if let Some(layout) = req.get("layoutSource").filter(|q| !q.is_null()) {
+            if fields.len() != 1 {
+                return Err(issue(
+                    "INVALID_INPUT",
+                    "Exactly one layout field for an emitter",
+                ));
+            }
+            source = Some(emitter::draw(layout, &sys, &book, &uv, &mut drawing)?);
+        } else if !uv.is_empty() {
             if let Err(e) = trace_field(&sys, &book, &uv, i, allow_rim, &mut drawing) {
                 drawing.diagnostics.push(json!({"field":i,"issue":e}));
             }
@@ -259,6 +284,10 @@ pub fn api(req: &Value) -> Result<Value> {
         references,
     } = drawing;
     let mut result = json!({"rays":rays,"meshes":shapes,"blocked":blocked.len(),"blockedRays":blocked,"attempted":fields.len()*uv.len(),"diagnostics":diagnostics});
+    if let Some(info) = source {
+        result["attempted"] = info["attempted"].clone();
+        result["source"] = info;
+    }
     if !references.is_empty() {
         result["rimReferences"] = Value::Array(references);
     }
@@ -341,6 +370,61 @@ mod tests {
             }
             v["surfaces"][0]["shape"]["deformations"][0]["L"] = json!(9. - 1e-9);
             assert_eq!(api(&v).unwrap_err().code, "OUTSIDE_DOMAIN");
+        }
+    }
+    #[test]
+    fn projection_layout_matches_analysis_and_skips_dark_cells() {
+        let mut v = e1();
+        v["op"] = json!("traceLayout");
+        v["layoutFaces"] = json!([]);
+        v["layoutPoints"] = json!([[0, 0], [0.125, 0]]);
+        v["layoutFields"] = json!([{"kind":"parallel","direction":[0,0,1]}]);
+        v["layoutSource"] = json!({
+            "axis":"XZ","emitter":{"mode":"projection","distanceMm":55.,"widthMm":3.,"heightMm":2.,"columns":5,"rows":3,"samples":32},
+            "sensor":{"widthMm":10.,"heightMm":5.,"shiftXMm":0.3,"tiltYDeg":4.,"defocusMm":2.}});
+        let result = call(&v);
+        let selected = &result["source"]["selected"];
+        assert_eq!(result["attempted"], 10);
+        assert_eq!(selected[0]["pointNumber"], 6);
+        assert_eq!(selected[2]["pointNumber"], 8);
+        let center = &result["rays"][4];
+        assert_eq!(center["points"][0], json!([0., 0., -55.]));
+        assert_eq!(center["inside"], true);
+        let mut physical = v.clone();
+        physical["op"] = json!("physicalTrace");
+        physical["emitter"] = v["layoutSource"]["emitter"].clone();
+        physical["sensor"] = v["layoutSource"]["sensor"].clone();
+        physical["probe"] = json!([0.125, 0]);
+        let trace = call(&physical);
+        assert_eq!(
+            trace["probes"][0]["sensorMm"],
+            result["rays"][5]["sensorMm"]
+        );
+        v["layoutSource"]["emitter"]["pattern"] = json!("bars");
+        let result = call(&v);
+        assert_eq!(result["attempted"], 6);
+        assert_eq!(result["source"]["selected"][1]["pointNumber"], 8);
+        v["layoutSource"]["axis"] = json!("BOTH");
+        assert_eq!(call(&v)["attempted"], 18);
+    }
+    #[test]
+    fn illumination_fan_uses_real_width_and_finite_origin() {
+        let mut v = e1();
+        v["op"] = json!("traceLayout");
+        v["layoutFaces"] = json!([]);
+        v["layoutPoints"] = json!([[0, 0], [0.5, 0]]);
+        v["layoutFields"] = json!([{"kind":"parallel","direction":[0,0,1]}]);
+        v["layoutSource"] = json!({"axis":"XZ","emitter":{"mode":"illumination","profile":"disk",
+            "angular":"cone","halfAngleDeg":0.7,"widthMm":0.2,"heightMm":0.3,"distanceMm":8.},"sensor":{}});
+        let result = call(&v);
+        assert_eq!(result["attempted"], 6);
+        assert_eq!(result["rays"][2]["points"][0], json!([-0.1, 0., -8.]));
+        v["layoutSource"]["emitter"]["angular"] = json!("parallel");
+        for (profile, expected) in [("disk", 0.05), ("rectangle", 0.05), ("gaussian", 0.125)] {
+            v["layoutSource"]["emitter"]["profile"] = json!(profile);
+            let result = call(&v);
+            assert_eq!(result["attempted"], 2);
+            close(&result["rays"][1]["points"][0][0], expected, 1e-12);
         }
     }
     #[test]

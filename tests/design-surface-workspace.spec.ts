@@ -72,9 +72,14 @@ test('surface frames, stable pickups and configuration comparisons agree in the 
   await dialog.getByRole('button',{name:'適用'}).click();
   await expect(far).toHaveText('25');
   await expect(far).toHaveAttribute('data-control','V');
-  await expect(page.getByLabel('使用中の構成',{exact:true}).first()).toHaveValue('1');
+  // A floating navigator closes when an MDI panel is activated. Check the
+  // visible prescription selector, then reopen navigation to switch models.
+  await expect(lens.getByRole('combobox',{name:'構成',exact:true})).toHaveValue('1');
   await openLde();
-  await page.getByLabel('使用中の構成',{exact:true}).first().selectOption('2');
+  if(await nav.isVisible())await nav.click();
+  const active=page.getByLabel('使用中の構成',{exact:true}).first();
+  await expect(active).toHaveValue('1');
+  await active.selectOption('2');
   await expect(cell(4,'Thickness (mm)')).toHaveText('25');
   await expect(cell(4,'Thickness (mm)')).toHaveAttribute('data-control','V');
   await select.selectOption('4');

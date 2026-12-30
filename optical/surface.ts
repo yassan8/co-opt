@@ -103,7 +103,7 @@ function __coopt_getSemidiaMm(params) {
 
 export function hasOpticalInterface(row, previous) {
   const medium = (surface) => String(surface?.material || 'AIR').trim().toUpperCase();
-  return medium(row) !== medium(previous) || medium(row) === 'MIRROR' ||
+  return !!row?.physical?.diffraction || !!row?.shape || medium(row) !== medium(previous) || medium(row) === 'MIRROR' ||
     String(row.type ?? '').toLowerCase() === 'mirror' || Number(row.diffractionOrder || 0) !== 0;
 }
 
@@ -798,16 +798,46 @@ export function drawLensSurface(scene, params, mode = "even", segments = 100, zO
 // 座標変換1.5.md仕様準拠: 原点O(s)・回転行列R(s)を使用した3Dレンズサーフェス描画
 // Interpolate the Rust mesh for graphics only. Ray intersections and
 // measurements always use the exact shape, never this display grid.
+// The core returns true section nodes in mm. Preserve the one-sided limits
+// of steps and every annular boundary when drawing a magnified profile.
+function fractionIndex(nodes:number[],val:number) {
+  let l=0,r=nodes.length-1;
+  if(val<=nodes[0])return 0;
+  if(val>=nodes[r])return r;
+  while(r-l>1){const m=(l+r)>>1;if(nodes[m]>val)r=m;else l=m;}
+  return l+(val-nodes[l])/(nodes[r]-nodes[l]);
+}
+
+function reliefHeight(grid,x:number,y:number){
+  const q=grid.relief;
+  if(!q?.resolved||grid.reliefScale===0)return 0;
+  const u=q.radial?Math.hypot(x,y):x*q.axis[0]+y*q.axis[1];
+  const a=fractionIndex(q.mm,u);
+  const i=Math.min(q.mm.length-2,Math.floor(a));
+  return (q.heightMm[i]*(1-(a-i))+q.heightMm[i+1]*(a-i))*(grid.reliefScale??1);
+}
+
+function sectionNodes(grid,axis:0|1,r:number) {
+  const xx=Array.from({length:41},(_,i)=>r*(i-20)/20);
+  if(grid?.radii)for(const v of grid.radii)xx.push(v,-v);
+  const q=grid?.relief;
+  if(q?.resolved&&grid.reliefScale!==0){
+    if(q.radial)for(const v of q.mm)xx.push(v,-v);
+    else if(Math.abs(q.axis[axis])>1e-12)for(const v of q.mm)xx.push(v/q.axis[axis]);
+  }
+  return Array.from(new Set(xx.filter(v=>Math.abs(v)<=r))).sort((a,b)=>a-b);
+}
+
 export function layoutSag(grid, x:number, y:number):number {
   const {radial,angles,radius,sag}=grid;
-  const r=Math.min(radial,Math.hypot(x,y)/radius*radial);
+  const r=grid.radii?fractionIndex(grid.radii,Math.hypot(x,y)):Math.min(radial,Math.hypot(x,y)/radius*radial);
   const angle=(Math.atan2(y,x)/(2*Math.PI)+1)*angles;
   const i=Math.min(Math.floor(r),radial-1),j=Math.floor(angle),a=r-i,b=angle-j;
   const value=(q:number)=>{
     const m=(q%angles)*(radial+1)+i;
     return (1-a)*sag[m]+a*sag[m+1];
   };
-  return (1-b)*value(j)+b*value(j+1);
+  return ((1-b)*value(j)+b*value(j+1))*(grid.sagScale??1)+reliefHeight(grid,x,y);
 }
 
 // One evaluator per face, shared by the mesh, the aperture rim, the
@@ -904,8 +934,13 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
   // Use the actual Rust nodes for a circular aperture. Interpolating them
   // onto another square lattice makes the rim and the sections disagree.
   const grid = !useRectMesh && params.__cooptLayoutSag;
-  const angles = grid ? grid.angles : segments;
-  const radial = grid ? grid.radial + (flat ? 1 : 0) : segments;
+  const relief=grid?.relief?.resolved && grid.reliefScale!==0 ? grid.relief : null;
+  // Use Cartesian chords for a linear grating. A polar grid aliases the
+  // straight grooves, particularly at half the aperture radius.
+  const chords=relief&&!relief.radial&&!flat?relief:null;
+  const knots=relief?.radial ? [...new Set<number>([...relief.mm,...(grid.radii??[])])].sort((a,b)=>a-b) : grid?.radii;
+  const angles = chords ? chords.mm.length-1 : grid ? grid.angles : segments;
+  const radial = chords ? 48 : grid ? (knots ? knots.length-1 : grid.radial) + (flat ? 1 : 0) : segments;
   if (useRectMesh) {
     const halfW = rectWidth / 2;
     const halfH = rectHeight / 2;
@@ -942,9 +977,14 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
       const theta = (i / angles) * 2 * Math.PI;
       for (let j = 0; j <= radial; j++) {
         const radialFraction = flat && j === radial ? (semidia + flat) / semidia
-          : j / (flat ? radial - 1 : radial);
-        const x = halfX * radialFraction * Math.cos(theta);
-        const y = halfY * radialFraction * Math.sin(theta);
+          : knots ? knots[j]/grid.radius : j / (flat ? radial - 1 : radial);
+        let x = halfX * radialFraction * Math.cos(theta);
+        let y = halfY * radialFraction * Math.sin(theta);
+        if(chords){
+          const u=chords.mm[i],v=Math.sqrt(Math.max(0,grid.radius**2-u**2))*(1-2*j/radial);
+          const [a,b]=chords.axis;
+          x=u*a-v*b;y=u*b+v*a;
+        }
         const z = sagAt(x, y);
 
         // 座標変換を適用（回転行列と原点オフセット）
@@ -1212,16 +1252,27 @@ export function drawSemidiaRingWithOriginAndSurface(scene, semidia = 20, segment
   }
 
   const sagAt = displaySurfaceSag(surf);
-  if (surf?.__cooptLayoutSag) segments = surf.__cooptLayoutSag.angles;
-
-  // Create ring geometry
+  const grid = surf?.__cooptLayoutSag;
+  if (grid) segments = grid.angles;
   const { halfX, halfY } = renderApertureHalfExtents(surf, semidia);
+  // Follow the two ends of each straight groove in the same order as the
+  // surface mesh. Equal angular increments skip steps and draw a false beat.
+  const q = grid?.relief;
+  const chords = q?.resolved && !q.radial && grid.reliefScale !== 0 &&
+    Math.abs(halfX-grid.radius)+Math.abs(halfY-grid.radius)<1e-8 ? q : null;
+  if (chords) segments = 2*(chords.mm.length-1);
   const positions = [];
-  
+
   for (let i = 0; i <= segments; i++) {
     const theta = (i / segments) * 2 * Math.PI;
-    const x = halfX * Math.cos(theta);
-    const y = halfY * Math.sin(theta);
+    let x = halfX * Math.cos(theta);
+    let y = halfY * Math.sin(theta);
+    if (chords) {
+      const u=chords.mm[Math.min(i,segments-i)];
+      const v=Math.sqrt(Math.max(0,grid.radius**2-u**2))*(2*i<=segments?1:-1);
+      const [a,b]=chords.axis;
+      x=u*a-v*b; y=u*b+v*a;
+    }
     
     const sagZ = sagAt(x,y);
     let localPoint = new THREE_CTX.Vector3(x, y, sagZ);
@@ -2243,6 +2294,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
     let connectionLineCount = 0;
     
     const __coopt_isStopSurface = __coopt_isStopSurfaceLike;
+    const isStopOnly = (surf) => __coopt_isStopSurface(surf) && !hasOpticalInterface(surf,rows[rows.indexOf(surf)-1]);
 
     const __coopt_isImageSurface = (surf) => {
       const surfType = String(surf?.surfType ?? surf?.type ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
@@ -2270,7 +2322,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
 
     const __coopt_isRenderableLensConnectionSurface = (surf) => {
       if (!surf) return false;
-      if (__coopt_isStopSurface(surf)) return false;
+      if (isStopOnly(surf)) return false;
       if (__coopt_isImageSurface(surf)) return false;
       if (__coopt_isGapSurface(surf)) return false;
       if (__coopt_isThinLensProfileSurface(surf)) return false;
@@ -2288,8 +2340,8 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
             continue;
         }
 
-        // Stop面は接続線描画の対象外
-        if (__coopt_isStopSurface(currentSurf) || __coopt_isStopSurface(nextSurf)) {
+        // A stop on a lens still has a rim and a refracting profile.
+        if (isStopOnly(currentSurf) || isStopOnly(nextSurf)) {
           continue;
         }
 
@@ -2562,7 +2614,11 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
         const flat = edgeFlatWidth(surf);
 
         if (__coopt_isStopSurface(surf)) {
+          const rimSag=displaySurfaceSag(surf);
           const transformStopPoint = (localPoint) => {
+            const x=Math.sign(localPoint.x)*profileHalfX;
+            const y=Math.sign(localPoint.y)*profileHalfY;
+            localPoint.z+=rimSag(x,y);
             let transformed = localPoint;
             if (origin.rotationMatrix) {
               const R = origin.rotationMatrix;
@@ -2621,7 +2677,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
           ], 0xff0000, 'XZ');
           yzProfileCount += 2;
           xzProfileCount += 2;
-          continue;
+          if(isStopOnly(surf))continue;
         }
         
         // console.log(`🔸 Surface ${i}: 描画対象、semidia=${semidia}`);
@@ -2629,11 +2685,12 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
         // Y-Z断面プロファイル（緑色）
         const sagAt = displaySurfaceSag(surf);
         const yzPoints = [];
-        const yzSteps = 40; // より細かい分割
+        const yzNodes=sectionNodes(surf.__cooptLayoutSag,1,profileHalfY);
+        const yzSteps=yzNodes.length-1;
         
         for (let i = flat ? -1 : 0; i <= yzSteps + (flat ? 1 : 0); i++) {
           const y = i < 0 ? -profileHalfY - flat : i > yzSteps ? profileHalfY + flat
-            : -profileHalfY + 2 * profileHalfY * i / yzSteps;
+            : yzNodes[i];
           const z = sagAt(0, y);
             
             // Local座標
@@ -2695,11 +2752,12 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
         
         // X-Z断面プロファイル（赤色）
         const xzPoints = [];
-        const xzSteps = 40; // より細かい分割
+        const xzNodes=sectionNodes(surf.__cooptLayoutSag,0,profileHalfX);
+        const xzSteps=xzNodes.length-1;
         
         for (let i = flat ? -1 : 0; i <= xzSteps + (flat ? 1 : 0); i++) {
           const x = i < 0 ? -profileHalfX - flat : i > xzSteps ? profileHalfX + flat
-            : -profileHalfX + 2 * profileHalfX * i / xzSteps;
+            : xzNodes[i];
           const z = sagAt(x, 0);
             
             // Local座標

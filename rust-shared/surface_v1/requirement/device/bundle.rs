@@ -133,7 +133,8 @@ fn encode_plan<const N: usize>(job: &Job, q: &Value) -> Option<Plan> {
     ];
     let mut medium = x[sys.index];
     for (i, (s, f)) in sys.faces.iter().zip(&l.f).enumerate() {
-        if s.action == Action::Reflect
+        if s.diffracts()
+            || s.action == Action::Reflect
             || !s.default_range
             || s.aim_reference.is_some()
             || !s.shape.comps.is_empty()

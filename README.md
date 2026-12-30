@@ -8,6 +8,12 @@
 
 **[Open co-opt](https://yassan8.github.io/co-opt/)** · [Downloads](https://yassan8.github.io/co-opt/download/?lang=en) · [User manual](https://yassan8.github.io/co-opt/manual/en/index.html) · [Video tutorial](https://youtu.be/nZ-E-Hm5nAQ) · [日本語](README.ja.md) · [Local CLI and MCP](documentation/local-analysis.md) · [Freeform surfaces and pupil sampling (source build, JA)](documentation/architecture/surface-pupil-ad.md) · [Release workflow (JA)](documentation/distribution.md)
 
+## Compare a barrel and baffles
+
+In the web app, open **LED Collimator.json** from the File menu. Choose **Analysis → co-light · Stray light → Open in co-light**. Edit the housing in the other tab, choose **Compare**, then **Return to co-opt**. Review the recalculated results and choose **Apply to design**. This updates only the housing of the active configuration.
+
+[Standalone co-light](https://yassan8.github.io/co-light/) also opens co-opt design JSON files. [Model and validation examples (JA)](documentation/architecture/co-light.md)
+
 ## Explore the zoom lens
 
 1. Save any open design with **File → Save**. Choose **File → Examples** and open the file whose name starts with **WO2023090050A1**.

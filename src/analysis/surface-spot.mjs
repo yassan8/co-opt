@@ -1,4 +1,4 @@
-import {defaultRule,newShape,isStopRow,stopRadius} from './surface-contract.mjs';
+import {defaultRule,usesSurfaceTrace,isStopRow,stopRadius} from './surface-contract.mjs';
 import {lensApertureShape} from '../../data/lens-aperture.ts';
 import {resolveSequentialRequest} from './surface-model.mjs';
 import {invokeSurfaceSync} from './surface-kernel.mjs';
@@ -9,7 +9,7 @@ import {invokeSurfaceSync} from './surface-kernel.mjs';
 // frames, auxiliary apertures, curved detectors and angles without a saved aiming rule).
 export function usesSurfaceSpot(rows,fields) {
   if (!Array.isArray(rows)) return false;
-  if (rows.some(newShape)) return true;
+  if (rows.some(usesSurfaceTrace)) return true;
   const aimAtStop=rows.some(r=>r && isStopRow(r) && r.rayAiming==='stop');
   const supported=f=>/^imageheight$/i.test(String(f?.position??'').trim())
     || (aimAtStop && /^(angle|fieldangle)$/i.test(String(f?.position??'').trim()));

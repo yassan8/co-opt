@@ -298,7 +298,7 @@ test.describe('F1.7 Double Gauss stop variable', () => {
       test.setTimeout(125_000);
       const filename='Double Gauss Optimization Start.json';
       const model=JSON.parse(readFileSync(bounded ?
-        'tests/fixtures/double-gauss-s6-limits.json' : 'Examples/'+filename,'utf8'));
+        'tests/fixtures/double-gauss-s6-limits.json' : 'public/manual/examples/double-gauss-f17.json','utf8'));
       const rows=model.configurations.configurations[0].opticalSubsystems[0].rows;
       const stop=rows[6];
       expect(stop.lensCellControls.semidia.mode).toBe('V');
@@ -312,8 +312,7 @@ test.describe('F1.7 Double Gauss stop variable', () => {
         stop.lensConstraints.semidia.max=stop.semidia;
       } else {
         expect(rows.slice(1,10).every((r:any)=>!r.lensConstraints)).toBe(true);
-        expect(model).toEqual(JSON.parse(readFileSync(
-          'public/manual/examples/double-gauss-f17.json','utf8')));
+        expect(rows[11].lensCellControls.thickness).toEqual({mode:'S',kind:'focus'});
       }
       const options={method,maxIterations:1,grid:16};
       Object.assign(model.configurations.optimizationRules.runSettings,options);
@@ -330,6 +329,9 @@ test.describe('F1.7 Double Gauss stop variable', () => {
         const w=(document.querySelector('iframe[data-coopt-window="optimize"]') as HTMLIFrameElement)?.contentWindow as any;
         return w?.getWASMSystem?.()?.isWASMReady && typeof w.__cooptOptimizerCommand==='function';
       });
+      // This legacy test explicitly chooses feasibility even when the F/1.7
+      // stop increases the original F/3.14 spot merit.
+      if (!bounded) await frame.locator('[data-coopt-prioritize-feasibility]').check();
       await page.evaluate(options=>{
         const w=window as any;
         w.stopRadii=[];

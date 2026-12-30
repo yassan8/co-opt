@@ -134,7 +134,7 @@
       "param1": "",
       "param2": "",
       "param3": "rms",
-      "param4": "64",
+      "param4": "256",
       "param5": "",
       "op": "<=",
       "target": "100",
@@ -153,10 +153,10 @@
       "fieldScope": "DEFAULT",
       "enabled": true,
       "op": "=",
-      "target": "1.7",
+      "target": "2",
       "tol": 0,
       "weight": "1",
-      "rationale": "d線で像側F値を1.7に保つ",
+      "rationale": "d線で像側F値を2に保つ",
       "sqpRole": "constraint",
       "param5": "",
       "rationaleHeight": 0
@@ -365,7 +365,7 @@
         "opticalSubsystems": [
           {
             "id": "sequential",
-            "name": "Double Gauss · 50 mm F/1.7 target",
+            "name": "Double Gauss · 50 mm F/2 · 21.633 mm",
             "source": "rows",
             "pathId": "main",
             "visible": true,
@@ -397,10 +397,10 @@
                 "id": 1,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": 36.899736,
-                "thickness": 5.409292159492739,
-                "material": "LAL59",
-                "semidia": 15.851,
+                "radius": 35.18698101087353,
+                "thickness": 9.068365783685193,
+                "material": "LAL61",
+                "semidia": 23.719,
                 "apertureShape": "Circular",
                 "configurationSurfaceId": "gauss-s1",
                 "conic": 0,
@@ -422,11 +422,11 @@
                 "configurationLensValues": {
                   ":thickness": {
                     "common": 5.438361936846208,
-                    "override": 5.409292159492739
+                    "override": 9.068365783685193
                   },
                   ":radius": {
                     "common": 33.97755563967683,
-                    "override": 36.899736
+                    "override": 35.18698101087353
                   }
                 }
               },
@@ -434,10 +434,10 @@
                 "id": 2,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": 84.98121,
-                "thickness": 1.356280364708135,
+                "radius": 84.47712736215355,
+                "thickness": 5.987657306192405,
                 "material": "AIR",
-                "semidia": 14.281,
+                "semidia": 21.997,
                 "apertureShape": "Circular",
                 "configurationSurfaceId": "gauss-s2",
                 "conic": 0,
@@ -456,7 +456,7 @@
                 "configurationLensValues": {
                   ":radius": {
                     "common": 98.70713795921085,
-                    "override": 84.98121
+                    "override": 84.47712736215355
                   }
                 }
               },
@@ -464,10 +464,10 @@
                 "id": 3,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": 23.369833,
-                "thickness": 4.626157799629929,
-                "material": "S-TIH23",
-                "semidia": 11.476,
+                "radius": 21.31682813409068,
+                "thickness": 3.40788410808487,
+                "material": "N-F2",
+                "semidia": 13.81,
                 "apertureShape": "Circular",
                 "configurationSurfaceId": "gauss-s3",
                 "conic": 0,
@@ -489,7 +489,7 @@
                 "configurationLensValues": {
                   ":radius": {
                     "common": 22.444209832799746,
-                    "override": 23.369833
+                    "override": 21.31682813409068
                   }
                 }
               },
@@ -497,10 +497,10 @@
                 "id": 4,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": 50,
-                "thickness": 1.9656567026718437,
+                "radius": 23.65809092434804,
+                "thickness": 2.2842813841729193,
                 "material": "PBM4",
-                "semidia": 9.617,
+                "semidia": 12.194,
                 "apertureShape": "Circular",
                 "configurationSurfaceId": "gauss-s4",
                 "conic": 0,
@@ -522,7 +522,7 @@
                 "configurationLensValues": {
                   ":radius": {
                     "common": 48.75719788207347,
-                    "override": 50
+                    "override": 23.65809092434804
                   }
                 }
               },
@@ -530,10 +530,10 @@
                 "id": 5,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": 14.312625,
-                "thickness": 4.6762143521092465,
+                "radius": 13.097110252928962,
+                "thickness": 5.414314884344056,
                 "material": "AIR",
-                "semidia": 7.202,
+                "semidia": 9.442,
                 "apertureShape": "Circular",
                 "configurationSurfaceId": "gauss-s5",
                 "conic": 0,
@@ -552,7 +552,7 @@
                 "configurationLensValues": {
                   ":radius": {
                     "common": 14.539916950455531,
-                    "override": 14.312625
+                    "override": 13.097110252928962
                   }
                 }
               },
@@ -561,9 +561,9 @@
                 "object type": "Stop",
                 "surfType": "Spherical",
                 "radius": "INF",
-                "thickness": 6.498525104336828,
+                "thickness": 8.199505693285964,
                 "material": "AIR",
-                "semidia": 4.493298,
+                "semidia": 8.206012058056714,
                 "apertureShape": "Circular",
                 "configurationSurfaceId": "gauss-s6",
                 "conic": 0,
@@ -571,7 +571,7 @@
                 "configurationLensValues": {
                   ":semidia": {
                     "common": 2.419468,
-                    "override": 4.493298
+                    "override": 8.206012058056714
                   }
                 },
                 "lensCellControls": {
@@ -587,10 +587,10 @@
                 "id": 7,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": -19.679859,
-                "thickness": 1.6780133106330195,
-                "material": "S-FPL55",
-                "semidia": 8.435,
+                "radius": -47.06648064506242,
+                "thickness": 2.638979769812013,
+                "material": "N-LAK10",
+                "semidia": 13.457,
                 "apertureShape": "Circular",
                 "configurationSurfaceId": "gauss-s7",
                 "conic": 0,
@@ -612,7 +612,7 @@
                 "configurationLensValues": {
                   ":radius": {
                     "common": -14.86550372081059,
-                    "override": -19.679859
+                    "override": -47.06648064506242
                   }
                 }
               },
@@ -620,10 +620,10 @@
                 "id": 8,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": -44.726953,
-                "thickness": 4.643536649082889,
-                "material": "LAL61",
-                "semidia": 10.173,
+                "radius": -77.65008002915316,
+                "thickness": 5.162089744444527,
+                "material": "N-SF11",
+                "semidia": 15.239,
                 "apertureShape": "Circular",
                 "configurationSurfaceId": "gauss-s8",
                 "conic": 0,
@@ -645,7 +645,7 @@
                 "configurationLensValues": {
                   ":radius": {
                     "common": -59.907059880204535,
-                    "override": -44.726953
+                    "override": -77.65008002915316
                   }
                 }
               },
@@ -653,10 +653,10 @@
                 "id": 9,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": -16.996242,
-                "thickness": 0.30000027312575256,
+                "radius": -25.02001394072953,
+                "thickness": 6.66862603486962,
                 "material": "AIR",
-                "semidia": 11.176,
+                "semidia": 15.817,
                 "apertureShape": "Circular",
                 "configurationSurfaceId": "gauss-s9",
                 "conic": 0,
@@ -675,7 +675,7 @@
                 "configurationLensValues": {
                   ":radius": {
                     "common": -22.0669119516933,
-                    "override": -16.996242
+                    "override": -25.02001394072953
                   }
                 }
               },
@@ -683,10 +683,10 @@
                 "id": 10,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": -84.98121,
-                "thickness": 4.705007542052049,
+                "radius": -87.3144608688733,
+                "thickness": 5.438308544724781,
                 "material": "L-BSL7",
-                "semidia": 12.779,
+                "semidia": 19.632,
                 "apertureShape": "Circular",
                 "configurationSurfaceId": "gauss-s10",
                 "conic": 0,
@@ -715,7 +715,7 @@
                 "configurationLensValues": {
                   ":radius": {
                     "common": -116.73850121609738,
-                    "override": -84.98121
+                    "override": -87.3144608688733
                   }
                 }
               },
@@ -723,10 +723,10 @@
                 "id": 11,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": -30.79739510458246,
-                "thickness": 26.094596023903016,
+                "radius": -30.67948137397617,
+                "thickness": 25.06183774890735,
                 "material": "AIR",
-                "semidia": 13.635,
+                "semidia": 19.778,
                 "apertureShape": "Circular",
                 "configurationSurfaceId": "gauss-s11",
                 "conic": 0,
@@ -886,9 +886,9 @@
     ],
     "optimizationRules": {
       "runSettings": {
-        "method": "kkt",
+        "method": "kkt-sqp",
         "maxIterations": 10,
-        "maxEscapeLoops": 100,
+        "maxEscapeLoops": 3,
         "searchSeed": 42,
         "searchSpan": 15,
         "inequalityConstraints": true,

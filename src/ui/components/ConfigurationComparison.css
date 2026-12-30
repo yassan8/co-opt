@@ -1,6 +1,6 @@
 .design-editor-tools { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }
-.workspace-config-picker { padding:.35rem .65rem; }
-.workspace-config-picker label { display:grid; gap:.2rem; font-size:.8rem; }
+.workspace-config-picker { padding:.35rem 8px; }
+.workspace-config-picker label { display:grid; grid-template-columns:minmax(0,1fr); gap:.2rem; font-size:.8rem; }
 .workspace-config-picker select { width:100%; min-width:0; }
 .configuration-lens-values td[data-different] { box-shadow:inset 3px 0 #638ace; }
 .configuration-lens-values { min-width:0; }

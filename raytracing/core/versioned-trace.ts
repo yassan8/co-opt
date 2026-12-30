@@ -1,4 +1,4 @@
-import { checkSurfaceRow, newShape } from '../../src/analysis/surface-contract.mjs';
+import { checkSurfaceRow, newShape, usesSurfaceTrace } from '../../src/analysis/surface-contract.mjs';
 import { invokeSurfaceSync, serialize } from '../../src/analysis/surface-kernel.mjs';
 import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 
@@ -9,7 +9,7 @@ const encoder = new TextEncoder();
 type Row = Record<string,any>;
 
 export function shapeRevision(rows: Row[]) {
-  return rows.some(newShape) ? serialize(rows.map(r => r?.shape ?? null)) : '';
+  return rows.some(usesSurfaceTrace) ? serialize(rows.map(r => [r?.shape,r?.physical?.diffraction])) : '';
 }
 
 // An older engine must not read the nominal radius of a new surface. Ask
@@ -34,14 +34,67 @@ export function checkAnalysisRows(rows?: Row[]) {
   });
 }
 
-export function packShapes(rows: Row[], meta: Int32Array, headers: Float64Array) {
-  if (!rows.some(newShape)) return headers;
+// Rust supplies both the auxiliary packet and the vertex power. Keep phase
+// data independent of the base shape so the two can coexist on one surface.
+const DIFFRACTION=2048;
+const packetCache=new WeakMap<object,Map<string,{packet:number[];power:number}>>();
+export function diffractionPacket(row:Row,wavelength:number) {
+  const kernel=getRustRayTracingWasmSync();
+  if(!kernel)throw Error('Rust diffraction kernel unavailable');
+  const request={version:1,op:'diffractiveStep',wavelengthNm:wavelength*1000,diffraction:row.physical.diffraction};
+  const key=serialize(request);
+  let cache=packetCache.get(kernel);
+  if(!cache){cache=new Map();packetCache.set(kernel,cache);}
+  const prior=cache.get(key);
+  if(prior)return prior;
+  const {result}=invokeSurfaceSync(request,kernel);
+  if(result.packet?.length!==8||!result.packet.every(Number.isFinite)||!Number.isFinite(result.power))
+    throw Error('Invalid diffraction packet');
+  if(cache.size>=64)cache.clear();
+  cache.set(key,result);
+  return result;
+}
+
+type Hit={localRay:{dir:Vec};hitPoint:Vec;normal:Vec;ridx:number};
+export function diffractiveSteps(row:Row,items:Hit[],states:Row[],mirror:boolean,
+    pass:boolean,lookup:(row:Row,wavelength:number)=>number){
+  const out:(number[]|null)[]=[];
+  for(let i=0;i<items.length;i+=8192){
+    const rays=items.slice(i,i+8192).map(({localRay,hitPoint,normal,ridx})=>{
+      const {wavelength,n}=states[ridx];
+      const no=pass||mirror?n:lookup(row,wavelength);
+      const d=localRay.dir,p=hitPoint;
+      return [d.x,d.y,d.z,p.x,p.y,p.z,normal.x,normal.y,normal.z,n,no,wavelength];
+    });
+    const {result}=invokeSurfaceSync({version:1,op:'diffractiveStep',
+      diffraction:row.physical.diffraction,mirror,rays},getRustRayTracingWasmSync());
+    out.push(...result.rays);
+  }
+  return out;
+}
+
+export function packShapes(rows: Row[], meta: Int32Array, headers: Float64Array,wavelength?:number) {
+  if (!rows.some(usesSurfaceTrace)) return headers;
   checkAnalysisRows(rows);
+  const packets = rows.map((r,i)=>{
+    if(!r?.physical?.diffraction)return null;
+    if(i===0||i===rows.length-1||meta[i*4]!==0||(meta[i*4+1] & (128|256))!==0)
+      throw Error('Invalid diffractive surface S'+i);
+    if(!wavelength)throw Error('Specify the diffraction wavelength');
+    return diffractionPacket(r,wavelength).packet;
+  });
   const shapes = rows.map(r => newShape(r) ? encoder.encode(serialize(r.shape)) : null);
   const words = shapes.reduce((n,b) => n + (b ? 1+Math.ceil(b.length/6) : 0), headers.length);
-  const out = new Float64Array(words);
+  const out = new Float64Array(words+packets.reduce((n,p)=>n+(p?.length??0),0));
   out.set(headers);
   let cursor = headers.length;
+  packets.forEach((packet,i)=>{
+    if(!packet)return;
+    meta[i*4+1]|=DIFFRACTION;
+    meta[i*4+2]=cursor;
+    out.set(packet,cursor);
+    cursor+=packet.length;
+  });
   shapes.forEach((bytes,i)=>{
     if (!bytes) return;
     meta[i*4+1] = (meta[i*4+1] & ~2) | PACKED_SHAPE;
@@ -60,6 +113,7 @@ export function packShapes(rows: Row[], meta: Int32Array, headers: Float64Array)
 // normalizing lengths and never substitute the inactive LDE radius.
 export const seidelShapeMessage = 'For new surfaces the classical Seidel solver supports exact spheres and planes. For this shape use the ray-traced aberration plots.';
 export function classicalSeidelRows(rows: Row[]) {
+  if(rows?.some(r=>r?.physical?.diffraction))throw Error('Classical Seidel coefficients are unavailable for diffractive elements. Use the real-ray analyses.');
   if (!Array.isArray(rows) || !rows.some(newShape)) return rows;
   checkAnalysisRows(rows);
   return rows.map(row => {

@@ -40,7 +40,8 @@ test('published samples load sequentially, retain eight image heights and round-
     await menu.getByRole('button',{name:/^サンプル/}).click();
     if(!development) {
       const published=[...samples.map(s=>s.name),'Afocal Telescope.json','Interferogram Two Paths.json',
-        'Fizeau_Interferometer.json','Mach-Zehnder Interferometer.json','Multi-zone Asphere Optimization Start.json'].sort();
+        'Fizeau_Interferometer.json','Mach-Zehnder Interferometer.json','Multi-zone Asphere Optimization Start.json',
+        'Multilayer AR Lens.json','Dielectric Mirror 12 Layers.json','Polarizers and Quarter Wave Plate.json','Kinoform 8 Levels.json','Gaussian Laser Focus.json','Linear Grating Spectrum.json','LED Collimator.json','Pattern Projection.json'].sort();
       const entries=menu.getByRole('button',{name:/\.json$/});
       await expect(entries).toHaveCount(published.length);
       expect((await entries.allTextContents()).map(s=>s.trim()).sort()).toEqual(published);
@@ -63,14 +64,14 @@ test('published samples load sequentially, retain eight image heights and round-
     if (name === 'Double Gauss Optimization Start.json') {
       const c = await page.evaluate(()=>window.loadSystemConfigurations().configurations[0]);
       expect(c.name).toBe('Double Gauss Optimization Start');
-      expect(c.opticalSubsystems[0].name).toBe('Double Gauss · 50 mm F/1.7 target');
+      expect(c.opticalSubsystems[0].name).toBe('Double Gauss · 50 mm F/2 · 21.633 mm');
       const surfaces=c.opticalSubsystems[0].rows;
       expect([1,3,4,7,8,10].map(i=>surfaces[i].material)).toEqual(
-        ['LAL59','S-TIH23','PBM4','S-FPL55','LAL61','L-BSL7']);
+        ['LAL61','N-F2','PBM4','N-LAK10','N-SF11','L-BSL7']);
       expect([1,3,4,7,8,10].map(i=>surfaces[i].lensCellControls?.material?.mode==='V')).toEqual(
         [true,true,true,true,true,false]);
       expect(surfaces[6].lensCellControls.semidia.mode).toBe('V');
-      expect(Number(surfaces[6].semidia)).toBeCloseTo(4.493298,8);
+      expect(Number(surfaces[6].semidia)).toBeCloseTo(8.206012058056714,8);
       expect(surfaces.slice(1,10).every((r:any)=>!r.lensConstraints)).toBe(true);
       expect(surfaces[10].lensConstraints).toEqual({
         radius:{min:-116.849164,max:-84.98121},thickness:{min:4.116913,max:5.438391},
@@ -78,13 +79,17 @@ test('published samples load sequentially, retain eight image heights and round-
       expect(surfaces[11].lensConstraints.radius).toEqual({min:-36.899736,max:-26.836172});
       const limits=await page.evaluate(()=>(window as any).loadSystemRequirementsTableData());
       expect(limits.find((q:any)=>q.operand==='FNO_IMG')).toMatchObject({
-        enabled:true,op:'=',target:'1.7',sqpRole:'constraint',
+        enabled:true,op:'=',target:'2',sqpRole:'constraint',
       });
       expect(limits.filter((q:any)=>q.operand==='DIST').map((q:any)=>[q.op,Number(q.target),q.sqpRole]))
         .toEqual([['<=',1.5,'constraint'],['>=',-1.5,'constraint']]);
       const last=c.opticalSubsystems[0].rows[11];
       expect(last.lensCellControls.thickness).toEqual({mode:'S',kind:'focus'});
-      expect(Number(last.thickness)).toBeCloseTo(26.094596023903016,9);
+      expect(Number(last.thickness)).toBeCloseTo(25.06183774890735,9);
+      const table=await page.evaluate(rows=>(window as any).__cooptEvaluateCommittedRequirements(rows),limits);
+      expect(table.filter((r:any)=>r.sqpRole==='constraint').map((r:any)=>r.status)).toEqual(Array(6).fill('OK'));
+      expect(table[2].param4).toBe('256');
+      expect(table[2].current).toBeCloseTo(524.9185354073734,5);
     }
     const fields=await page.evaluate(()=>{
       const w=window as any;

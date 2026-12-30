@@ -30,7 +30,8 @@ import { isOptimizerMethod, optimizerMethodGroups, optimizerMethodLabel } from '
 import { slsqpMessage } from '../../optimization/slsqp';
 import { FitComparison } from './FitComparison';
 import { beginExecution, currentExecution, computationFailed } from '../shared/execution';
-import { WIN_ANALYSIS_GROUPS, WIN_ANALYSIS_ITEMS } from './analysis-menu';
+import { WIN_ANALYSIS_GROUPS, WIN_ANALYSIS_ITEMS, ANALYSIS_MENU_COLUMNS } from './analysis-menu';
+import {physicalAnalyses, physicalEditors, physicalTool, physicalWindow, openOpticsEvent, type OpticsTarget} from './physical/tools';
 import { traversePrescription } from '../../optical/traverse-prescription';
 import { edgeFlatWidth, setEdgeFlatWidth } from '../../data/lens-edge-flat';
 import { yieldAnalysis } from '../shared/analysis-task';
@@ -55,6 +56,7 @@ import { isInSection } from '../../optical/section-plane';
 import type { BasicAnalysisType } from './BasicAnalysisPage';
 const GhostPage = lazy(() => import('./GhostPage'));
 const IlluminationPage = lazy(() => import('./IlluminationPage'));
+const PhysicalOptics = lazy(() => import('./physical/PhysicalOptics'));
 const LensDrawing = lazy(() => import('./drawing/LensDrawing'));
 const SurfaceSag = lazy(() => import('./SurfaceSag'));
 const GlassMapPage = lazy(() => import('./GlassMapPage'));
@@ -98,6 +100,7 @@ import {
 } from './optimized-result-sync.ts';
 import { MdiTitlebar } from './MdiTitlebar';
 import { NavigatorButton, NavigatorPin } from './NavigatorButton';
+import { NavigatorLabel, type NavigatorIcon } from '../ui/components/NavigatorLabel';
 import { getMaxRenderImageHeightTargetMm, getRenderImageHeightTarget, getRenderImageSemidiaWarning,
   isRenderImageHeightObjectRow, normalizeRenderObjectPositionTag, readRenderSurfaceSemidiaMm,
   type RenderImageSemidiaWarning } from './image-aperture';
@@ -162,9 +165,9 @@ import {
 import { ImageSpaceSettings, ImageSpaceView } from './ImageSpace';
 import { focalOpdReference, type FocalReference } from '../analysis/zernike-request';
 import { SurfaceSession, installSurfaceSession, useShapeOptimization, ShapeOptimizer } from './SurfaceSession';
-import { newShape } from '../analysis/surface-contract.mjs';
+import { usesSurfaceTrace } from '../analysis/surface-contract.mjs';
 import { layoutFacesChanged, publishOpticalLayout } from './publish-optical-layout';
-import { layoutConfig, layoutSettingsKey, traceSurfaceLayout } from './surface-layout';
+import { layoutConfig, layoutEmitter, layoutSettingsKey, traceSurfaceLayout } from './surface-layout';
 import { HistoryActions } from './HistoryActions';
 import { calculateMdiTileLayout, recallMdiLayout, rememberMdiLayout, optimizerViewEvent, optimizerStatusEvent, optimizerWindow, type MonitorWindow, type MdiTileRect, type MdiWindowLayout } from './mdi-layout.ts';
 
@@ -259,6 +262,8 @@ const buildMdiModeUrl = (mode: 'render' | 'analysis' | 'settings' | 'optimize', 
 
 function restoreAuxWindow(id: string, layout: MdiWindowLayout): MdiAuxWindowState | undefined {
   if (id === 'optimizer-debug' && readDebugMode()) return { ...layout, id, title: 'Debug', url: '' };
+  const optics=physicalWindow(id);
+  if(optics)return {...layout,id,title:optics.title,url:''};
   if (id === 'analysis-sag') return { ...layout, id, title: 'Surface sag', url: '' };
   if (id === 'glass-editor') return { ...layout, id, title: 'Glass editor', url: '' };
   if (id === SYSTEM_TEXT_WINDOW_ID) return { ...layout, id, title: SYSTEM_TEXT_WINDOW_TITLE, url: '' };
@@ -4389,14 +4394,33 @@ function DesktopSettingsPage() {
   );
 }
 
+// The prescribed image and the active sensor need not coincide. Draw the
+// latter from the transformed corners in Rust, respecting the surface range.
+function drawReceiverFrame(scene:THREE.Scene,info:Record<string,any>|undefined,range:{last:number}|null,count:number) {
+  const corners=info?.source?.sensorCornersMm;
+  if(!scene||!corners||range&&range.last<count-1)return;
+  const path=corners.map(([x,y,z]:number[])=>new THREE.Vector3(x,y,z));
+  const geometry=new THREE.BufferGeometry().setFromPoints(path);
+  const material=new THREE.LineBasicMaterial({color:0x0baf76,depthTest:false,depthWrite:false});
+  const frame=new THREE.LineLoop(geometry,material);
+  frame.userData={type:'sensorFrame',isOpticalElement:true,layoutFeature:'surfaces',surfaceIndex:count-1};
+  frame.renderOrder=40;
+  scene.add(frame);
+}
+
 function SurfaceLayoutStatus({info}: {info: Record<string, any>}) {
   const rim = info.rimFields?.length > 0;
   const label = info.error || [
+    info.source ? (info.source.activePoints ? uiText('Projection points')+' '+info.source.selected.length+'/'+info.source.activePoints:uiText('Illumination rays')):null,
     rim ? uiText('Rim reference for field')+' '+info.rimFields.join(', ') : null,
     Number(info.wavelengthNm?.toFixed(3))+' nm',
     uiText('Passed rays')+' '+info.passed+'/'+info.attempted,
+    info.source ? uiText('Within sensor')+' '+info.source.inside:null,
     info.blocked ? uiText('Blocked rays')+' '+info.blocked : null,
     info.failed ? uiText('Failed rays')+' '+info.failed : null,
+    info.sagScale>1?'SAG ×'+info.sagScale:null,
+    info.hasRelief && info.reliefScale!==1?uiText('Relief')+' ×'+info.reliefScale:null,
+    info.unresolved?.length?uiText('Relief too fine for layout')+' S'+info.unresolved.join(', S'):null,
   ].filter(Boolean).join(' · ');
   const description = [
     label,
@@ -4578,6 +4602,7 @@ export default function App() {
   const [layoutRange, setLayoutRange] = useState<LayoutRange>(allSurfaces);
   const layoutRangeRef = useRef(layoutRange);
   const layoutRowsRef = useRef<any[]>([]);
+  const sagDisplay=useRef({sagScale:1,reliefScale:1});
   const pausedRouteKey = useRef<string | null>(null);
   const changeLayoutRange = (range: LayoutRange) => {
     layoutRangeRef.current = range;
@@ -4742,7 +4767,7 @@ export default function App() {
   const optimizeConsoleLastIterRef = useRef<number>(-1);
   const optimizeConsoleStartedAtRef = useRef<number>(0);
   const [treeOpenGroups, setTreeOpenGroups] = useState<Set<string>>(() => {
-    const defaults = new Set(['panels', 'analysis', 'analysis-system', 'analysis-image-quality', 'analysis-simulation']);
+    const defaults = new Set(['panels', 'analysis', 'analysis-system', 'analysis-optics', 'analysis-image-quality', 'analysis-simulation']);
     try {
       const stored = JSON.parse(localStorage.getItem(NAVIGATOR_TREE_GROUPS_KEY) || 'null');
       return Array.isArray(stored) ? new Set(stored.map(String)) : defaults;
@@ -4942,6 +4967,7 @@ export default function App() {
   const [optEscapeFunctionHeight, setOptEscapeFunctionHeight] = useState(runDefaults.height);
   const [optAutoRenderOnAccept, setOptAutoRenderOnAccept] = useState(runDefaults.autoRender);
   const [optInequalityConstraints, setOptInequalityConstraints] = useState(runDefaults.inequalityConstraints);
+  const [preferFeasibility, setPreferFeasibility] = useState(false);
   const [optAutoDiff, setOptAutoDiff] = useState(runDefaults.autoDiff);
   const [optRankGlass, setOptRankGlass] = useState(runDefaults.rankGlass);
   const [nativeWait, setNativeSummary] = useState<WaitSummary>();
@@ -7308,7 +7334,7 @@ const collectLegacyCrossRays = async (
       layoutPatternRef.current,
       Number(quickRayCount || resolveRenderRedrawRayCountOverride(redrawOptions) || getLiveRenderRayCount(renderRayCountRef.current) || 0),
       buildRenderRowsSignature(rows),
-      layoutSettingsKey(getRenderHostWindow(),rows),
+      layoutSettingsKey(getRenderHostWindow(),rows), JSON.stringify(sagDisplay.current),
       buildRenderObjectRowsSignature(Array.isArray(objectRows) ? objectRows : []),
     ].join('#');
   };
@@ -7475,13 +7501,14 @@ const collectLegacyCrossRays = async (
       if (!isLatestRenderDrawRequest(requestId)) return false;
       const renderObjectRows = !compareEnabled ? getRenderObjectRows(hostWindow, rows) : [];
       const renderSourceRows = !compareEnabled ? getRenderSourceRows(hostWindow) : [];
-      const imageSemidiaWarning = !compareEnabled ? getRenderImageSemidiaWarning(rows, renderObjectRows) : null;
+      const emitterLayout=!compareEnabled&&layoutEmitter(layoutConfig(hostWindow));
+      const imageSemidiaWarning = !compareEnabled&&!emitterLayout ? getRenderImageSemidiaWarning(rows, renderObjectRows) : null;
       const rowsWithObjectDistance = rows;
-      const rowsWithDisplaySpacing = !compareEnabled ? applyRenderImageHeightDisplaySpacing(rowsWithObjectDistance, renderObjectRows) : rowsWithObjectDistance;
+      const rowsWithDisplaySpacing = !compareEnabled&&!emitterLayout ? applyRenderImageHeightDisplaySpacing(rowsWithObjectDistance, renderObjectRows) : rowsWithObjectDistance;
       const sectionRows = !compareEnabled ? applyRenderImageSemidiaWarning(rowsWithDisplaySpacing, imageSemidiaWarning) : rowsWithObjectDistance;
-      const special=!compareEnabled && sectionRows.some(newShape)
+      const special=!compareEnabled && (emitterLayout || sectionRows.some(usesSurfaceTrace))
         ? await traceSurfaceLayout(layoutConfig(hostWindow),sectionRows,renderObjectRows,axis,
-          effectiveRayCountOverride??renderRayCountRef.current,layoutPatternRef.current,shouldSkipRayGeneration)
+          effectiveRayCountOverride??renderRayCountRef.current,layoutPatternRef.current,shouldSkipRayGeneration,sagDisplay.current)
         : null;
       if(!isLatestRenderDrawRequest(requestId))return false;
       const rowsForRender=special?.rows??sectionRows;
@@ -7547,9 +7574,9 @@ const collectLegacyCrossRays = async (
           const compareReferenceImageZ = resolveRenderCompareReferenceZ(compareEntries);
           for (let index = 0; index < compareEntries.length; index += 1) {
             const original = compareEntries[index];
-            const specialCompare=original.rows.some(newShape)
+            const specialCompare=original.rows.some(usesSurfaceTrace)
               ?await traceSurfaceLayout(layoutConfig(hostWindow,original.configId),original.rows,original.objectRows,axis,
-                effectiveRayCountOverride??renderRayCountRef.current,layoutPatternRef.current,shouldSkipRayGeneration)
+                effectiveRayCountOverride??renderRayCountRef.current,layoutPatternRef.current,shouldSkipRayGeneration,sagDisplay.current)
               :null;
             if(!isLatestRenderDrawRequest(requestId))return false;
             const entry=specialCompare?{...original,rows:specialCompare.rows}:original;
@@ -7670,6 +7697,7 @@ const collectLegacyCrossRays = async (
           rayDrawMs += performance.now() - drawStartMs;
         }
       }
+      if(special?.summary.source)drawReceiverFrame(sceneForDraw,special.summary,visibleRange,rowsForRender.length);
       if (rayCollectMs > 0) timingStages.push({ label: 'rayCollect', ms: rayCollectMs });
       if (rayDrawMs > 0) timingStages.push({ label: 'rayDraw', ms: rayDrawMs });
 
@@ -7776,13 +7804,14 @@ const collectLegacyCrossRays = async (
       }
 
       const renderObjectRows = getRenderObjectRows(hostWindow, rows);
-      const imageSemidiaWarning = getRenderImageSemidiaWarning(rows, renderObjectRows);
+      const emitterLayout=layoutEmitter(layoutConfig(hostWindow));
+      const imageSemidiaWarning = emitterLayout?null:getRenderImageSemidiaWarning(rows, renderObjectRows);
       const rowsWithObjectDistance = rows;
-      const rowsWithDisplaySpacing = applyRenderImageHeightDisplaySpacing(rowsWithObjectDistance, renderObjectRows);
+      const rowsWithDisplaySpacing = emitterLayout?rows:applyRenderImageHeightDisplaySpacing(rowsWithObjectDistance, renderObjectRows);
       const spatialRows = applyRenderImageSemidiaWarning(rowsWithDisplaySpacing, imageSemidiaWarning);
-      const special=spatialRows.some(newShape)
+      const special=(emitterLayout || spatialRows.some(usesSurfaceTrace))
         ?await traceSurfaceLayout(layoutConfig(hostWindow),spatialRows,renderObjectRows,'BOTH',
-          effectiveRayCountOverride??renderRayCountRef.current,layoutPatternRef.current,shouldSkipRayGeneration)
+          effectiveRayCountOverride??renderRayCountRef.current,layoutPatternRef.current,shouldSkipRayGeneration,sagDisplay.current)
         :null;
       if(!isLatestRenderDrawRequest(requestId))return false;
       const rowsForRender=special?.rows??spatialRows;
@@ -7852,7 +7881,7 @@ const collectLegacyCrossRays = async (
       const prevRows = render3DPrevRowsRef.current;
       const prevOrigins = render3DPrevOriginsRef.current;
       let nextSurfaceOrigins: any[] | null = null;
-      if (isZoomPreviewActive && allowFastZoomPreview) {
+      if (!special && isZoomPreviewActive && allowFastZoomPreview) {
         const previewStartMs = performance.now();
         try {
           nextSurfaceOrigins = withRustRenderSurfaceOrigins(() => calculateSurfaceOrigins(rowsForRender));
@@ -8054,6 +8083,8 @@ const collectLegacyCrossRays = async (
         }
       }
 
+      if(special?.summary.source)drawReceiverFrame(sceneForDraw,special.summary,
+        shownSurfaces(layoutRangeRef.current,rowsForRender.length),rowsForRender.length);
       try {
         setRenderWindowStatus('Finalizing camera and render...');
         const cameraStartMs = performance.now();
@@ -10213,6 +10244,7 @@ const collectLegacyCrossRays = async (
             rankGlass: optMethod !== 'slsqp' && allowsLimits(optMethod) && rankGlass,
             gpuAiming: rayOptions?.selected,
             kktRequirementsAsConstraints: hardLimits,
+            protectScore: allowsLimits(optMethod) && optMethod!=='slsqp' ? !(hardLimits && preferFeasibility) : undefined,
             kktStrictRayGridSize: optRunGrid,
             kktStrictMtfSamplingSize: Math.max(16, optRunGrid),
             escapeGlobalMaxRestarts: maxEscapeLoops,
@@ -10425,7 +10457,7 @@ const collectLegacyCrossRays = async (
           clearRunConfigForOptimizerOnly();
         }
 
-        if (!tsResult || tsResult.ok !== true) {
+        if (!tsResult || (tsResult.ok !== true && !tsResult.noVerifiedFit)) {
           if (tsResult?.slsqp) throw new Error(slsqpMessage(tsResult.termination ?? tsResult.slsqp.reason, false, language === 'ja'));
           throw new Error(`[${optimizerRunner.source}] ${String(tsResult?.reason || 'TS/WASM optimizer returned non-ok result')}`);
         }
@@ -10785,6 +10817,18 @@ const collectLegacyCrossRays = async (
         const finalBest = finalTableScore;
         const aborted = tsAborted || !!w.__cooptOptimizeStopRequested;
         if (aborted) currentExecution()?.mark('cancelled');
+        const retained = tsResult.retainedStart;
+        const retainedNotice = retained && [
+          uiText('Kept the starting design.'),
+          retained.reason === 'unverified'
+            ? uiText('Evaluation failed')+' · '+(tsResult.failed ?? retained.after.failed).join(', ')
+            : retained.reason === 'limits'
+              ? uiText('Limits violated')+' · '+retained.after.unmet.join(', ')
+              : uiText('Score')+' '+retained.before.score.toFixed(6)+' → '+retained.after.score.toFixed(6),
+          hardLimits && retained.before.unmet.length && !retained.after.unmet.length && retained.reason==='worse'
+            ? uiText('To accept a higher score when all limits are met, enable “Prioritize feasibility”.') : '',
+          hardLimits && retained.before.unmet.length ? uiText('Limits violated')+' · '+retained.before.unmet.join(', ') : '',
+        ].filter(Boolean).join(' ');
         const limitsUnmet = !aborted && tsResult?.termination === 'no-feasible-step';
         const limitsLabel = limitsUnmet && Array.isArray(tsResult.unmetOperands)
           ? tsResult.unmetOperands.join(', ') : '';
@@ -10806,6 +10850,7 @@ const collectLegacyCrossRays = async (
           score: finalScore, best: finalBest, compute: completedCompute,
           ...(tsResult?.slsqp ? {slsqp:tsResult.slsqp,converged:tsResult.converged,objective:tsResult.objectiveScore} : {}),
           rounds: tsResult?.rounds, winningRound: tsResult?.winningRound,
+          ...(retained ? {retainedStart:retained} : {}),
           ...(tsResult?.discrete ? {discrete:tsResult.discrete} : {}),
         });
 
@@ -10813,14 +10858,15 @@ const collectLegacyCrossRays = async (
           ...prev,
           status: aborted ? 'stopped' : 'done',
           phase: aborted ? 'stopped' : 'done',
-          limitsUnmet,
-          issue: aborted ? 'Stopped by user' : limitsUnmet
+          limitsUnmet, retainedStart: !!retained,
+          glassDecisions: retained ? undefined : prev.glassDecisions,
+          issue: retainedNotice || (aborted ? 'Stopped by user' : limitsUnmet
             ? [limitsLabel, stopHelp, hint
               ? uiText(hint.kind==='fixed' ? 'Check the stop setting in the lens editor.'
                 : 'Check Requirements → Variable limits.')
               : uiText('No trial met all constraints. Check the limits and variable bounds.')].filter(Boolean).join(' · ')
             : tsResult?.slsqp && !tsResult.converged ? slsqpMessage(tsResult.slsqp.reason, tsResult.feasible, language === 'ja')
-            : '-',
+            : '-'),
           modeUsed: optMethod, rounds: tsResult?.rounds, winningRound: tsResult?.winningRound,
           discrete:tsResult?.discrete, groupProgress:undefined,
           ...(tsResult?.discrete ? {runLimit:tsIterations} : {}),
@@ -11113,7 +11159,8 @@ const collectLegacyCrossRays = async (
         <OptimizerPanel
           running={optRunning} stopping={optStopRequested}
           state={optimizeStatusLabel.toLowerCase()}
-          status={optimizeHasDoneStatus && optMethod === 'slsqp' && optimizeState.slsqpReason
+          status={optimizeHasDoneStatus && optimizeState.retainedStart ? uiText('Starting design retained')
+            : optimizeHasDoneStatus && optMethod === 'slsqp' && optimizeState.slsqpReason
             ? uiText(optimizeState.slsqpReason === 'converged' ? 'Converged'
               : optimizeState.slsqpReason === 'iteration-limit' ? 'Iteration limit' : 'Done')
             : showPhase(optimizeStatusLabel)}
@@ -11227,6 +11274,12 @@ const collectLegacyCrossRays = async (
                 <input type="checkbox" data-coopt-optimize-constraints="" aria-label={uiText(optMethod === 'slsqp' || isSqpMethod(optMethod) ? "Enforce required design constraints in SQP" : "Enforce required design constraints in AL")} checked={optInequalityConstraints} disabled={optRunning} onChange={e => setOptInequalityConstraints(e.target.checked)} />
                 <span>{uiText("Enforce constraints")}</span>
               </label>}
+              {supportsHardLimits && optMethod !== 'slsqp' && optInequalityConstraints &&
+                <label className="optimize-progress-toggle" title={uiText("Allow a higher score only when moving from unmet to satisfied constraints.")}>
+                  <input type="checkbox" data-coopt-prioritize-feasibility="" checked={preferFeasibility}
+                    disabled={optRunning} onChange={e=>setPreferFeasibility(e.target.checked)} />
+                  <span>{uiText("Prioritize feasibility")}</span>
+                </label>}
               {supportsHardLimits && optMethod !== 'slsqp' && <label className="optimize-progress-toggle"
                 title={uiText("Rank the final joint glass and curvature search. Cemented interfaces, steep surfaces and aperture changes may need extra checks. Clear to compare all candidates.")}>
                 <input type="checkbox" data-coopt-optimize-rank-glass="" checked={optRankGlass} disabled={optRunning}
@@ -11682,7 +11735,7 @@ const collectLegacyCrossRays = async (
       // Use the same sampled faces as the visible drawing until its new ray
       // pass completes. Raw table rows have no sag grid for a freeform face.
       const rows = layoutRowsRef.current;
-      if (!scene || !rows.length || rows.some(r=>newShape(r) && !r.__cooptLayoutSag)) return;
+      if (!scene || !rows.length || rows.some(r=>usesSurfaceTrace(r) && !r.__cooptLayoutSag)) return;
       if(scene.userData.renderSectionAxis!==axis) {
         for(const child of scene.children) if(child.userData.independentOpticalLayout) child.visible=false;
       }
@@ -11786,6 +11839,12 @@ const collectLegacyCrossRays = async (
       try {
         localStorage.setItem(RENDER_SHOW_PRINCIPAL_POINTS_KEY, enabled ? 'true' : 'false');
       } catch (_) {}
+    };
+
+    const handleFitFace = (face:number) => {
+      setRenderOptionsOpen(false);
+      fitVisibleLayout(undefined,face);
+      notifyLayoutView();
     };
 
     const handleFitLayout = () => {
@@ -12023,6 +12082,27 @@ const collectLegacyCrossRays = async (
                     try { localStorage.setItem(RENDER_GRID_KEY,String(enabled)); } catch { /* keep the session choice */ }
                   }}/>{uiText("Reference grid")}
                 </label>
+                {surfaceLayoutInfo?.faces?.length>0&&(['sagScale','reliefScale'] as const).map(k=>
+                  (k==='sagScale'||surfaceLayoutInfo.hasRelief)&&<label key={k} title={uiText('Display only. Rays and lens data are unchanged.')}>
+                    {k==='sagScale'?'SAG':uiText('Relief')}{' '}
+                    <select id={'layout-'+k} defaultValue={sagDisplay.current[k]} onChange={e=>{
+                      sagDisplay.current={...sagDisplay.current,[k]:Number(e.target.value)};
+                      clearRenderRedrawCaches();
+                      void scheduleRenderRedraw(undefined,undefined,beginRenderDrawRequest(),{useLiveRayCount:true});
+                    }}>
+                      {(k==='sagScale'?[1,2,5,10,20,50]:[0,1,10,25,50,100,250,500,1000]).map(v=>
+                        <option key={v} value={v}>{v===0?uiText('Off'):'×'+v}</option>)}
+                    </select>
+                  </label>)}
+                {!!surfaceLayoutInfo?.faces?.length && <label className="render-option-toggle">
+                  {uiText('Zoom to surface')}{' '}
+                  <select id="layout-fit-face" value="" onChange={e=>{
+                    if(e.target.value)handleFitFace(Number(e.target.value));
+                  }}>
+                    <option value="" disabled>{uiText('Surface')}</option>
+                    {surfaceLayoutInfo.faces.map((i:number)=><option key={i} value={i}>S{i}</option>)}
+                  </select>
+                </label>}
                 {renderCompareScope === 'all' && <span className="render-options-note">{renderViewMode === '3D' ? 'Compare offset applies to X-Z / Y-Z views.' : `${comparePreviewEntries.length || 0} configs, ${compareDirectionLabel}, step ${comparePreviewStep} mm, align ${compareAlignLabel}`}</span>}
               </div>
             )}
@@ -12270,15 +12350,15 @@ const collectLegacyCrossRays = async (
   const workspaceSections: Array<{
     key: WorkspaceFocus;
     label: string;
-    icon: string;
+    icon: NavigatorIcon;
   }> = [
-    { key: 'configuration', label: 'Configuration comparison', icon: '🧭' },
-    { key: 'source', label: 'Source', icon: 'λ' },
-    { key: 'field', label: 'Field', icon: '◎' },
-    { key: 'intent', label: 'Design Intent', icon: '🧩' },
-    { key: 'extended', label: 'Extended data editor', icon: '▤' },
-    { key: 'requirements', label: 'Requirements', icon: '📏' },
-    { key: 'literature', label: 'Patent Data Import', icon: '📚' },
+    { key: 'configuration', label: 'Configuration comparison', icon: 'layers' },
+    { key: 'source', label: 'Source spectrum', icon: 'sheet' },
+    { key: 'field', label: 'Field', icon: 'sheet' },
+    { key: 'intent', label: 'Design Intent', icon: 'sheet' },
+    { key: 'extended', label: 'Extended data editor', icon: 'sheet' },
+    { key: 'requirements', label: 'Requirements', icon: 'sheet' },
+    { key: 'literature', label: 'Patent Data Import', icon: 'sheet' },
   ];
 
   const variableCountSummary = (() => {
@@ -12518,6 +12598,10 @@ const collectLegacyCrossRays = async (
   };
 
   const closeMdiAuxWindow = (id: string) => {
+    if(physicalWindow(id)||id==='analysis-sag'){
+      const key=id.slice(9) as OpticsTarget['key'];
+      setOpticsTargets(prev=>({...prev,[key]:undefined}));
+    }
     setPhonePage(page=>page===id?'intent':page);
     if (id === 'optimize') setOptimizerFrameStatus('idle');
     if (id==='analysis-ghost') setGhostPath();
@@ -12557,7 +12641,23 @@ const collectLegacyCrossRays = async (
     openMdiAuxWindow('analysis-system-data', 'System Data', buildMdiModeUrl('analysis', 'system-data'));
   };
 
+  const [opticsTargets,setOpticsTargets]=useState<Partial<Record<OpticsTarget['key'],OpticsTarget>>>({});
+  useEffect(()=>{
+    const open=(e:Event)=>{
+      const req=(e as CustomEvent<OpticsTarget>).detail;
+      if(req?.key!=='sag'&&!physicalTool(req?.key))return;
+      setOpticsTargets(prev=>({...prev,[req.key]:req}));
+      openAnalysisMdiWindow(req.key);
+    };
+    window.addEventListener(openOpticsEvent,open);
+    return ()=>window.removeEventListener(openOpticsEvent,open);
+  });
   const openAnalysisMdiWindow = (value: string, label?: string) => {
+    const tool=physicalTool(value);
+    if(tool){
+      openMdiAuxWindow('analysis-'+tool.key,tool.title,'',{width:tool.width,height:tool.height});
+      return;
+    }
     if (value === 'lens-drawing') {
       openMdiAuxWindow('analysis-lens-drawing', 'Lens drawing', '', { width: 1100, height: 740, x: 130, y: 55 });
       return;
@@ -14613,14 +14713,27 @@ const collectLegacyCrossRays = async (
         </div>
         <div data-wide-menu className={`app-shell__menu${openMenu === 'analysis' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('analysis')}>
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'analysis'} onClick={toggleWorkspaceMenu('analysis')}>{uiText("Analysis")}</button>
-          <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openGlass)}>{uiText('Glass editor')}</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('sag')}>{uiText('Surface sag')}</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('lens-drawing')}>{uiText('Lens drawing')}</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('glass-map')}>{uiText('Glass Map')}</button>
-            {WIN_ANALYSIS_ITEMS.map(a => (
-              <button key={a.value} type="button" className="app-shell__menuAction" onClick={runAnalysisAction(a.value)}>{uiText(a.label)}</button>
-            ))}
+          <div className="app-shell__menuPanel optical-menu" role="menu">
+            <div className="optical-menu-col">
+              <strong>{uiText('System')}</strong>
+              <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openGlass)}>{uiText('Glass editor')}</button>
+              <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('sag')}>{uiText('Surface sag')}</button>
+              <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('lens-drawing')}>{uiText('Lens drawing')}</button>
+              <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('glass-map')}>{uiText('Glass Map')}</button>
+              <strong>{uiText('Optics and detection')}</strong>
+              {physicalAnalyses.map(tool=><button key={tool.key} type="button" className="app-shell__menuAction"
+                onClick={runAnalysisAction(tool.key)}>{uiText(tool.title)}</button>)}
+              <strong>{uiText('Settings')}</strong>
+              {physicalEditors.map(tool=><button key={tool.key} type="button" className="app-shell__menuAction"
+                onClick={runAnalysisAction(tool.key)}>{uiText(tool.title)}</button>)}
+            </div>
+            {ANALYSIS_MENU_COLUMNS.map(column=><div className="optical-menu-col" key={column[0].id}>
+              {column.map(group=><div key={group.id}>
+                <strong>{uiText(group.label)}</strong>
+                {group.items.map(a=><button key={a.value} type="button" className="app-shell__menuAction"
+                  onClick={runAnalysisAction(a.value)}>{uiText(a.label)}</button>)}
+              </div>)}
+            </div>)}
           </div>
         </div>
         <div className="app-shell__menu">
@@ -14697,14 +14810,17 @@ const collectLegacyCrossRays = async (
                     className={`win-tree-leaf${mdiWindowStates[s.key].open ? ' is-open' : ''}${workspaceFocus === s.key ? ' is-active' : ''}`}
                     onClick={() => openMdiWindow(s.key)}
                   >
-                    {uiText(s.label)}
+                    <NavigatorLabel icon={s.icon} label={s.label} />
                   </div>
                 ))}
+                {physicalEditors.map(tool=><div key={tool.key}
+                  className={'win-tree-leaf'+(mdiAuxWindows['analysis-'+tool.key]?.open?' is-open':'')}
+                  onClick={runAnalysisAction(tool.key)}><NavigatorLabel icon="sheet" label={tool.title}/></div>)}
                 <div
                   className={`win-tree-leaf${mdiAuxWindows[SYSTEM_TEXT_WINDOW_ID]?.open ? ' is-open' : ''}`}
                   onClick={() => { closeWorkspaceMenus(); focusSystemConsoleWindow(); }}
                 >
-                  {uiText(SYSTEM_TEXT_WINDOW_TITLE)}
+                  <NavigatorLabel icon="terminal" label={SYSTEM_TEXT_WINDOW_TITLE} />
                 </div>
                 {debugMode && (
                   <div className={`win-tree-leaf${mdiAuxWindows['optimizer-debug']?.open ? ' is-open' : ''}`}
@@ -14712,7 +14828,7 @@ const collectLegacyCrossRays = async (
                       closeWorkspaceMenus();
                       openMdiAuxWindow('optimizer-debug', 'Debug', '', {width:690, height:490, x:540, y:132});
                     }}>
-                    {uiText('Debug')}
+                    <NavigatorLabel icon="terminal" label="Debug" />
                   </div>
                 )}
               </div>
@@ -14741,19 +14857,30 @@ const collectLegacyCrossRays = async (
                     <div
                       className={`win-tree-leaf${mdiAuxWindows.render?.open ? ' is-open' : ''}`}
                       onClick={() => { closeWorkspaceMenus(); openRenderMdiWindow(); }}
-                    >{uiText("Render")}</div>
+                    ><NavigatorLabel icon="layers" label="Render" /></div>
                     <div
                       className={`win-tree-leaf${mdiAuxWindows['analysis-system-data']?.open ? ' is-open' : ''}`}
                       onClick={() => { closeWorkspaceMenus(); openSystemDataMdiWindow(); }}
-                    >{uiText("System Data")}</div>
+                    ><NavigatorLabel icon="sheet" label="System Data" /></div>
                     <div className={'win-tree-leaf' + (mdiAuxWindows['analysis-sag']?.open ? ' is-open' : '')}
-                      onClick={runAnalysisAction('sag')}>{uiText("Surface sag")}</div>
+                      onClick={runAnalysisAction('sag')}><NavigatorLabel icon="chart" label="Surface sag" /></div>
                     <div className={'win-tree-leaf' + (mdiAuxWindows['analysis-lens-drawing']?.open ? ' is-open' : '')}
-                      onClick={runAnalysisAction('lens-drawing')}>{uiText("Lens drawing")}</div>
+                      onClick={runAnalysisAction('lens-drawing')}><NavigatorLabel icon="sheet" label="Lens drawing" /></div>
                     <div className={'win-tree-leaf' + (mdiAuxWindows['analysis-glass-map']?.open ? ' is-open' : '')}
                       onClick={() => { closeWorkspaceMenus(); openAnalysisMdiWindow('glass-map'); }}
-                    >{uiText("Glass Map")}</div>
-                    <div className={`win-tree-leaf${mdiAuxWindows['glass-editor']?.open ? ' is-open' : ''}`} onClick={()=>{closeWorkspaceMenus();openGlass()}}>{uiText('Glass editor')}</div>
+                    ><NavigatorLabel icon="chart" label="Glass Map" /></div>
+                    <div className={`win-tree-leaf${mdiAuxWindows['glass-editor']?.open ? ' is-open' : ''}`} onClick={()=>{closeWorkspaceMenus();openGlass()}}><NavigatorLabel icon="sheet" label="Glass editor" /></div>
+                  </div>}
+                </div>
+                <div className="win-tree-subgroup">
+                  <div className="win-tree-subgroup-label" onClick={()=>toggleTreeGroup('analysis-optics')}>
+                    <span className="win-tree-caret">{treeOpenGroups.has('analysis-optics')?'▾':'▸'}</span>
+                    <span>{uiText('Optics and detection')}</span>
+                  </div>
+                  {treeOpenGroups.has('analysis-optics')&&<div className="win-tree-subgroup-children">
+                    {physicalAnalyses.map(tool=><div key={tool.key}
+                      className={'win-tree-leaf'+(mdiAuxWindows['analysis-'+tool.key]?.open?' is-open':'')}
+                      onClick={runAnalysisAction(tool.key)}><NavigatorLabel icon="chart" label={tool.title}/></div>)}
                   </div>}
                 </div>
                 {WIN_ANALYSIS_GROUPS.map((group) => {
@@ -14774,7 +14901,7 @@ const collectLegacyCrossRays = async (
                           className={`win-tree-leaf${mdiAuxWindows[`analysis-${item.value}`]?.open ? ' is-open' : ''}`}
                           onClick={() => { closeWorkspaceMenus(); openAnalysisMdiWindow(item.value, item.label); }}
                         >
-                          <span>{uiText(item.label)}</span>
+                          <NavigatorLabel icon={group.id === 'engineering' ? 'sheet' : 'chart'} label={item.label} />
                           {item.beta ? <span className="win-tree-beta">{uiText("Beta")}</span> : null}
                         </div>
                       ))}
@@ -14834,6 +14961,7 @@ const collectLegacyCrossRays = async (
           })}
           {Object.values(mdiAuxWindows).map((aux) => {
             const isSystemConsoleWindow = aux.id === SYSTEM_TEXT_WINDOW_ID;
+            const optics=physicalWindow(aux.id);
             if (!aux.open && !isSystemConsoleWindow) return null;
             return (
               <div
@@ -14841,7 +14969,7 @@ const collectLegacyCrossRays = async (
                 data-phone-active={phone?phoneActive===aux.id:undefined}
                 className={`win-mdi-window${isSystemConsoleWindow ? ' win-mdi-window--system-console' : ''}${aux.minimized ? ' is-minimized' : ''}${aux.maximized ? ' is-maximized' : ''}`}
                 data-mdi-window-id={aux.id}
-                style={{ ...windowPlacement(aux, navigatorDocked || aux.id === 'analysis-sag' || aux.id === 'analysis-lens-drawing' || aux.id === 'analysis-zernike'), display: aux.open ? undefined : 'none' }}
+                style={{ ...windowPlacement(aux, navigatorDocked || aux.id === 'analysis-sag' || aux.id === 'analysis-lens-drawing' || !!optics || aux.id === 'analysis-zernike'), display: aux.open ? undefined : 'none' }}
                 onPointerDownCapture={() => bringMdiAuxToFront(aux.id)}
                 onFocusCapture={() => bringMdiAuxToFront(aux.id)}
                 onPointerUp={(e) => syncAuxWindowGeometry(aux.id, e.currentTarget as HTMLElement)}
@@ -14859,10 +14987,12 @@ const collectLegacyCrossRays = async (
                   onClose={isSystemConsoleWindow ? undefined : () => closeMdiAuxWindow(aux.id)}
                 />
                 <div id={`mdi-aux-${aux.id}`} className="win-mdi-content" hidden={!phone && aux.minimized} style={{ padding: 0 }}>
-                  {aux.id === 'analysis-lens-drawing' ? (
+                  {optics ? (
+                    <Suspense fallback={null}><PhysicalOptics tool={optics} target={opticsTargets[optics.key]}/></Suspense>
+                  ) : aux.id === 'analysis-lens-drawing' ? (
                     <Suspense fallback={null}><LensDrawing /></Suspense>
                   ) : aux.id === 'analysis-sag' ? (
-                    <Suspense fallback={null}><SurfaceSag /></Suspense>
+                    <Suspense fallback={null}><SurfaceSag targetFace={opticsTargets.sag}/></Suspense>
                   ) : aux.id === 'glass-editor' ? (
                     <LensGlassCatalog issues={glassCatalog.issues} version={glassCatalog.version} close={() => closeMdiAuxWindow(aux.id)} />
                   ) : aux.id === 'optimizer-debug' ? (

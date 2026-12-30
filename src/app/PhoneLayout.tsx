@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import {physicalAnalyses,physicalEditors} from './physical/tools';
 import { uiText as t } from '../shared/ui-language';
 import { desktopKernels } from '../desktop/ipc/kernel-runtime';
 import './PhoneLayout.css';
@@ -67,11 +68,13 @@ export function PhoneNavigation({active,open,editors,analyses,optimizing}:{
         <optgroup label={t('Editors')}>
           {editors.filter(e=>e.key!=='intent'&&e.key!=='requirements').map(({key,label})=>
             <option value={key} key={key}>{t(label)}</option>)}
+          {physicalEditors.map(a=><option key={a.key} value={'analysis-'+a.key}>{t(a.title)}</option>)}
           <option value="glass-editor">{t('Glass editor')}</option>
           <option value="console">{t('System Console')}</option>
         </optgroup>
         <optgroup label={t('Analysis')}>
           <option value="analysis-system-data">{t('System Data')}</option>
+          {physicalAnalyses.map(a=><option key={a.key} value={'analysis-'+a.key}>{t(a.title)}</option>)}
           <option value="analysis-sag">{t('Surface sag')}</option>
           <option value="analysis-glass-map">{t('Glass Map')}</option>
           {analyses.map(({value,label})=><option value={'analysis-'+value} key={value}>{t(label)}</option>)}

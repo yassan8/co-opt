@@ -1,9 +1,11 @@
 // @ts-nocheck
 import { lensLimitsError, intersectLensLimits } from '../data/lens-constraints';
 import { discreteDomain, hasAllowedLensValues } from './discrete-values';
-import { groupSearchInProgress, runDiscreteSearch, storeGroupTrial } from './discrete-run';
+import { groupSearchInProgress, runDiscreteSearch, storeGroupTrial, withTrialModel } from './discrete-run';
+import { checkSavedScore, rejectFit } from './saved-fit';
 import { runSlsqp, slsqpMessage, slsqpSample } from './slsqp';
 import {isZoneMetric,zoneKeys} from '../data/zone-operands';
+import {isPhysicalMetric,physicalKeys} from '../data/physical-operands';
 import {isConnectedOperand} from '../data/connected-operand-definitions';
 import { GLASS_SHORTLIST, guardGlassShortlist, recheckGlass, shortlistGlass } from './glass-selection';
 import { GlobalStarts } from './global-starts';
@@ -26,7 +28,7 @@ import { currentExecution } from '../src/shared/execution';
  */
 
 import { iterations, factors, updateColumns, rustBoxStep } from './optimizer-control.ts';
-import { newShape } from '../src/analysis/surface-contract.mjs';
+import { usesSurfaceTrace } from '../src/analysis/surface-contract.mjs';
 import { usesSurfaceSpot } from '../src/analysis/surface-spot.mjs';
 import { primaryTraceRows, surfaceIdentity } from '../data/optical-subsystems';
 import { resolvePickups } from '../data/lens-cell-controls';
@@ -620,7 +622,7 @@ function findUnsupportedNativeRequirementOperands(requirementRows = []) {
 
 function hasAsyncPreferredRequirementOperands(requirementRows = []) {
   const asyncPreferredOperands = new Set([
-    ...diagramMetrics, ...zoneKeys, 'DIST',
+    ...diagramMetrics, ...physicalKeys, ...zoneKeys, 'DIST',
     'TOT3_SPH',
     'TOT3_COMA',
     'TOT3_ASTI',
@@ -823,7 +825,7 @@ async function prefetchOptimizerSpotRequirementGroups(editor, items, operandValu
 async function prefetchOptimizerAsyncRequirementGroups(editor, items, operandValueCache, taPool: OptimizerSpotPool | undefined, checkpoint, attachTrialPupil) {
   if (!editor || typeof editor.calculateOperandValueAsync !== 'function') return;
   const asyncPrefetchOperands = new Set([
-    ...diagramMetrics, ...zoneKeys, 'DIST',
+    ...diagramMetrics, ...physicalKeys, ...zoneKeys, 'DIST',
     'TA_RMS_UM',
     'OPD_RMS_WAVES',
     'OPD_RMS_UM',
@@ -5282,6 +5284,23 @@ async function listEscapeSnapshots() {
   };
 }
 
+// Pin the complete prescription, including glass and automatically sized
+// apertures. The live editor may still refer to a preview or a rejected probe.
+async function verifyFit(model, rows) {
+  const fresh = rows.map(row=>({...row,current:null,status:'Pending',score:null,
+    _violation:null,_contribution:null}));
+  return withMeritContext(()=>withTrialModel(model,async()=>{
+    const table = await window.__cooptEvaluateCommittedRequirements(fresh, false, true);
+    return checkSavedScore(rows,table);
+  }));
+}
+
+async function restoreFit(model, rows) {
+  if (!saveSystemConfigurationsRaw(structuredClone(model))) throw Error('Cannot restore optimizer snapshot');
+  if (rows?.length && window.tableOpticalSystem?.setData)
+    await window.tableOpticalSystem.setData(structuredClone(rows));
+}
+
 async function runGlobalOptimization(options = {}) {
   const outerOpts = isPlainObject(options) ? { ...options } : {};
   // A mixed search runs on a private prescription with its group controls
@@ -5383,6 +5402,9 @@ async function runGlobalOptimization(options = {}) {
     let bestScore = Number.POSITIVE_INFINITY;
     let bestSystemConfigSnapshot = null;
     let bestOpticalSystemRowsSnapshot = null;
+    const original = groupRound ? null : structuredClone(loadSystemConfigurationsRaw());
+    const originalRows = original && structuredClone(primaryTraceRows(getActiveConfigRef(original)) ?? outerOpts.opticalSystemRows);
+    let rejectedFit = null;
     let totalIterations = 0;
 
     // Start each Global(Escape) run from a clean snapshot set to avoid mixing old files.
@@ -5454,11 +5476,24 @@ async function runGlobalOptimization(options = {}) {
         result.feasible=verified.feasible;
         result.violationScore=verified.violation;
         if (!saveSystemConfigurationsRaw(result.systemConfigSnapshot)) throw Error('Cannot restore group round');
-      } else if (result?.ok && !interrupted && Array.isArray(savedRows) && savedRows.length && evaluateSaved) {
-        const table=await evaluateSaved(savedRows);
-        const measured=requirementTableScore(table);
-        if (!Number.isFinite(measured.score)) throw Error('Cannot verify the full-resolution score of the saved design');
-        rawScore=measured.score;
+      } else if (!groupRound && result?.ok && Array.isArray(savedRows)
+          && requirementTableScore(savedRows).reqCount && evaluateSaved) {
+        const measured = await verifyFit(result.systemConfigSnapshot ?? loadSystemConfigurationsRaw(),savedRows);
+        if (measured.failed.length) {
+          // A failed optical evaluation belongs to this start only. Consume
+          // its budget, but never archive, rank or seed from an unscored fit.
+          search.complete(consumed,Infinity,interrupted);
+          rounds.push({round:loopIndex+1,iterations:consumed,score:NaN,
+            failed:measured.failed,aborted:interrupted,start:starts?.summary});
+          rejectedFit = {variables:result.variables,failed:measured.failed};
+          if (starts) starts.reject();
+          await restoreFit(bestSystemConfigSnapshot ?? original,bestOpticalSystemRowsSnapshot ?? originalRows);
+          if (!starts || interrupted || shouldStop?.()) break;
+          continue;
+        }
+        result.verifiedFit = measured;
+        if (outerOpts.kktRequirementsAsConstraints && measured.unmet.length) result.feasible = false;
+        rawScore=result.rawRequirementScore=measured.score;
         if (innerProfile?.counts) innerProfile.counts.escapeVerifiedRows=measured.reqCount;
       }
       const actualScore = Number.isFinite(rawScore) ? rawScore : await readCurrentRequirementScoreForEscapeSearch();
@@ -5613,6 +5648,17 @@ async function runGlobalOptimization(options = {}) {
       } catch (_) {}
     }
 
+    if (!bestResult && rejectedFit) {
+      // All attempts failed. The public return value must describe the
+      // restored design, never the last unmeasurable trial.
+      const initial = await verifyFit(original,outerOpts.systemRequirementsRows);
+      return {ok:Number.isFinite(initial.score),method:'global',innerMethod,aborted:interrupted,
+        rounds,winningRound:0,iterations:totalIterations,variables:rejectedFit.variables,
+        systemConfigSnapshot:original,opticalSystemRowsSnapshot:originalRows,
+        best:initial.score,objectiveScore:initial.score,rawRequirementScore:initial.score,
+        termination:'retained-start',noVerifiedFit:true,verifiedFit:initial,
+        failed:rejectedFit.failed,reason:'No verified fit: '+rejectedFit.failed.join(', ')};
+    }
     const base = bestResult && typeof bestResult === 'object' ? { ...bestResult } : {};
     return {
       ...base,
@@ -5639,9 +5685,12 @@ async function runGlobalOptimization(options = {}) {
 }
 
 /**
- * Run coordinate descent optimization on the active configuration.
+ * Run the selected optimizer on the active configuration.
+ * protectScore compares saved merit at the GUI boundary. Set to false
+ * to allow a higher merit only when all outstanding hard limits are met.
  *
  * @param {{
+ *   protectScore?: boolean,
  *   runUntilStopped?: boolean,
  *   maxIterations?: number,
  *   stepFraction?: number,
@@ -5653,6 +5702,34 @@ async function runGlobalOptimization(options = {}) {
  * @returns {{ ok: boolean, before?: number, best?: number, iterations?: number, variables?: number, reason?: string }}
  */
 export async function runOptimizationMVP(options = {}) {
+  // Compare once at the GUI boundary, never inside an AL/SQP iteration,
+  // escape restart, or discrete-group solve. Group search has its own verifier.
+  const rows = options?.systemRequirementsRows;
+  if (typeof options?.protectScore !== 'boolean' || !Array.isArray(rows)
+      || !requirementTableScore(rows).reqCount || typeof window==='undefined'
+      || !window.__cooptEvaluateCommittedRequirements) return solveMVP(options);
+  const initial = structuredClone(loadSystemConfigurationsRaw());
+  if (!initial || initial.configurations?.some(c=>c.discreteGroups?.some(g=>g.enabled))) {
+    return solveMVP({...options,protectScore:undefined});
+  }
+  const initialRows = structuredClone(primaryTraceRows(getActiveConfigRef(initial)) ?? options.opticalSystemRows);
+  const before = await verifyFit(initial, rows);
+  const result = await solveMVP({...options,protectScore:undefined});
+  if ((!result?.ok && !result?.noVerifiedFit) || result.termination==='no-feasible-step') return result;
+  const after = result.verifiedFit ?? await verifyFit(result.systemConfigSnapshot ?? loadSystemConfigurationsRaw(),rows);
+  const hard = !!options.kktRequirementsAsConstraints;
+  const rejection = result.noVerifiedFit ? 'unverified' : rejectFit(before,after,hard,options.protectScore);
+  if (!rejection) return result;
+
+  await restoreFit(initial,initialRows);
+  return {...result,systemConfigSnapshot:initial,opticalSystemRowsSnapshot:initialRows,
+    winningRound:0,termination:'retained-start',retainedStart:{reason:rejection,before,after},
+    feasible:Number.isFinite(before.score) && (!hard || !before.unmet.length),
+    best:before.score,objectiveScore:before.score,rawRequirementScore:before.score,
+    verifiedFit:before};
+}
+
+async function solveMVP(options = {}) {
 
   const opts = isPlainObject(options) ? options : {};
   const configuredRayGridSize = loadOptimizeRayGridSize();
@@ -5685,7 +5762,7 @@ export async function runOptimizationMVP(options = {}) {
   const activeCfgForRoute = getActiveConfigRef(systemConfigForRoute);
   const activeRequirementRows = getActiveRequirementRowsForOptimizer(optsWithSpeedPreset);
   const surfaceConfigs = (systemConfigForRoute?.configurations ?? []).filter(c =>
-    (primaryTraceRows(c) ?? c?.opticalSystem)?.some(newShape));
+    (primaryTraceRows(c) ?? c?.opticalSystem)?.some(usesSurfaceTrace));
   const hasFreeform = surfaceConfigs.length > 0;
   // This affects spot routing and rejection of untraceable trial steps.
   // Restrictions on other freeform operands apply only to actual new shapes.
@@ -5696,19 +5773,21 @@ export async function runOptimizationMVP(options = {}) {
   // prescription with no spot operand. Invalid input is never a rejected probe.
   const realRayTrials = activeRequirementRows.some(r=>r.enabled!==false && (r.operand==='REAY' || r.operand==='ENPD_REAL') && Number(r.weight??1)>0);
   const wavefrontTrials = activeRequirementRows.some(r=>r.enabled!==false && usesWavefrontReference(r.operand));
+  const physicalTrials = activeRequirementRows.some(r=>r.enabled!==false && isPhysicalMetric(r.operand));
   const hasDiscrete = !!systemConfigForRoute?.configurations?.some(hasAllowedLensValues);
   const untraceableTrial = (error:unknown) => {
     const code=(error as {diagnostic?:{code?:string}})?.diagnostic?.code;
     // A trial prescription may lose an axial intersection. Backtrack on
     // optical failures only. Malformed inputs and backend errors must surface.
     if (wavefrontTrials && /\b(?:CHIEF_(?:STOP_AIM|STOP_TRACE|IMAGE_TRACE|TRACE)|EXIT_PUPIL_(?:PARALLEL|AT_INFINITY|SKEW|NONFINITE|SPHERE_MISS|EMPTY|ZERO_RADIUS))\b/.test(String(error))) return true;
+    if (physicalTrials && code==='PHYSICAL_METRIC_UNAVAILABLE') return true;
     return (commonSpots || realRayTrials || hasDiscrete) && (rejectedSpotTrial(error) ||
       ((realRayTrials || hasDiscrete) && (code==='BLOCKED_RAY' || code==='RAY_MISSED')));
   };
   if (hasFreeform) {
     // The shared solver calls the full surface kernel for each candidate.
     // Never pass a versioned row to an optimizer that only knows a radius.
-    const supported = new Set<string>([...primaryMetricKeys, ...zoneKeys, 'HFOV', 'REAY', 'ENPD_REAL', 'REQMATH', 'SPOT_SIZE_ANNULAR',
+    const supported = new Set<string>([...primaryMetricKeys, ...physicalKeys, ...zoneKeys, 'HFOV', 'REAY', 'ENPD_REAL', 'REQMATH', 'SPOT_SIZE_ANNULAR',
       'SPOT_SIZE_RECT', 'SPOT_SIZE_CURRENT', 'THIC', 'SDIST', 'CTCT']);
     const unsupported = activeRequirementRows.filter(r => r?.enabled !== false && Number(r?.weight ?? 1)>0 &&
       (r.configId == null || r.configId === '' || surfaceConfigs.some(c => String(c.id)===String(r.configId)) ||

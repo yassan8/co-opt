@@ -1,7 +1,7 @@
 import {desktopKernels, lastKernelEngine} from '../../src/desktop/ipc/kernel-runtime';
 import {glassRevision} from '../../data/glass.ts';
-import { newShape } from '../../src/analysis/surface-contract.mjs';
-import { intersectVersioned, packShapes, shapeRevision } from './versioned-trace.ts';
+import { newShape,usesSurfaceTrace } from '../../src/analysis/surface-contract.mjs';
+import { intersectVersioned, packShapes, shapeRevision, diffractiveSteps } from './versioned-trace.ts';
 import { apertureHalfSize, lensApertureShape, outsideCircularAperture } from '../../data/lens-aperture';
 import { usesFullPolynomial, needsFullPolynomial, polynomialAt } from '../../optical/asphere-polynomial.ts';
 import { setWindowDebugBagValue } from '../../utils/window-debug-bag.ts';
@@ -3571,7 +3571,7 @@ function __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, stopS
     return {
       rowCount,
       rowMeta,
-      rowParams: packShapes(effectiveSystemRows, rowMeta, rowParams),
+      rowParams: packShapes(effectiveSystemRows, rowMeta, rowParams,wavelengthRef),
       rowOrigins,
       rowInvRots,
       rowRots
@@ -3622,7 +3622,7 @@ function __getCachedRustStopSolverPackedMeta(opticalSystemRows, stopSurfaceIndex
     const signature = __computeSurfaceOriginsSignature(effectiveSystemRows);
     const shapes = shapeRevision(effectiveSystemRows);
     const wavelengthKey = Math.round((Number(wavelengthRef) || 0.5876) * 1e6);
-    const trialOrigins = trial || opticalSystemRows.some(newShape);
+    const trialOrigins = trial || opticalSystemRows.some(usesSurfaceTrace);
     const cacheKey = `${idx}|${wavelengthKey}|${trialOrigins}`;
     const cached = perSystem.get(cacheKey);
     if (
@@ -4641,9 +4641,11 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
     })();
 
     const isMirror = String(row?.material ?? '').trim().toUpperCase() === 'MIRROR';
+    const doe = row.physical?.diffraction && !rowIsImageSurface
+      ? diffractiveSteps(row,pendingNormalRows,rayState,isMirror,apertureOnlyStop,getCorrectRefractiveIndex) : null;
     let rustRefractOut = null;
     let rustRefractN2 = null;
-    if (!isIdealThinLens && !isMirror && !apertureOnlyStop && !rowIsImageSurface && useRustWasm && pendingNormalRows.length) {
+    if (!doe && !isIdealThinLens && !isMirror && !apertureOnlyStop && !rowIsImageSurface && useRustWasm && pendingNormalRows.length) {
       const buffers = __ensureRustRefractBuffers(pendingNormalRows.length);
       if (buffers) {
         for (let p = 0; p < pendingNormalRows.length; p++) {
@@ -4673,7 +4675,7 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
 
     let mirrorReflectOut = null;
     let mirrorReflectMap = null;
-    if (isMirror && useRustWasm && pendingNormalRows.length) {
+    if (!doe && isMirror && useRustWasm && pendingNormalRows.length) {
       const buffers = __ensureRustReflectBuffers(pendingNormalRows.length);
       if (buffers) {
         mirrorReflectMap = new Int32Array(pendingNormalRows.length);
@@ -4721,7 +4723,17 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
         ? normal
         : (globalNormalBatch?.[p] || applyMatrixToVector(surfaceInfo.rotationMatrix, normal)));
 
-      if (isIdealThinLens) {
+      if (doe) {
+        const hit=doe[p];
+        if (!hit) {
+          alive[ridx]=0;
+          s.status='not_reached';
+          continue;
+        }
+        s.dir=norm(applyMatrixToVector(surfaceInfo.rotationMatrix,vec3(hit[0],hit[1],hit[2])));
+        s.n=hit[3];
+        if (Number.isFinite(s.oplMicrons))s.oplMicrons+=hit[4];
+      } else if (isIdealThinLens) {
         const localOutDir = __rtApplyIdealThinLens(localRay, item.hitPoint, row);
         s.dir = norm(applyMatrixToVector(surfaceInfo.rotationMatrix, localOutDir));
       } else if (isMirror) {
@@ -4943,7 +4955,7 @@ export function solveRayOriginsToStopPointsWithRustMeta(
 }
 
 function __traceRayEvalBatch_wasmFull(opticalSystemRows, rays, n0, targetSurfaceIndex, options) {
-  if (opticalSystemRows.some(newShape)) return null;
+  if (opticalSystemRows.some(usesSurfaceTrace)) return null;
   try {
     if (__rtNeedsSurfaceTracing(opticalSystemRows)) return null;
     const list = Array.isArray(rays) ? rays : [];
@@ -5560,7 +5572,7 @@ function __traceSingleRayHitPoint_rustMeta(opticalSystemRows, ray0, n0, targetSu
       Number(ray0?.dir?.x), Number(ray0?.dir?.y), Number(ray0?.dir?.z)
     ]);
     const nStart = Number.isFinite(Number(n0)) && Number(n0) > 0 ? Number(n0) : 1.0;
-    const raw = fn(ray, targetSurfaceIndex, nStart, rowMeta, packShapes(effectiveSystemRows, rowMeta, rowParams), rowOrigins, rowInvRots, rowRots, rowCount);
+    const raw = fn(ray, targetSurfaceIndex, nStart, rowMeta, packShapes(effectiveSystemRows, rowMeta, rowParams,wavelengthRef), rowOrigins, rowInvRots, rowRots, rowCount);
     if (!raw || typeof (raw as any).length !== 'number' || (raw as any).length < 5) return null;
 
     const status = Number((raw as any)[0]);
@@ -5881,7 +5893,7 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
       rowInvRots[r + 8] = Number(invRot?.[2]?.[2]) || 0;
     }
 
-    if (!cachedMetadata) rowParams = packShapes(effectiveSystemRows, rowMeta, rowParams);
+    if (!cachedMetadata) rowParams = packShapes(effectiveSystemRows, rowMeta, rowParams,wavelengthRef);
     if (options?.__apertureSpokes) {
         const { rays, stop, radius } = options.__apertureSpokes;
         return rust.scan_aperture_spokes_with_meta?.(rays, stop, radius,
@@ -6663,9 +6675,11 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
     })();
 
     const isMirror = String(row?.material ?? '').trim().toUpperCase() === 'MIRROR';
+    const doe = row.physical?.diffraction && !rowIsImageSurface
+      ? diffractiveSteps(row,pendingNormalRows,rayState,isMirror,apertureOnlyStop,getCorrectRefractiveIndex) : null;
     let rustRefractOut = null;
     let rustRefractN2 = null;
-    if (!isIdealThinLens && !isMirror && !apertureOnlyStop && !rowIsImageSurface && useRustWasm && pendingNormalRows.length) {
+    if (!doe && !isIdealThinLens && !isMirror && !apertureOnlyStop && !rowIsImageSurface && useRustWasm && pendingNormalRows.length) {
       const buffers = __ensureRustRefractBuffers(pendingNormalRows.length);
       if (buffers) {
         for (let p = 0; p < pendingNormalRows.length; p++) {
@@ -6693,7 +6707,7 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
 
     let mirrorReflectOut = null;
     let mirrorReflectMap = null;
-    if (isMirror && useRustWasm && pendingNormalRows.length) {
+    if (!doe && isMirror && useRustWasm && pendingNormalRows.length) {
       const buffers = __ensureRustReflectBuffers(pendingNormalRows.length);
       if (buffers) {
         mirrorReflectMap = new Int32Array(pendingNormalRows.length);
@@ -6737,7 +6751,17 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
       const normal = item.normal;
       const globalNormal = norm(globalNormalBatch?.[p] || applyMatrixToVector(surfaceInfo.rotationMatrix, normal));
 
-      if (isIdealThinLens) {
+      if (doe) {
+        const hit=doe[p];
+        if (!hit) {
+          alive[ridx]=0;
+          s.status='not_reached';
+          continue;
+        }
+        s.dir=norm(applyMatrixToVector(surfaceInfo.rotationMatrix,vec3(hit[0],hit[1],hit[2])));
+        s.n=hit[3];
+        if (Number.isFinite(s.oplMicrons))s.oplMicrons+=hit[4];
+      } else if (isIdealThinLens) {
         const localOutDir = __rtApplyIdealThinLens(localRay, item.hitPoint, row);
         s.dir = norm(applyMatrixToVector(surfaceInfo.rotationMatrix, localOutDir));
       } else if (isMirror) {
@@ -7894,7 +7918,17 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
     }
 
     // 反射・屈折処理（materialTypeは既にループの最初で定義済み）
-    if (isIdealThinLensFront) {
+    if (row.physical?.diffraction && !isEvaluationSurface && !rowIsImageSurface) {
+      const [hit]=diffractiveSteps(row,[{localRay,hitPoint,normal,ridx:0}],
+        [{wavelength:safeRay0.wavelength,n}],materialType==="MIRROR",apertureOnlyStop,getCorrectRefractiveIndex);
+      if(!hit){
+        if(isDetailedDebug)debugLog.push('No propagating diffraction order at S'+i);
+        if(returnHitPointOnly)return __traceReturn(null);
+        break;
+      }
+      n=hit[3];
+      safeRay0.dir=norm(applyMatrixToVector(surfaceInfo.rotationMatrix,vec3(hit[0],hit[1],hit[2])));
+    } else if (isIdealThinLensFront) {
       const oldDir = { ...safeRay0.dir };
       const localOutDir = __rtApplyIdealThinLens(localRay, hitPoint, row);
       const globalOutDir = norm(applyMatrixToVector(surfaceInfo.rotationMatrix, localOutDir));

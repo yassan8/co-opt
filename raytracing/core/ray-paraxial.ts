@@ -1,4 +1,6 @@
-import {firstStopIndex, newShape, surfaceKey, checkSurfaceRow} from '../../src/analysis/surface-contract.mjs';
+import {diffractionPacket} from './versioned-trace.ts';
+const diffractivePower=(r:any,um:number)=>r?.physical?.diffraction?diffractionPacket(r,um).power:0;
+import {firstStopIndex, newShape, usesSurfaceTrace, surfaceKey, checkSurfaceRow} from '../../src/analysis/surface-contract.mjs';
 import {invokeSurfaceSync} from '../../src/analysis/surface-kernel.mjs';
 import { requirementWasm, primaryMetricKeys, usedRequirementKernel } from '../../rust-wasm/ts/requirement-kernels.ts';
 import { vertexCurvature } from '../../optical/asphere-polynomial.ts';
@@ -562,7 +564,7 @@ export function calculateFullSystemParaxialTrace(opticalSystemRows, wavelength =
       
       // 光線屈折式：α[j+1] = α[j] + φ[j] * h[j]
       const oldAlpha = alpha;
-      alpha = alpha + phi * h;
+      alpha = alpha + (phi + diffractivePower(surface,wavelength)) * h;
       // console.log(`  屈折: α[${j+1}] = ${oldAlpha.toFixed(6)} + ${phi.toFixed(6)} * ${h.toFixed(6)} = ${alpha.toFixed(6)}`);
       
       if (!isFinite(alpha)) {
@@ -1532,6 +1534,7 @@ export function traceParaxialRayFromStopInternal(opticalSystemRows, stopIndex, w
         const phi = (nextN - currentN) / radius;
         alpha = alpha + phi * h;
       }
+      alpha += diffractivePower(surface,wavelength)*h;
       
     // console.log(`面${i}（面${surface.id}）屈折後: h=${h}, α=${alpha}`);
       
@@ -1795,7 +1798,7 @@ function resolveNextMediumIndex(surface, prevN, wavelength, meridian = 'average'
   let thickness = getSafeThickness(surface);
   if (!Number.isFinite(thickness)) thickness = 0;
 
-  return { nextN, phi, thickness };
+  return { nextN, phi:phi+diffractivePower(surface,wavelength), thickness };
 }
 
 // Nominal first-order estimates share the vertex Hessian used for system
@@ -1837,7 +1840,7 @@ export function hasDecenteredGeometry(rows: any[]) {
 function requirementSteps(rows: any[], wavelength: number, meridian = 'average') {
   if (!Array.isArray(rows) || rows.length < 3 || rows[0]?.['object type'] !== 'Object'
       || rows[rows.length - 1]?.['object type'] !== 'Image') return null;
-  if (rows.some(newShape) && hasDecenteredGeometry(rows)) throw new Error('UNSUPPORTED_SHAPE / decentered first-order system');
+  if (rows.some(usesSurfaceTrace) && hasDecenteredGeometry(rows)) throw new Error('UNSUPPORTED_SHAPE / decentered first-order system');
   const steps = new Float64Array(3 * (rows.length - 2));
   let previous = 1;
   for (let i = 1; i < rows.length - 1; ++i) {
@@ -1848,7 +1851,7 @@ function requirementSteps(rows: any[], wavelength: number, meridian = 'average')
         || Number.isFinite(getIdealThinLensPower(row, 'average')) || isIdealThinLensBackRow(row)) return null;
     const { nextN, phi, thickness } = resolveNextMediumIndex(row, previous, wavelength, meridian);
     if (Number(row.thickness) !== thickness) return null;
-    const power = newShape(row) ? (nextN-previous)*surfaceVertexCurvature(row,i,meridian) : phi;
+    const power = newShape(row) ? (nextN-previous)*surfaceVertexCurvature(row,i,meridian)+diffractivePower(row,wavelength) : phi;
     steps.set([power, thickness, nextN], 3 * (i - 1));
     previous = nextN;
   }
@@ -1858,7 +1861,7 @@ function requirementSteps(rows: any[], wavelength: number, meridian = 'average')
 // Freeze only catalog indices. Trial surfaces, spacings and pupil radii
 // stay live, and a different spectrum must go through the full resolver.
 export function requirementTrialMedia(rows:any[], wavelength:number) {
-  if (hasDecenteredGeometry(rows) || rows.some(newShape)) return null;
+  if (hasDecenteredGeometry(rows) || rows.some(usesSurfaceTrace)) return null;
   const steps=requirementSteps(rows,wavelength);
   if(!steps) return null;
   const media=new Float64Array(rows.length).fill(1);
@@ -2580,7 +2583,7 @@ function traceParaxialBasisRay(opticalSystemRows, initialHeight = 1.0, initialAl
     }
     
     // 光線屈折式：α[j+1] = α[j] + φ[j] * h[j]
-    alpha = alpha + phi * h;
+    alpha = alpha + (phi + diffractivePower(surface,wavelength)) * h;
     
     if (!isFinite(alpha)) {
       return null;

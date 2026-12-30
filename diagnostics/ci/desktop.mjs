@@ -37,7 +37,9 @@ const mtfModels = {
   constantIndex,
   wide: JSON.parse(readFileSync('Examples/WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json','utf8')),
 };
-const probe = { ...inputs(), spotRequests, workspace:{...workspaceCases,mtfModels}, waves: waveCases.map(row => row.conditions), optimizer: {
+const physicalModels=['Dielectric Mirror 12 Layers','Gaussian Laser Focus','Pattern Projection']
+  .map(name=>JSON.parse(readFileSync('Examples/'+name+'.json','utf8')));
+const probe = { ...inputs(), spotRequests, physicalModels, workspace:{...workspaceCases,mtfModels}, waves: waveCases.map(row => row.conditions), optimizer: {
   triplet: JSON.parse(readFileSync('Examples/Cooke Triplet Start.json', 'utf8')),
   iterations: full ? 10 : 2, grid: full ? 32 : 8, mac: process.platform === 'darwin',
 } };
@@ -103,8 +105,10 @@ assert.equal(child.status, 0, 'WebView process failed');
 const key = 'COOPT_DESKTOP_RESULT=';
 const results = child.stdout.split(/\r?\n/).filter(line => line.startsWith(key));
 assert.equal(results.length, 1, 'Expected one result from the bundled WebView');
-const { error, native, mtf, waves, optimizer, spots, profiles, workspace, requirements, surfaceResults } = JSON.parse(results[0].slice(key.length));
+const { error, native, mtf, waves, optimizer, spots, profiles, workspace, requirements, surfaceResults, physical } = JSON.parse(results[0].slice(key.length));
 assert.ok(!error, error);
+assert.ok(physical?.field?.backend,'Desktop physical optics probe missing');
+console.log(JSON.stringify({physical}));
 assert.equal(surfaceResults.length,probe.surfaces.length);
 console.log(JSON.stringify({surfaces:probe.surfaces.map(({name},i)=>({
   name,...compareResults(surfaceResults[i],surfaceReference[i]),

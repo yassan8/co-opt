@@ -13,16 +13,22 @@ const help = `co-opt ${version}
 ${Object.entries(localOperations).map(([op, entry]) =>
   '  co-opt ' + op + (entry.needsModel === false ? '' : ' --model design.json') + (entry.conditions ? ' --conditions ' + op + '.json' : '')
 ).join('\n')}
+  co-opt export-coating --model lens.json --surface S1 [--reverse] [--configuration <id>] --out film.json
+  co-opt apply-coating --model lens.json --surface S1 --conditions film.json [--reverse] [--configuration <id>] --out new.json
   co-opt mcp --root <design-directory>
 
 analyze, optimize and workflow use an offline Edge, Chrome or Playwright Chromium.
 Use catalog for IDs and examples, catalog --conditions examples/psf-input.json for one schema.
 Other operations require no browser. Use a UTF-8 file to preserve JSON quotes with co-opt.cmd.
 --conditions accepts a JSON file or inline JSON. All calculations run locally.
---engine native|cuda|cuda-oxide|wasm|auto  Windows x64 wavefront-rms, spot-rms, optimize or workflow
+--engine native|cuda|cuda-oxide|wasm|auto  Windows x64 wavefront-rms, spot-rms, surface, optimize or workflow
                          Default WASM. Auto selects installed native CPU or WASM.
                          cuda uses CubeCL. cuda-oxide uses NVIDIA CUDA Rust. Both retry on CPU.
                          See JSON execution for the observed engine and accepted GPU rays.
+                         For surface lightTrace, physicalTrace, physicalProfile, diffractionOrders,
+                         filmSpectrum or filmDesign use native or wasm. For Metal/Vulkan
+                         use native and specify waveMap.engine = gpu in physicalTrace
+                         or angleMap.engine = gpu in filmSpectrum. Check JSON for fallbacks.
 --threads 1..64         Rayon worker limit for native CPU or CUDA with CPU fallback
 --format json|csv      Default JSON, or CSV for --out *.csv
 --out <new-file>       Default stdout. Existing files are never overwritten.
@@ -39,13 +45,24 @@ async function main() {
     options: {
       help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
       model: { type: 'string' }, conditions: { type: 'string' }, format: { type: 'string' },
+      surface:{type:'string'},configuration:{type:'string'},reverse:{type:'boolean'},
       out: { type: 'string' }, engine:{type:'string'}, threads:{type:'string'},
     },
   });
   if (values.help || !argv.length) return process.stdout.write(help);
   if (values.version) return process.stdout.write(version + '\n');
   const [op] = positionals;
+  if (positionals.length===1&&op==='export-coating'){
+    const {exportCoating}=await import('./apply-coating.mjs');
+    return process.stdout.write(JSON.stringify(await exportCoating(values))+'\n');
+  }
+  if (positionals.length===1&&op==='apply-coating'){
+    const {applyCoating}=await import('./apply-coating.mjs');
+    return process.stdout.write(JSON.stringify(await applyCoating(values))+'\n');
+  }
   if (positionals.length !== 1 || !Object.hasOwn(localOperations, op)) throw new Error(help);
+  if(values.surface!==undefined||values.reverse!==undefined||values.configuration!==undefined)
+    throw Error('--surface, --configuration and --reverse are only for apply-coating or export-coating.');
   if (localOperations[op].needsModel === false) {
     if (values.model) throw new Error(op + ' takes no model.');
   } else if (!values.model) throw new Error('Specify --model <saved-design.json>.');

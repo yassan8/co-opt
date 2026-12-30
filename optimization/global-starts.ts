@@ -56,6 +56,8 @@ export class GlobalStarts {
     this.scales=Float64Array.from(scales);
     this.remember(x);
   }
+  // Advance the deterministic seed without recording invalid coordinates.
+  reject(){ ++this.round; }
   finish(x:number[],won:boolean){
     if(x.length!==this.ids.length || !x.every(Number.isFinite))
       throw new Error('Invalid global fit result');

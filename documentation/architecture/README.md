@@ -42,6 +42,18 @@ Web、Desktop、CLI、MCPが同じ意味の入力を渡し、同じ形式で計�
 
 [干渉縞解析](../coherent-interferometer.md) は単一波面の瞳と2光路の観測面を区別する。LikeC4の `interferogram` から基準面、光路差と照合条件をたどれる。
 
+[面の設定と物理光学の解析](physical-optics.md) では、光源配置とセンサーは構成、薄膜・偏光・回折は面に保存する。ナビゲーターと［解析］から設定5種と、co-lightを含む解析6種を個別に開ける。光線の通過順が決まる光学系は逐次追跡を使う。複数の光源・センサーの条件から一組を選択でき、受光分布と物理光学伝搬は別の結果として扱う。LikeC4 の `physicalOptics` に入口、Rustの計算経路、検証範囲を示す。
+
+[co-lightの開発方針と検証](co-light.md)を LikeC4 の `coLight` に対応させた。co-light は専用のWeb画面と、co-optの［解析］から同じ設計を扱える。光学系・光源・センサーはco-optが保持し、co-lightは鏡筒と遮光板の比較を担当する。最終面までの逐次追跡を再利用し、出射光線だけを非逐次の機構追跡に渡す。結果は光量で合計し、干渉縞用の複素振幅合成から分離する。
+
+[co-lightのWeb版](https://yassan8.github.io/co-light/) は [専用の配布リポジトリ](https://github.com/yassan8/co-light) の main から GitHub Pages で配信する。開発プロジェクトは co-opt と並ぶ `co-light`。Web配布用のGitと開発用のGitを分け、co-optのビルドには単独版を含めない。
+
+LikeC4 の `coLightWorkspace` に画面の関係を、`coLightTransfer` に [受け渡しと適用の順序](co-light.md#co-optと別タブの受け渡し) を示す。co-optから使用中の構成を渡し、co-lightで比較した機構だけを返す。光学系・光源・センサーはco-optが管理する。表示設定は同一サイトのco-optと共有し、編集履歴とウィンドウ配置はアプリ別に保持する。
+
+初回の検証は LED Collimator.json の鏡筒なし、鏡筒のみ、遮光板ありの比較。先に機構の寸法と反射特性を実測値に置き換える。次は必要な実例に応じ、戻り光の再入射、任意CAD形状の取込み、最適化やGPU経路の順に検討する。光学系と膜の編集は各アプリで続け、解析用に複製しない。
+
+膜設計と公差検討の正本はco-filmに置く。ローカルWebでは指定面の積層と周囲の媒質を同一オリジンの別タブと直接交換する。JSONでの交換も継続し、透過面の硝材はco-optで維持する。実入射での応答、受光量とレンズの同時最適化はco-optが担当する。
+
 ### コマンドを作る人と実行する場所
 
 1. **普段はWebのシステムコンソール。** 手書きの光学コマンド、JSON、またはAIの下書きを確認して実行する。計算はco-optが担当。実行後は生の結果JSONを保存できる。複数ステップも1つのジョブにできる。
@@ -76,7 +88,7 @@ Webの表への共通CSV保存は、入出力を共通化する段階で検討�
 | [SLSQPによる連続変数の最適化](slsqp.md) | Modern Fortran版を共通Rustに移植。WebはWASM、DesktopはNative。Windows CLIは両方を選択できる。等式・不等式と上下限を扱い、採択した点を光学評価で再確認。Pythonは不要。 | LikeC4 の `optimizerWorkflow`。数理問題、クックトリプレットの有効焦点距離、停止・保存、配布時の許諾文を検査。 |
 | [通過瞳と特殊面の編集](surface-pupil-ad.md) | LDEで面種、拡張データエディタで係数・TeXの式・設計値を確認。「設定 → 瞳のガウス求積」で境界を選ぶ。 | LikeC4の `surfaceEditing` → `surfaceShapeReview` と `pupilAiming`。絞りへの照準は168本中失敗0本、透過141本、遮蔽27本。 |
 | [同心ゾーンと屈折力](zone-power.md) | 拡張データエディタで半径・係数・目標Dptrを設定。球面収差図と評価・制約で面／単レンズ／光学系全体を区別。 | 共通の zonePower を4経路で共有。ゾーン屈折力は各高さで目標Dptrに合わせ、最も厳しい点で判定。境界移動の勾配、単レンズ、像面位置、デフォーカスを検算。 |
-| [レンズ図面](../manual/ja/lens-drawing.html) | JIS B 0090-1・-10を参照。外径と有効径を区別し、単体図と接合組立図をA4 PDFと実寸DXFで出力。DXFは寸法・表付き、輪郭、回転用半断面を選択。接合N枚は組立図と単体図の計N+1枚。既定は個別DXFをZIPにまとめ、文字はFreeCAD向けの輪郭線。編集可能なTEXTも選択可。 | 共通Rustの `sagMap` で `sectionYMm` を指定すると X=0 の断面だけを取得。通常の格子出力も維持。CADの横軸は+Z、縦軸は+Y。平面は直線、球面は原則として円弧、非球面は同じSAG値のポリライン。製造承認は対象外。 |
+| [レンズ図面](../manual/ja/lens-drawing.html) | JIS B 0090-1・-10を参照。外径と有効径を区別し、単体図と接合組立図をA4 PDFと実寸DXFで出力。DXFは寸法・表付き、輪郭、回転用半断面を選択。接合N枚は組立図と単体図の計N+1枚。既定は個別DXFをZIPにまとめ、文字はFreeCAD向けの輪郭線。編集可能なTEXTも選択可。 | 構成の `lensDrawings` に図番・外径・注記・出力設定を面ID列で保存。面仕様は面ID、厚さ公差は前後の面IDで共有。断面・非球面式・変位表は現在の処方から再生成。共通Rustの `sagMap` で `sectionYMm` を指定すると X=0 の断面だけを取得。通常の格子出力も維持。CADの横軸は+Z、縦軸は+Y。平面は直線、球面は原則として円弧、非球面は同じSAG値のポリライン。製造承認は対象外。 |
 | [面のSAG](surface-pupil-ad.md#面のsag) | 確定した面のローカル座標で基底面と変形を合わせて評価。 | LikeC4の `surfaceShapeReview`。Rustの `sagMap` から等高線・XY断面・全格子CSVを作成。 |
 | [通過瞳の精度と速度](surface-v1/transmitted-speed.md) | [共通APIの瞳条件](surface-v1/transmitted-pupil.md)で3構成×8視野。Optilandの独立積分と24/24一致。 | `pupilIntegration` → `pupilAcceleration` → `pupilVerification`。同じ960点で軸外21条件の中央値合計がNative 29.62倍、WASM 33.13倍。 |
 | [CLI](cli-native.md) | `tools/cli/`。設計確認、波面・スポットRMS、MTF、自由曲面、19計算器、一覧、24解析、最適化、連続操作。Windows x64はNative RustとRayon、対応する光線にCubeCL／CUDAまたはcuda-oxideを選択できる。 | LikeC4の `windowsCli`。25視野のトリプレット、69面の大半径球面系、採択後の評価、実際の計算経路を配布ZIPで検査する。 |
@@ -84,7 +96,7 @@ Webの表への共通CSV保存は、入出力を共通化する段階で検討�
 | [スマホ設計・数値制約](phone-design.md) | Webの表示設定、基本レンズ表、[変数の範囲](phone-design.md#lens-limits)、[許容値リスト](phone-design.md#許容値リスト)、焦点距離。数値での制約指定と結像シミュレーションのSVG原図と拡大。中央のe-SFRを共通Rustで計算。 | Webのタッチ操作と保存後の再評価をCIで確認。実機の操作性も別途確認する。 |
 | [離散変数グループ](../discrete-groups.md)・[候補の生成式](../candidate-generation.md) | 1行で複数面を切り替え、感度選抜・同時交換・連続再最適化・再探索を行う。GUIとCLIが同じ処理を使う。 | 3種の市販レンズと2種のスペーサーを全列挙し、保存後の測定値・必須制約・行の対応を確認する。 |
 | [数字照合](../../data/digit-audit.ts) | ［評価・制約］の［その他］から開く。保存値または採択された面の半径と間隔を文字列で点検する。 | [独立試験](../../tests/digit-audit.test.mjs)。メリット関数・勾配には加えない。 |
-| [評価・制約の検証](requirement-validation.md) | 88項目の全3,828組を共通Rustで集計。逐次系の70項目は併用時の微分と採択後の合計も検査。独立検算はOptilandの固定値で61項目を含む81比較。 | 独立照合、内部回帰、定義の異なる参考値を分ける。OpTaliXの生データはローカルに限定する。 |
+| [評価・制約の検証](requirement-validation.md) | 125項目の全7,750組を共通Rustで集計。逐次系の70項目は併用時の微分と採択後の合計も検査。独立検算はOptilandの固定値で61項目を含む81比較。 | 独立照合、内部回帰、定義の異なる参考値を分ける。OpTaliXの生データはローカルに限定する。 |
 | [共通UIと計算経路](execution-ui.md) | 解析24種類、最適化、光学配置、光学諸量。処理別にNative Rust、Rust-WASM、JavaScript、Rayon、Web Workersを表示。 | 画面追加時は計算結果と表示の照合を同じ変更に含める。 |
 | GPU | Windowsで[球面系の照準・追跡・微分と複素FFT](native-validation.md)を選択可能。標準はCPU。GPUで採用した照準・追跡・微分の光線数と、完了したFFTを記録する。 | 初回と反復を分けてCPUとの組み合わせを検証する。MacのMetal、ブラウザーのWebGPUは別途確認する。 |
 
@@ -168,9 +180,9 @@ WindowsのDesktop版でのみ、WebView2の共有バッファを使う短い計�
 
 - 個別編集・一括変更・スマートフォンは同じ[制約の分類](../../ui/editors/merit-function-inspector.ts)を使う。項目の名称や表示順は保存IDと評価順に影響しない。「経路・検出面」の計算には指定経路を使う。
 - [ステータスバーの合計](../../src/ui/components/RequirementTotal.tsx)は表と同じ[採択時の各行](../../src/app/optimizer-lens-preview.ts)から[丸め前の寄与](../../optimization/requirement-score.ts)を集計する。無効な行、重み0の行、メモは除く。未計算・FAILまたは有効な行がない場合は「—」。表を開く前は同じ入力の初期評価を最適化画面と共有する。読み込んだファイルの評価値を再利用しない。
+- 光学配置の[十字光線](execution-ui.md#光学配置の十字光線)は各視野で物理絞りに照準する。他の面で遮られる場合も、通過した範囲をそのまま表示する。
 - 光学配置の3D断面は未設定・空欄なら180°を使う。入力された0°は有効な設定として保存する。
 
-- 光学配置の[十字光線](execution-ui.md#光学配置の十字光線)は各視野で物理絞りに照準する。他の面で遮られる場合も、通過した範囲をそのまま表示する。
 #### ガラスの交換と採否の表示
 
 [硝材探索と実測](glass-vector-study.md)とLikeC4の `glassVectorExperiment` に、全候補と学習上位5件の切り替え、開口更新後の次点再検査を記載。既存設計では全候補を使う。最適化ウインドウとコンソール `OPT 10 SQP GLASS TOP5`、CLI・MCPの `rankGlass` で同じ設定を指定できる。[共通Rust](../../rust-wasm/src/glass_priority.rs) が順位を計算し、[共通の比較処理](../../optimization/glass-selection.ts) で実際の光線追跡に基づいて採択する。

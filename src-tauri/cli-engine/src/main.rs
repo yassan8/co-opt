@@ -37,6 +37,14 @@ impl Engine {
                 "gpuCompiled":spots::RayBackend::Cubecl.compiled(),
                 "oxideCompiled":spots::RayBackend::CudaOxide.compiled(), "requestedBackend":self.backend,
             })),
+            Some("physical") => {
+                let request=&packet["request"];
+                match request["op"].as_str() {
+                    Some("filmSpectrum"|"filmDesign"|"diffractionOrders"|"physicalTrace"|"lightTrace"|"physicalProfile") =>
+                        Ok(surface_origins::surface_v1::execute(request)),
+                    _=>Err("Expected physical optics operation".into())
+                }
+            }
             Some("opd") => opd_scalar::batch(
                 packet["requests"].as_array().ok_or("Expected fields")?,
                 self.backend.device(),
@@ -128,7 +136,13 @@ impl Engine {
     }
 }
 
+#[cfg(any(windows,target_os="macos"))]
+#[path="../../../rust-shared/physical_gpu.rs"]
+mod physical_gpu;
 fn main() -> io::Result<()> {
+    #[cfg(any(windows,target_os="macos"))]
+    physical_gpu::install();
+
     use std::io::Read;
     let threads = std::env::args()
         .nth(1)

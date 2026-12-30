@@ -93,9 +93,9 @@ export function optimizerWindow<T extends MonitorWindow>(win: T, compact: boolea
   };
 }
 
-const layoutKey = 'coopt.workspace.windowLayout';
+const defaultLayoutKey = 'coopt.workspace.windowLayout';
 
-export function rememberMdiLayout(windows: Record<string, MdiWindowLayout>, focus: string, desktop: HTMLElement) {
+export function rememberMdiLayout(windows: Record<string, MdiWindowLayout>, focus: string, desktop: HTMLElement, layoutKey=defaultLayoutKey) {
   const items = Object.entries(windows).map(([id, w]) => ({
     id, open: w.open, minimized: w.minimized, maximized: w.maximized,
     x: w.x, y: w.y, width: w.width, height: w.height, zIndex: w.zIndex,
@@ -109,7 +109,7 @@ export function rememberMdiLayout(windows: Record<string, MdiWindowLayout>, focu
   } catch { /* The live workspace still works when browser storage is unavailable. */ }
 }
 
-export function recallMdiLayout(desktop: HTMLElement) {
+export function recallMdiLayout(desktop: HTMLElement, layoutKey=defaultLayoutKey) {
   try {
     const saved = JSON.parse(sessionStorage.getItem(layoutKey) || 'null');
     if (!Array.isArray(saved?.items)) return;

@@ -609,9 +609,27 @@ fn calculate_marginal_alpha_at_stop_json(rows: &[Value], stop_index: usize) -> f
 fn trace_paraxial_ray_from_stop_json(
     rows: &[Value],
     stop_index: usize,
+    wavelength_um: f64,
 ) -> Option<WasmStopRayTraceResult> {
     if rows.is_empty() || stop_index >= rows.len() {
         return None;
+    }
+
+    // The historical trace starts at unit height on the surface after
+    // the stop. If this is already the detector, that would count the
+    // final image gap twice. For phase surfaces also use exactly the
+    // wavelength-dependent transfer used for the OPD reference pupil.
+    let image = rows.len() - 1;
+    if stop_index < image && is_image_surface_json(&rows[image])
+        && (stop_index + 1 == image || rows.iter().any(|r| r["physical"]["diffraction"].is_object()))
+    {
+        let (distance, beta) =
+            pupil_geometry::exit_conjugate(rows, stop_index, image, wavelength_um)?;
+        return Some(WasmStopRayTraceResult {
+            image_distance_mm: distance,
+            initial_alpha: beta,
+            final_alpha: 1.,
+        });
     }
 
     let mut h = 1.0_f64;
@@ -638,6 +656,7 @@ fn trace_paraxial_ray_from_stop_json(
             alpha += phi * h;
         }
 
+        alpha += surface_v1::diffractive::vertex_power(surface, wavelength_um)? * h;
         if i < rows.len().saturating_sub(2) {
             let effective_thickness = if thickness.abs() <= 1e-15 {
                 1e-18
@@ -712,6 +731,7 @@ fn estimate_entrance_pupil_json(
     rows: &[Value],
     stop_index: usize,
     stop_diameter: f64,
+    wavelength_um: f64,
 ) -> Option<WasmPupilEstimate> {
     if stop_diameter <= 0.0 {
         return None;
@@ -727,7 +747,7 @@ fn estimate_entrance_pupil_json(
 
     // Reversing a serialized radius does not reverse a versioned shape.
     // Trace the resolved media in their original order as in the merit kernel.
-    if rows.iter().any(surface_v1::packed::has_shape) {
+    if rows.iter().any(|r| surface_v1::packed::has_shape(r) || !r["physical"]["diffraction"].is_null()) {
         let mut matrix = [1., 0., 0., 1.];
         let mut medium = 1.;
         for row in rows.get(1..stop_index)? {
@@ -748,6 +768,7 @@ fn estimate_entrance_pupil_json(
             } else {
                 0.
             };
+            let power = power + surface_v1::diffractive::vertex_power(row,wavelength_um)?;
             pupil_geometry::step(&mut matrix, power, get_safe_thickness_json(row), index);
             medium = index;
         }
@@ -761,7 +782,7 @@ fn estimate_entrance_pupil_json(
         return None;
     }
 
-    let trace = trace_paraxial_ray_from_stop_json(&reversed, 0)?;
+    let trace = trace_paraxial_ray_from_stop_json(&reversed, 0,wavelength_um)?;
     let beta = if trace.final_alpha.abs() > 1e-10 {
         trace.initial_alpha / trace.final_alpha
     } else {
@@ -781,7 +802,7 @@ fn estimate_entrance_pupil_json(
     })
 }
 
-fn calculate_paraxial_trace_core_json(rows: &[Value], initial_alpha: f64) -> Option<(f64, f64)> {
+fn calculate_paraxial_trace_core_json(rows: &[Value], initial_alpha: f64, wavelength_um: f64) -> Option<(f64, f64)> {
     if rows.len() < 2 {
         return None;
     }
@@ -818,7 +839,7 @@ fn calculate_paraxial_trace_core_json(rows: &[Value], initial_alpha: f64) -> Opt
         } else {
             0.0
         };
-        alpha += phi * h;
+        alpha += (phi + surface_v1::diffractive::vertex_power(row,wavelength_um)?) * h;
 
         if j < rows.len().saturating_sub(2)
             && thickness.is_finite()
@@ -834,7 +855,7 @@ fn calculate_paraxial_trace_core_json(rows: &[Value], initial_alpha: f64) -> Opt
     Some((h, alpha))
 }
 
-fn calculate_full_system_paraxial_trace_json(rows: &[Value]) -> Option<WasmParaxialTraceResult> {
+fn calculate_full_system_paraxial_trace_json(rows: &[Value], wavelength_um:f64) -> Option<WasmParaxialTraceResult> {
     if rows.is_empty() {
         return None;
     }
@@ -852,9 +873,9 @@ fn calculate_full_system_paraxial_trace_json(rows: &[Value]) -> Option<WasmParax
         0.0
     };
 
-    let (h, alpha) = calculate_paraxial_trace_core_json(rows, initial_alpha)?;
+    let (h, alpha) = calculate_paraxial_trace_core_json(rows, initial_alpha,wavelength_um)?;
     let (efl_h, efl_alpha) = if object_distance_mm.is_some() {
-        calculate_paraxial_trace_core_json(rows, 0.0).unwrap_or((h, alpha))
+        calculate_paraxial_trace_core_json(rows, 0.0,wavelength_um).unwrap_or((h, alpha))
     } else {
         (h, alpha)
     };
@@ -930,7 +951,8 @@ fn compute_native_paraxial_metrics_wasm(
         return zero;
     }
 
-    let trace = calculate_full_system_paraxial_trace_json(rows);
+    let wavelength_um = get_primary_wavelength_um_native(source_rows,0.5876);
+    let trace = calculate_full_system_paraxial_trace_json(rows,wavelength_um);
     let stop_index = detect_stop_surface_index_json(rows).unwrap_or(1);
     let stop_diameter = rows
         .get(stop_index)
@@ -939,8 +961,8 @@ fn compute_native_paraxial_metrics_wasm(
         .filter(|v| v.is_finite() && *v > 0.0)
         .map(|r| r * 2.0)
         .unwrap_or(0.0);
-    let stop_trace = trace_paraxial_ray_from_stop_json(rows, stop_index);
-    let entrance = estimate_entrance_pupil_json(rows, stop_index, stop_diameter);
+    let stop_trace = trace_paraxial_ray_from_stop_json(rows,stop_index,wavelength_um);
+    let entrance = estimate_entrance_pupil_json(rows,stop_index,stop_diameter,wavelength_um);
 
     let (exit_pupil_mag, exit_pupil_diameter) = if let Some(st) = stop_trace.as_ref() {
         let beta = if st.final_alpha.abs() > 1e-10 {
@@ -1179,8 +1201,9 @@ fn trace_ray_surface_states_with_wavelength_json(
             0.0
         };
 
+        let Some(order_power)=surface_v1::diffractive::vertex_power(row,wavelength_um) else {return vec![]};
         let alpha_before = alpha;
-        alpha += phi * h;
+        alpha += (phi + order_power) * h;
         let alpha_after = alpha;
 
         states.push(WasmRaySurfaceState {
@@ -4776,7 +4799,17 @@ fn trace_single_ray_hit_point_with_meta_core_impl(
             nz = -nz;
         }
 
-        let (ndx, ndy, ndz, n_next) = if is_ideal_thin_lens {
+        let (ndx, ndy, ndz, n_next) = if flags & surface_v1::diffractive::FLAG != 0 {
+            let Some([a,b,c,n,phase_um]) = surface_v1::diffractive::packed(
+                row_params, row_meta[m+2], [ldx,ldy,ldz], [hx,hy,hz], [nx,ny,nz], n_cur, n2, is_mirror,
+            ) else {
+                out[0] = 6.0; // no propagating diffraction order
+                out[1] = opl;
+                return out;
+            };
+            opl += phase_um;
+            (a,b,c,n)
+        } else if is_ideal_thin_lens {
             let nn = apply_ideal_thin_lens_local(ldx, ldy, ldz, hx, hy, radius_x, radius_y);
             (nn[0], nn[1], nn[2], n_cur)
         } else if is_mirror {
@@ -5200,7 +5233,17 @@ fn trace_single_ray_hit_state_with_meta_core_direction(
         }
 
         let exit_medium = if reverse { reverse_medium_before[i] } else { n2 };
-        let (ndx, ndy, ndz, n_next) = if is_ideal_thin_lens {
+        let (ndx, ndy, ndz, n_next) = if flags & surface_v1::diffractive::FLAG != 0 {
+            let Some([a,b,c,n,phase_um]) = surface_v1::diffractive::packed(
+                row_params, row_meta[m+2], [ldx,ldy,ldz], [hx,hy,hz], [nx,ny,nz], n_cur, exit_medium, is_mirror,
+            ) else {
+                out[0] = 6.0; // no propagating diffraction order
+                out[1] = opl;
+                return out;
+            };
+            opl += phase_um;
+            (a,b,c,n)
+        } else if is_ideal_thin_lens {
             let nn = apply_ideal_thin_lens_local(ldx, ldy, ldz, hx, hy, radius_x, radius_y);
             (nn[0], nn[1], nn[2], n_cur)
         } else if is_mirror {
@@ -6620,6 +6663,7 @@ fn build_packed_meta_for_opd(
         row_params[p + 20] = n2;
         asphere_polynomial::pack(row, &mut row_params, p);
         surface_v1::packed::pack(row, &mut row_meta[m..m+4], &mut row_params);
+        surface_v1::diffractive::pack(row, wavelength_um, &mut row_meta[m..m+4], &mut row_params);
 
         if surf_type.contains("qcon") {
             row_meta[m + 1] |= 64;
@@ -7083,6 +7127,7 @@ fn build_trace_packed_meta_for_wavelength(
         row_params[p + 20] = n2;
         asphere_polynomial::pack(row, &mut row_params, p);
         surface_v1::packed::pack(row, &mut row_meta[m..m+4], &mut row_params);
+        surface_v1::diffractive::pack(row, wavelength_um, &mut row_meta[m..m+4], &mut row_params);
 
         if surf_type.contains("qcon") {
             row_meta[m + 1] |= 64;
@@ -8374,7 +8419,7 @@ fn find_chief_origin(
     // A continuation seed from another field can choose a different
     // entrance branch on an asymmetric stop. The caller already provides
     // a field-specific estimate, including optimizer continuation.
-    let family_key = (!rows.iter().any(surface_v1::packed::has_shape)).then(|| {
+    let family_key = (!rows.iter().any(|r| surface_v1::packed::has_shape(r) || !r["physical"]["diffraction"].is_null())).then(|| {
         let family_key = build_chief_ray_origin_seed_family_key_native(
             stop_center,
             stop_surface_index,
@@ -14479,7 +14524,7 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<KernelValue, 
     let (packed, object_space_n) =
         build_trace_packed_meta_for_wavelength(&rows, wavelength, surface_index);
 
-    let paraxial_trace = calculate_full_system_paraxial_trace_json(&rows);
+    let paraxial_trace = calculate_full_system_paraxial_trace_json(&rows, wavelength);
     let paraxial_focal_length = paraxial_trace
         .as_ref()
         .map(|t| t.focal_length_mm)
@@ -14499,7 +14544,7 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<KernelValue, 
 
     let centred = if height_mode && !finite && surface_index+1 == rows.len()
         && object_space_n == 1. && focal_length>0.
-        && !rows.iter().any(surface_v1::packed::has_shape) {
+        && !rows.iter().any(|r| surface_v1::packed::has_shape(r) || !r["physical"]["diffraction"].is_null()) {
         distortion_fan::meridional_heights(&packed, stop_surface_index, &field_samples, focal_length)
     } else { None };
     let mut meridional_count = 0;
@@ -19037,6 +19082,46 @@ pub fn run_native_opd_psf_mtf_batch_wasm_json(req_json: String) -> Result<Kernel
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn diffraction_on_a_stop_in_both_packed_tracers() {
+        let mut rows=vec![
+            serde_json::json!({"id":0,"object type":"Object","thickness":"INF","material":"AIR"}),
+            serde_json::json!({"id":1,"object type":"Stop","thickness":100,"radius":"INF",
+                "surfType":"Spherical","semidia":1,"material":"AIR","physical":{"diffraction":{
+                    "kind":"kinoform","levels":8,"designNm":550.,"focalMm":100.}}}),
+            serde_json::json!({"id":2,"object type":"Image","radius":"INF","semidia":20,"material":"AIR"})
+        ];
+        let p=super::compute_native_paraxial_metrics_wasm(&rows,&[serde_json::json!({"wavelength":0.55,"primary":true})],&[]);
+        assert!((p.efl-100.).abs()<1e-10,"{}",p.efl);
+        for shape in [false,true] {
+            if shape {
+                rows[1]["shape"]=serde_json::json!({"version":1,"kind":"graph","base":{"kind":"plane"}});
+                rows[1]["surfType"]=serde_json::json!("Freeform v1");
+            }
+            for um in [0.55_f64,0.45] {
+                let (p,_)=super::build_trace_packed_meta_for_wavelength(&rows,um,2);
+                let ray=[0.5,0.,-10.,0.,0.,1.];
+                assert_ne!(p.row_meta[5] & super::surface_v1::diffractive::FLAG,0);
+                let hit=super::trace_single_ray_hit_point_with_meta_core(&ray,2,1.,&p.row_meta,
+                    &p.row_params,&p.row_origins,&p.row_inv_rots,&p.row_rots,p.row_count);
+                let state=super::trace_single_ray_hit_state_with_meta_core(&ray,2,1.,&p.row_meta,
+                    &p.row_params,&p.row_origins,&p.row_inv_rots,&p.row_rots,p.row_count);
+                let dx=-0.5/100f64.hypot(0.5)*um/0.55;
+                let z=(1.-dx*dx).sqrt();
+                let expected=0.5+100.*dx/z;
+                assert_eq!(hit[0],1.,"{hit:?}");
+                assert_eq!(state[0],1.,"{state:?}");
+                assert!((hit[2]-expected).abs()<1e-10,"{hit:?}");
+                assert!((state[2]-expected).abs()<1e-10 && (state[5]-dx).abs()<1e-10,"{state:?}");
+                if um==0.55 {
+                    assert!((hit[1]-110000.).abs()<1e-8,"{hit:?}");
+                    assert!((state[1]-110000.).abs()<1e-8,"{state:?}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn vertex_plane_outside_the_real_cap_is_not_an_intersection() {
         // At the vertex plane this ray would be 12 mm off-axis on a

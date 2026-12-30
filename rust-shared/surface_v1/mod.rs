@@ -21,15 +21,20 @@ mod linear;
 mod manufacturing;
 mod multiple;
 mod nurbs;
+#[cfg(not(co_light_only))]
 mod optimize;
 pub(crate) mod packed;
 mod patch;
 mod esfr;
 mod phase;
+mod physical;
+pub(crate) use physical::bounce;
+pub(crate) use physical::legacy as diffractive;
 mod power;
 pub(crate) mod pupil;
 mod q_table;
 mod real_ray;
+#[cfg(not(co_light_only))]
 mod requirement;
 #[cfg(feature = "native-rayon")]
 pub use requirement::device::{
@@ -81,9 +86,11 @@ fn version(v: &Value, key: &str, code: &'static str) -> Result<()> {
     }
     Ok(())
 }
+#[cfg(not(co_light_only))]
 fn dispatch(request: &Value) -> Result<Value> {
     dispatch_with_progress(request, &mut |_, _, _, _| {})
 }
+#[cfg(not(co_light_only))]
 fn dispatch_with_progress(
     request: &Value,
     report: &mut dyn FnMut(usize, usize, f64, f64),
@@ -99,6 +106,7 @@ fn dispatch_with_progress(
             "pupilBoundaries": ["fixed", "transmitted"],
             "precision": "FP64",
             "operations": [
+                "filmSpectrum", "filmDesign", "diffractionOrders", "physicalTrace", "lightTrace", "physicalProfile",
                 "capabilities", "optimize", "applyParameters", "checkConvergence",
                 "thickness", "manufacturing", "localGeometry", "evalUV",
                 "inspectSystem", "traceWithJacobian", "intersect", "compileShape",
@@ -111,8 +119,10 @@ fn dispatch_with_progress(
         "traceLayout" => layout::api(request),
         "edgeSfr" => esfr::api(request),
         "phaseSpectrum" => phase::api(request),
+        "filmSpectrum" | "filmDesign" | "diffractionOrders" | "physicalTrace" | "lightTrace" | "physicalProfile" => physical::api(request),
         "sagMap" => sag::api(request),
         "zonePower" => power::api(request),
+        "diffractiveStep" => diffractive::batch(request),
         "localIntersections" => packed::bundle(request),
         "rayCoordinate" | "entrancePupilDiameter" => real_ray::evaluate(request),
         "spotRequirement" => requirement::evaluate(request),
@@ -127,9 +137,23 @@ fn dispatch_with_progress(
         _ => Err(issue("UNSUPPORTED_OPERATION", "Unknown surface operation")),
     }
 }
+/// A narrow WASM entry point for the independent co-light distribution.
+/// Keep unrelated optimizers and other public API operations out of its binary.
+#[cfg(co_light_only)]
+pub fn execute_light(request: &Value) -> Value {
+    response(version(request, "request", "UNSUPPORTED_API_VERSION").and_then(|()| {
+        if request["op"] != "lightTrace" {
+            return Err(issue("UNSUPPORTED_OPERATION", "Expected lightTrace"));
+        }
+        physical::trace::api(request)
+    }))
+}
+
+#[cfg(not(co_light_only))]
 pub fn execute(request: &Value) -> Value {
     response(dispatch(request))
 }
+#[cfg(not(co_light_only))]
 pub fn execute_with_progress(
     request: &Value,
     report: &mut dyn FnMut(usize, usize, f64, f64),

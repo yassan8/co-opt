@@ -61,6 +61,51 @@ test('CLI writes a new CSV file, preserves inputs and rejects invalid references
   assert.match(asCsv('inspect', {configurations:[{id:'=test', name:'a,"b"'}]}), /'=test,"a,""b"""/);
 });
 
+test('apply-coating installs one co-film export without modifying the glass, source files or an existing output',async t=>{
+  const dir=path.join(cwd,'node_modules/.cache');
+  await mkdir(dir,{recursive:true});
+  const tmp=await mkdtemp(path.join(dir,'coat test-'));
+  const a=path.join(tmp,'lens.json'),b=path.join(tmp,'coat.json'),out=path.join(tmp,'new.json');
+  const back=path.join(tmp,'back.json');
+  t.after(async()=>{
+    for(const file of [a,b,out,back])await unlink(file).catch(()=>{});
+    await rmdir(tmp);
+  });
+  const original=await readFile(path.join(cwd,'Examples','Multilayer AR Lens.json'),'utf8');
+  const film={name:'LM',layers:[{name:'L',n:1.43,thicknessNm:75},{name:'M',n:1.72,thicknessNm:40}]};
+  const conditions=JSON.stringify({op:'filmSpectrum',film,samples:[{wavelengthNm:550,angleDeg:10,nIn:1,nOut:1.44,kOut:0}]});
+  await writeFile(a,original);await writeFile(b,conditions);
+  const args=['apply-coating','--model',a,'--conditions',b,'--surface','S2','--reverse','--out',out];
+  const r=JSON.parse(cli(args));
+  assert.equal(r.surfaceIndex,2);
+  assert.equal(r.layers,2);
+  assert.notEqual(r.referenceR,r.installedR);
+  const text=await readFile(out,'utf8');
+  const group=doc=>JSON.parse(doc).configurations.configurations[0].opticalSubsystems[0].rows;
+  const rows=group(text);
+  assert.deepEqual(rows[1],group(original)[1]);
+  assert.equal(rows[2].material,group(original)[2].material);
+  assert.deepEqual(rows[2].physical.film.layers.map(l=>l.name),['M','L']);
+  const result=JSON.parse(cli(['surface','--model',out,'--conditions',JSON.stringify({
+    op:'filmSpectrum',surfaceIndex:2,samples:[{wavelengthNm:550,angleDeg:10}]})]));
+  assert.equal(result.result.samples[0].r,r.installedR);
+  const send=['export-coating','--model',out,'--surface','S2','--out',back];
+  assert.match(cli(send,false),/constant incident/);
+  const saved=JSON.parse(cli([...send,'--reverse']));
+  assert.equal(saved.points,141);
+  const exchange=JSON.parse(await readFile(back,'utf8'));
+  assert.equal(exchange.samples[0].nIn,1);
+  assert.equal(exchange.samples.length,saved.points);
+  assert.notEqual(exchange.samples[0].nOut,exchange.samples.at(-1).nOut);
+  assert.deepEqual(exchange.film.layers.map(l=>l.name),['L','M']);
+  assert.match(cli([...send,'--reverse'],false),/EEXIST/);
+  assert.match(cli(args,false),/EEXIST/);
+  assert.equal(await readFile(out,'utf8'),text);
+  assert.equal(await readFile(a,'utf8'),original);
+  assert.equal(await readFile(b,'utf8'),conditions);
+  assert.match(cli(args.map(x=>x==='S2'?'S0':x),false),/apply-coating|intermediate/);
+});
+
 test('CSV emits safe text and row-major numerical values from binary arrays', () => {
   const base64=Buffer.from(Float64Array.of(-1,0,1,0.25).buffer).toString('base64');
   const array={__cooptBinary:1,dtype:'Float64Array',shape:[2,2],base64};
@@ -115,6 +160,21 @@ test('stdio negotiates MCP and returns the same saved-model results as CLI', { t
   assert.deepEqual(catalog.tools.map(tool => tool.name).sort(), Object.values(ops).sort());
   assert.ok(catalog.tools.every(tool => tool.annotations.readOnlyHint === true));
   const call = (op, args) => request('tools/call', { name: ops[op], arguments: args });
+  // Real CLI and stdio entry points must agree for a saved LED design.
+  await writeFile(spotTriplet,await readFile(path.join(cwd,'Examples/LED Collimator.json')));
+  const illumination=JSON.parse(await readFile(path.join(cwd,'src/app/light/examples.json'),'utf8')).tapered;
+  const lightConditions={op:'lightTrace',summaryOnly:true,coLight:illumination,emitter:{samples:2048},
+    baffleScan:{positionsMm:[55,60],radiiMm:[5.6,5.64],maxDirectLossPp:0.1}};
+  const inspectedLed=await call('inspect',{path:spotTriplet});
+  assert.ok(!inspectedLed.isError);
+  const lightReport=await call('surface',{path:spotTriplet,conditions:lightConditions});
+  assert.ok(!lightReport.isError,lightReport.content[0].text.slice(0,180));
+  const surfaceCli=['surface','--model',spotTriplet,'--conditions',JSON.stringify(lightConditions)];
+  const illuminationCli=JSON.parse(cli(surfaceCli));
+  assert.deepEqual(lightReport.structuredContent,illuminationCli);
+  assert.ok(illuminationCli.result.cases[2].strayMw<illuminationCli.result.cases[1].strayMw);
+  assert.equal(illuminationCli.result.baffleScan.rows.length,4);
+  assert.match(cli([...surfaceCli,'--format','csv']),/strayMw/);
   await writeFile(spotTriplet,await readFile(path.join(cwd,'tests/fixtures/native-triplet.json')));
   const spots=[{configurationId:1,field:1,wavelengthNm:587.5618,pattern:'annular',ringCount:5,rayCount:256},
     {configurationId:1,field:8,wavelengthNm:587.5618,pattern:'grid',rayCount:256}];
@@ -143,6 +203,36 @@ test('stdio negotiates MCP and returns the same saved-model results as CLI', { t
   const rejected=await call('calculate',{path:model,conditions:{name:'paraxial',parameters:{opticalSystemRows:[]}}});
   assert.equal(rejected.isError,true);
   assert.ok(JSON.stringify(catalog.tools).length<20000,'Keep MCP tool discovery compact');
+  for(const [sample,conditions] of [
+    ['Multilayer AR Lens',{op:'filmSpectrum',surfaceIndex:1,samples:[{angleDeg:30,wavelengthNm:550}]}],
+    ['Dielectric Mirror 12 Layers',{op:'filmSpectrum',surfaceIndex:1,samples:[{wavelengthNm:450},{wavelengthNm:550}],angleMap:{anglesDeg:[0,30,70],engine:'cpu'}}],
+    ['Multilayer AR Lens',{op:'filmDesign',surfaceIndex:1,iterations:3,samples:[{wavelengthNm:550,target:0}]}],
+    ['Kinoform 8 Levels',{op:'physicalProfile',surfaceIndex:1,intervals:32}],
+    ['Kinoform 8 Levels',{op:'diffractionOrders',surfaceIndex:1,xyMm:[.5,0]}],
+    ['Pattern Projection',{op:'physicalTrace',summaryOnly:true,emitter:{samples:32}}],
+    ['Pattern Projection',{op:'physicalTrace',validateOnly:true}],
+  ]){
+    const file=path.join(base,'physical.json');
+    const content=await readFile(path.join(cwd,'Examples',sample+'.json'));
+    await writeFile(file,content);
+    try {
+      const meta=await call('inspect',{path:file});
+      assert.ok(!meta.isError,meta.content[0].text.slice(0,180));
+      const mcp=await call('surface',{path:file,conditions});
+      assert.ok(!mcp.isError,mcp.content[0].text.slice(0,240));
+      const values=JSON.parse(cli(['surface','--model',file,'--conditions',JSON.stringify(conditions)]));
+      assert.deepEqual(mcp.structuredContent,values);
+      assert.deepEqual(await readFile(file),content);
+      const csv=asCsv('surface',values);
+      assert.ok(csv.includes('requestSha256'));
+      if(conditions.angleMap){
+        assert.ok(csv.includes('mapEngine'));
+        assert.equal(csv.trim().split(/\r?\n/).length,7);
+        assert.ok(Math.abs(values.result.angleMap.rs[1]-.9865873395196728)<2e-12);
+      }
+      assert.ok(values.conditions.requestSha256 && values.conditions.precision==='FP64');
+    }finally{await unlink(file);}
+  }
   const surfaceFixture=async name=>JSON.parse(await readFile(path.join(cwd,'tests/fixtures/surface-'+name+'.json'),'utf8'));
   const cases=transportCases(await surfaceFixture('e1'),(await surfaceFixture('v1')).groups.nurbs);
   let compared=0;

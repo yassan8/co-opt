@@ -337,7 +337,7 @@ const createDOMTableSource = (container: HTMLElement | null, initialRows: Source
     }));
     publishInputSheet(container,{
       dataRevision,
-      caption:uiText('Source'), headings:['Wavelength (μm)','Weight','Primary Wavelength'], rowHeading:'Source',
+      caption:uiText('Source spectrum'), headings:['Wavelength (μm)','Weight','Primary Wavelength'], rowHeading:'Source',
       cells:data.map(row=>[
         {value:String(row.wavelength ?? ''),numeric:true},
         {value:String(row.weight ?? ''),numeric:true},

@@ -22,8 +22,11 @@ export function ghostHost():Host {
   return safeCall(()=>window.parent!==window && typeof (window.parent as any).getActiveConfiguration==='function'
     ? window.parent : null,null) ?? getBestAnalysisWindow();
 }
+export function ghostStokes():number[]|undefined {
+  return safeCall(()=>(ghostHost() as any).getActiveConfiguration?.()?.physicalOptics?.emitter?.stokes,undefined);
+}
 export function designKey(rows:ReturnType<typeof getRowsFromWindow>) {
-  return JSON.stringify([rows.opticalSystemRows,rows.sourceRows,rows.objectRows]);
+  return JSON.stringify([rows.opticalSystemRows,rows.sourceRows,rows.objectRows,ghostStokes()]);
 }
 export function matchesDesign(key:string) {
   return safeCall(()=>designKey(getRowsFromWindow(ghostHost()))===key,false);

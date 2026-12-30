@@ -1,4 +1,5 @@
 import { AnalysisRunButton } from './AnalysisRunButton';
+import {UseSensorSize} from './physical/UseSensorSize';
 import { AnalysisOptions } from './AnalysisOptions';
 import { ExecutionPanel } from './ExecutionPanel';
 import { computationFailed, currentExecution } from '../shared/execution';
@@ -673,6 +674,9 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
               />
             </label>
             {type === 'distortion-grid' ? <>
+              <UseSensorSize disabled={progressVisible} copy={({width,height})=>{
+                setSensorWidthInput(width);setSensorHeightInput(height);
+              }}/>
               <label className="analysis-window-field"><span>{uiText("Sensor width (mm)")}</span><input id="grid-sensor-width-input" type="number" min="0.001" step="0.1" value={sensorWidthInput} onChange={(event) => setSensorWidthInput(event.target.value)} placeholder={uiText("Auto")} /></label>
               <label className="analysis-window-field"><span>{uiText("Sensor height (mm)")}</span><input id="grid-sensor-height-input" type="number" min="0.001" step="0.1" value={sensorHeightInput} onChange={(event) => setSensorHeightInput(event.target.value)} placeholder={uiText("Auto")} /></label>
             </> : null}

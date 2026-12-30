@@ -1,0 +1,46 @@
+{
+  "straight": {
+    "version": 1,
+    "barrel": {
+      "startMm": 2,
+      "endMm": 65,
+      "entranceRadiusMm": 8.5,
+      "exitRadiusMm": 8.5,
+      "reflectance": 0.05,
+      "diffuseFraction": 0
+    },
+    "baffles": [
+      {
+        "zMm": 60,
+        "radiusMm": 5.64,
+        "reflectance": 0,
+        "diffuseFraction": 0
+      }
+    ],
+    "maxInteractions": 12,
+    "minRelativePower": 1e-10,
+    "seed": 17
+  },
+  "tapered": {
+    "version": 1,
+    "barrel": {
+      "startMm": 2,
+      "endMm": 65,
+      "entranceRadiusMm": 8.5,
+      "exitRadiusMm": 5.5,
+      "reflectance": 0.05,
+      "diffuseFraction": 0
+    },
+    "baffles": [
+      {
+        "zMm": 60,
+        "radiusMm": 5.64,
+        "reflectance": 0,
+        "diffuseFraction": 0
+      }
+    ],
+    "maxInteractions": 12,
+    "minRelativePower": 1e-10,
+    "seed": 17
+  }
+}

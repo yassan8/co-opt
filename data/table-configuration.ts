@@ -1,4 +1,5 @@
 import { verifyDiscreteGroups } from './discrete-groups';
+import type { LensDrawings } from './lens-drawings';
 import type { DiscreteGroup } from './discrete-table';
 import { resolveAutoRadii } from './auto-aperture';
 import { isCurrentProject } from './project-format';
@@ -405,6 +406,10 @@ export interface Configuration {
   fieldSets?: AnalysisFieldSet[];
   /** Front/Back launch behavior for standalone and port-routed section analysis. */
   lensSectionInputs?: LensSectionInputBinding[];
+  /** Drawing inputs for the sequential subsystem, keyed by persistent face IDs. */
+  lensDrawings?: LensDrawings;
+  /** Versioned emitter, receiver and spectral sampling. Surface films live on their own rows. */
+  physicalOptics?: Record<string,unknown>;
 }
 
 export interface SystemConfiguration {
@@ -549,16 +554,36 @@ export function saveSystemConfigurations(systemConfig: SystemConfiguration): voi
       const rows = primaryTraceRows(cfg);
       if (rows) cfg.opticalSystem = rows;
     }
-    try {
-      w.__cooptSystemConfig = cloneSystemConfiguration(configToSave) ?? configToSave;
-    } catch (_) {
-      // ignore
-    }
-    storageSetItem(STORAGE_KEY, JSON.stringify(configToSave));
+    persistSystemConfigurations(configToSave);
     cfgLog(`💾 [Configuration] Saved ${configToSave.configurations.length} configurations`);
   } else {
     console.error('❌ [Configuration] Invalid system config, not saving:', systemConfig);
   }
+}
+
+function persistSystemConfigurations(config: SystemConfiguration) {
+  try {
+    w.__cooptSystemConfig = cloneSystemConfiguration(config) ?? config;
+  } catch (_) {
+    // ignore
+  }
+  storageSetItem(STORAGE_KEY, JSON.stringify(config));
+}
+
+// Drawing edits must not solve pickups, retrace auto apertures or invalidate
+// optimization results on each keystroke. Merge only into the latest project.
+export function updateLensDrawings(id:Configuration['id'],edit:(cfg:Configuration,activeId:SystemConfiguration['activeConfigId'])=>LensDrawings|undefined) {
+  const project=loadSystemConfigurations();
+  const cfg=project.configurations.find(c=>c.id===id);
+  if(!cfg)throw Error('Configuration changed / 構成が変更されました。');
+  if(cfg.metadata?.locked)throw Error('Locked configuration / 読取専用の構成です。');
+  const previous=cfg.lensDrawings;
+  const next=edit(cfg,project.activeConfigId);
+  if(next)cfg.lensDrawings=next;
+  else delete cfg.lensDrawings;
+  persistSystemConfigurations(project);
+  window.dispatchEvent(new CustomEvent('coopt:lens-drawings-updated',{detail:{id,drawings:next}}));
+  return {previous,next};
 }
 
 // Projection cache helpers (legacy localStorage keys)
@@ -954,6 +979,8 @@ export function addConfiguration(name: string): number {
     newConfig.designConnections = JSON.parse(JSON.stringify(activeConfig.designConnections ?? []));
     newConfig.sourceSets = JSON.parse(JSON.stringify(activeConfig.sourceSets ?? []));
     newConfig.fieldSets = JSON.parse(JSON.stringify(activeConfig.fieldSets ?? []));
+    if (activeConfig.lensDrawings) newConfig.lensDrawings = structuredClone(activeConfig.lensDrawings);
+    if (activeConfig.physicalOptics) newConfig.physicalOptics = structuredClone(activeConfig.physicalOptics);
     newConfig.lensSectionInputs = JSON.parse(JSON.stringify(activeConfig.lensSectionInputs ?? []));
     newConfig.portRoutes = JSON.parse(JSON.stringify(activeConfig.portRoutes ?? []));
     newConfig.routeSets = JSON.parse(JSON.stringify(activeConfig.routeSets ?? []));

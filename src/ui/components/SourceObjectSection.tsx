@@ -171,7 +171,7 @@ export function SourceSection() {
   const [error, setError] = useState('');
   const current = getActiveConfigurationSnapshot()?.importedSourceSpectrum;
   return (
-    <section className="source-section source-field-section ide-section-card" aria-label={uiText("Source")}>
+    <section className="source-section source-field-section ide-section-card" aria-label={uiText("Source spectrum")}>
       <AnalysisSetToolbar kind="source" />
       <div className="source-object-toolbar ide-toolbar window-commandbar" role="toolbar" aria-label={uiText("Source controls")}>
         <button id="add-source-btn" className="window-primary-action" type="button">{uiText("Add source")}</button>

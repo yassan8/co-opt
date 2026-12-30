@@ -1,3 +1,4 @@
+import {fieldPosition} from '../data/field-position.ts';
 import { storageGetItem, storageSetItem } from './local-storage-gateway.ts';
 import { seidelShapeMessage } from '../raytracing/core/versioned-trace.ts';
 import { uiText as translateSeidel } from '../src/shared/ui-language';
@@ -214,13 +215,7 @@ export function getOpticalSystemRows(tableOpticalSystem?) {
  */
 export function getObjectRows(tableObject?, options?: { includeDisabled?: boolean }) {
   const includeDisabled = options?.includeDisabled === true;
-  const normalizePosition = (value) => {
-    const compact = String(value ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
-    if (compact === 'imageheight' || compact === 'imageheigth') return 'ImageHeight';
-    if (compact === 'rectangle' || compact === 'heightrect' || compact === 'rect' || compact === 'height') return 'Rectangle';
-    if (compact === 'angle' || compact === 'fieldangle' || compact === 'point') return 'Angle';
-    return value;
-  };
+  const normalizePosition = (value) => fieldPosition(value)??value;
   const normalizeRows = (rows) => {
     if (!Array.isArray(rows)) return [];
     return rows.map((row) => {

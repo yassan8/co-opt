@@ -4,7 +4,8 @@ import {getAllGlassDatabases,catalogMaterialName,glassRevision,glassChange} from
 import { apertureFieldApplies, isApertureField, lensApertureShape } from '../../../data/lens-aperture';
 import { edgeFlatWidth, setEdgeFlatWidth, supportsEdgeFlat } from '../../../data/lens-edge-flat';
 import { newShape } from '../../analysis/surface-contract.mjs';
-import {changesPrescription,confirmPrescription,editFace,faceType,setNativeType,specialAvailable,typeList,typeLabel} from './SurfaceTypes';
+import {openOptics} from '../../app/physical/tools';
+import {baseType,diffractionChoice,changesPrescription,confirmPrescription,editFace,faceType,setNativeType,specialAvailable,typeList,typeLabel} from './SurfaceTypes';
 import { useId, useMemo, useSyncExternalStore, useState, type ReactNode } from 'react';
 import { displaySurfaceNumber, lensSurface, opticalSubsystems, prescriptionPoseFields, prescriptionValue, subsystemSurfaces, type OpticalSubsystem, type PrescriptionField } from '../../../data/optical-subsystems';
 import { subsystemGeometry } from '../../../data/subsystem-geometry';
@@ -83,6 +84,7 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
       selectRow(group.source==='rows'?group.rows.map(surfaceIdentity):faces.map(face=>'route:'+face.id),rowIndex);
       openExtended();
     }} aria-label={uiText('Extended data editor')} title={uiText('Extended data editor')} data-compact={uiText('Extended')}><span>{uiText('Extended data editor')}</span></button>}
+
     <div className="extended-layout-switch" role="group" aria-label={uiText('Lens data editor')}>
       {(['Lens data','Surface pose'] as const).map((name,i)=><button key={name} type="button" aria-pressed={advanced===!!i} onClick={()=>setAdvanced(!!i)} aria-label={uiText(name)} title={uiText(name)} data-compact={uiText(i ? 'Pose' : 'Lens')}><span>{uiText(name)}</span></button>)}
     </div>
@@ -143,6 +145,7 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
   for (const [field,label] of [['semidia','Clear radius (mm)'],['semiX','X half-width (mm)'],['semiY','Y half-height (mm)']] as const) {
     if (rows.some(row=>apertureFieldApplies(row,field))) columns.push([field,label]);
   }
+  if(group.id==='sequential')columns.push(['film','Thin film']);
   columns.push(['edgeFlatWidthMm','Edge flat width (mm)'],['interaction','Surface interaction'],['opticalRole','Optical role']);
   if(advanced){
     columns.splice(0,columns.length,['effect','Frame affected']);
@@ -175,6 +178,13 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
   const origins = geometry.rowOrigins.get(group.id);
   const cells=rows.map((r,i)=>[...columns.map(([k]):SheetCell=>{
     const isBreak = /coord/i.test(r.surfType);
+    if(k==='film'){
+      if(!specialAvailable(group,i))return {value:'',display:'—',readOnly:true};
+      const f=r.physical?.film;
+      const label=f?.name|| (f?String(f.layers.length)+'L':'—');
+      return {value:f?label:'',display:label,hint:uiText('Open coating settings'),readOnly:true,
+        activate:()=>openOptics('coating',i)};
+    }
     if(k==='effect') return {value:uiText(isBreak?'Subsequent surfaces':'This surface only'),readOnly:true};
     if(k==='sourceNumber') return {value:String(r.surfaceNumber??'—'),readOnly:true};
     const isLegacyBreak = /^coord[ -]?break$/i.test(r.surfType);
@@ -187,7 +197,7 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     };
     if(k==='surfType'){
       const name=faceType(r);
-      return {value:name,display:typeLabel(name),choices:typeList(r,specialAvailable(group,i)),choiceLabel:typeLabel};
+      return {value:name,display:typeLabel(name),hint:diffractionChoice(name)?uiText('Base surface')+' · '+typeLabel(baseType(r)):undefined,choices:typeList(r,specialAvailable(group,i)),choiceLabel:typeLabel};
     }
     if(k==='radius'&&newShape(r))return {value:'',display:'—',readOnly:true};
     const options:Record<string,string[]>={interaction:['transmit','reflect'],opticalRole:['surface','slit','sample'],apertureShape:['circular','elliptical','rectangular','square']};
@@ -254,7 +264,10 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
             if (!draft[r] || surfaceIdentity(draft[r])!==identities[r] || faceType(draft[r])!==initial)
               throw Error(uiText('The configuration changed. Select the surface again.'));
             editFace(owner,config,r,value);
-          })) selectRow(identities,r);
+          })) {
+            selectRow(identities,r);
+            if(diffractionChoice(value))openOptics('relief',r);
+          }
         });
         return;
       }

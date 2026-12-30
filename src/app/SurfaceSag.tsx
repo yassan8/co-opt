@@ -13,6 +13,9 @@ import { runSurfaceWorker } from '../analysis/surface-worker-client.mjs';
 import { executionReport, type Engine } from '../shared/execution';
 import { ExecutionDetails } from './ExecutionPanel';
 import { paintMap, section, type SagGrid, type ClearAperture } from './sag-plot';
+import {ReliefSection} from './physical/ReliefPanel';
+import type {OpticsTarget} from './physical/tools';
+import './physical/physical.css';
 import './surface-sag.css';
 
 const divisions=[0,0.25,0.5,0.75,1];
@@ -167,12 +170,12 @@ function useSag(request:Request|null) {
   return response?.request===request?response:null;
 }
 
-export default function SurfaceSag() {
+export default function SurfaceSag({targetFace}:{targetFace?:OpticsTarget}={}) {
   const t=useLabel();
   const {context}=useSurfaceContext();
   const target=useLensTarget();
   const [size,resize]=useState(65);
-  const [table,showTable]=useState(false);
+  const [view,setView]=useState<'chart'|'table'|'relief'>('chart');
   const [saveError,setSaveError]=useState('');
   const {config,group}=context??{};
   const options=(group?.rows??[]).map((row,i)=>({row,i,id:surfaceIdentity(row)}))
@@ -181,7 +184,13 @@ export default function SurfaceSag() {
   // Enter advances the LDE to the next row. Keep the initial face by default
   // so committing a radius edit does not silently change the measurement.
   const [follow,setFollow]=useState(false);
-  const [fixed,setFixed]=useState(()=>selected?.id??options[0]?.id);
+  const [fixed,setFixed]=useState(()=>options.find(o=>o.i===targetFace?.index)?.id??selected?.id??options[0]?.id);
+  useEffect(()=>{
+    const choice=options.find(o=>o.i===targetFace?.index);
+    if(!choice)return;
+    setFixed(choice.id);setFollow(false);
+    setView(choice.row.physical?.diffraction?'relief':'chart');
+  },[targetFace]);
   const face=(follow?selected:options.find(f=>f.id===fixed))??options[0];
   const {request,error}=useMemo(()=>{
     if(!face)return {request:null};
@@ -227,11 +236,16 @@ export default function SurfaceSag() {
         </select>
       </label>
       <div className="sag-mode">
-        <button type="button" aria-pressed={!table} onClick={()=>showTable(false)}>{t('グラフ','Plots')}</button>
-        <button type="button" aria-pressed={table} onClick={()=>showTable(true)}>{t('断面データ','Sections')}</button>
+        <button type="button" aria-pressed={view==='chart'} onClick={()=>setView('chart')}>{t('グラフ','Plots')}</button>
+        <button type="button" aria-pressed={view==='table'} onClick={()=>setView('table')}>{t('断面データ','Sections')}</button>
+        <button type="button" aria-pressed={view==='relief'} onClick={()=>setView('relief')}>{t('任意断面・段差','Section / relief')}</button>
       </div>
-      <button type="button" disabled={!g} onClick={save}>{t('全格子CSV','Grid CSV')}</button>
+      <button type="button" disabled={!g||view==='relief'} onClick={save}>{t('全格子CSV','Grid CSV')}</button>
     </div>
+    {view==='relief'&&group&&config&&face?<div className="po-workspace po-sag">
+      <ReliefSection key={face.id} source={{config,rows:group.rows}} index={face.i}/>
+    </div>:<>
+    {face?.row.physical?.diffraction&&<p>{t('格子とCSVは基底面のSAGです。回折構造を含めるには「任意断面・段差」を選択してください。','The grid and CSV describe the base. Choose Section / relief to include diffraction steps.')}</p>}
     <ExecutionDetails report={report}/>
     {saveError&&<p role="alert">{saveError}</p>}
     {message?<p role="alert">{message}</p>:!face?
@@ -244,10 +258,11 @@ export default function SurfaceSag() {
         <span>{t('有効点','Valid')} {g.validCount}</span>
       </div>
       {!!g.invalidIndices.length&&<p role="alert">{t('開口内で計算できない点','Undefined inside aperture')} {g.invalidIndices.length} · {g.firstIssue?.code} {g.firstIssue?.xyMm?.join(', ')} mm</p>}
-      {table?<Sections grid={g}/>:<div className="sag-plots" key={g.surfaceId+'-'+size}>
+      {view==='table'?<Sections grid={g}/>:<div className="sag-plots" key={g.surfaceId+'-'+size}>
         <HeightMap grid={g} aperture={request!.aperture}/>
         <div className="sag-traces"><Trace grid={g} axis="X"/><Trace grid={g} axis="Y"/></div>
       </div>}
+    </>}
     </>}
   </div>;
 }

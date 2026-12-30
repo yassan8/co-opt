@@ -1,0 +1,101 @@
+<h1>Surface settings and physical optics analysis</h1>
+<p>In the navigator, open the editors under Workspace and the result windows under Analysis → Optics and detection. The Analysis menu also opens each window independently.</p>
+<table>
+<thead><tr><th>Design quantity</th><th>Editor</th><th>Check the result in</th></tr></thead>
+<tbody>
+<tr><td>Wavelengths, weights, position and beam</td><td>Source spectrum, Source placement</td><td>Detector map, Physical optics propagation</td></tr>
+<tr><td>Barrel, baffles and housing reflections</td><td>co-light · Stray light</td><td>Irradiance, power budget and spectrum</td></tr>
+<tr><td>Detector size, pose and pixel response</td><td>Sensor settings</td><td>Detector map</td></tr>
+<tr><td>Installed stack</td><td>Coating assignment</td><td>Coating response</td></tr>
+<tr><td>Incident polarization and optical plates</td><td>Source placement, Surface polarization</td><td>Polarization analysis</td></tr>
+<tr><td>Kinoform or linear grating</td><td>Diffraction settings</td><td>Diffraction efficiency, Surface sag</td></tr>
+</tbody>
+</table>
+<p>Choose <strong>Apply to design</strong> in each editor. Each change can be undone independently. Save the design as JSON after applying the changes.</p>
+<h2 id="co-light">Compare the optical barrel and baffles</h2>
+<p><a href="https://yassan8.github.io/co-light/" target="_blank" rel="noreferrer">Standalone co-light</a> starts with LED Collimator.json and an example tapered barrel. Choose File → Open… and edit Barrel and baffles. Select a row in Collection efficiency to change Ray paths. Irradiance uses one scale across cases. Choose Optimize to search for one black baffle. File → Save design JSON exports a copy. Edit the source and sensor in co-opt.</p>
+<h3>Review a housing in a separate tab</h3>
+<ol><li>In co-opt on the Web, choose Analysis → co-light · Stray light → Open in co-light. The new tab receives the active optical configuration, emitter, sensor and housing.</li>
+<li>Adjust dimensions and reflectance, choose Compare, then Return to co-opt in the top right.</li>
+<li>In the original tab, review the new trace and choose Apply to design. Only the housing changes. Choose Undo to revert.</li></ol>
+<p>Changing the original design or draft closes the link. Open the study again from co-opt. Save study JSON keeps one resolved configuration for recalculation. Save the full design from co-opt. Use JSON files to exchange designs when opening co-light independently.</p>
+<p>Open the navigator with the upper-left arrow and pin it to reserve space. Window → Reset layout restores the four panes. Settings shares language, dark mode and colour maps with co-opt on the same site.</p>
+<p>In co-opt, open LED Collimator.json. From Analysis, choose co-light · Stray light. Straight and Tapered load example dimensions in mm from the last vertex. Reflectance is a percentage of incident power. Diffuse share is a percentage of reflected power. Source placement also accepts an axisymmetric intensity table in order of increasing angle.</p>
+<p>Compare the open path with the barrel alone and the barrel with baffles. Efficiency uses all emitted power as the denominator. Direct efficiency counts only rays that reach the sensor without a housing interaction. Stray share uses total received power as its denominator. Select a row and use r–Z or Baffle detail to see wall crossings. This analysis counts housing reflections and scatter. Lens ghosts and light returning through the lenses are outside its scope.</p>
+<p>The scan tries one black plate in the empty barrel. Replace &amp; trace substitutes one candidate for all trial baffles. Increase the verification ray count to confirm the result without changing the saved source. Apply to design, then save the JSON. The housing is specific to this configuration and is evaluated only in co-light.</p>
+<h2 id="stack">Assign a three-layer antireflection coating</h2>
+<ol>
+<li>Open <code>Multilayer AR Lens.json</code> from the File menu samples. Click the coating cell of surface S1 in the lens data editor, or open Coating assignment for S1 from the extended data editor.</li>
+<li>Read the index <i>n</i>, extinction coefficient <i>k</i>, physical thickness <i>d</i> and variable range in incident order. In Coating response, check the unpolarized reflectance at normal incidence. It is about 0.0628% at 550 nm.</li>
+<li>To apply the same deposition sequence on the rear face, select S2 in Coating assignment, copy from S1 and choose Reverse stack before applying. Rays approach S2 from within the glass.</li>
+</ol>
+<figure>
+<img src="../images/en-physical-film-1963c7d1267c.png" loading="lazy" alt="Coating assignment with three layers and their thickness limits">
+<figcaption>In incident order the layers on S1 are 95, 127 and 75 nm thick. A separate switch enables the variable thicknesses for joint optimization.</figcaption>
+</figure>
+<p>Use Save CSV and Load CSV to exchange layer tables. The first four columns are <code>layer,n,k,d_nm</code>. Export once to see the optional bounds and dispersion columns. Check the incident medium and substrate at the destination.</p>
+<p><code>Dielectric Mirror 12 Layers.json</code> models a reflector. Transmitted rays use the surrounding media in the prescription. For a mirror, specify <i>n</i> and <i>k</i> of the semi-infinite backing separately. Six high/low pairs reflect about 98.66% at 550 nm and normal incidence. Set Abscissa to Incidence to compare the two polarizations.</p>
+<h2 id="co-film">Design in co-film and test the coating on the lens</h2>
+<p>Design the coating and evaluate manufacturing tolerances in co-film. Use co-opt to check its effect on the lens. You may start with a bare surface.</p>
+<ol>
+<li>Select a surface in Coating assignment and choose Design in co-film / Export JSON. Check the substrate wavelength interval, sample count, incidence and layer order.</li>
+<li>Open co-film sends just this coating and the surrounding media to a new tab. Set your own coating targets in co-film. The initial target is a placeholder.</li>
+<li>After design, turn off the rear-surface contribution and choose S1 · Return to co-opt. The button identifies the connected surface. Review the comparison in the original tab.</li>
+<li>Compare reflectance and transmittance at the same wavelength and angle, then check the peak reflectance discrepancy. Comparison CSV includes both polarizations and phase differences. Transmitting surfaces keep their original glass. Reflectors take the returned substrate data.</li>
+<li>Check the destination, choose Replace coating or Import, then Apply to design. Switching surfaces closes the old connection. Start a new exchange on the desired surface.</li>
+</ol>
+<figure>
+<img src="../images/en-physical-transfer-6faa08592ed0.png" loading="lazy" alt="Comparison of S1 and the reference stack at 501 samples">
+<figcaption>The three layers were sent back unchanged. The comparison is available before applying the coating.</figcaption>
+</figure>
+<p><strong>File exchange.</strong> Direct transfer requires compatible apps on the same origin. For standalone HTML, another server or Desktop, use Save JSON. In co-film export the co-opt JSON from the File menu and read it with Load JSON in co-opt. Keep the authoring project in co-film as well.</p>
+<p><strong>Rear surfaces.</strong> Design rear face from outside reverses both the surrounding media and the layer order. Angles then refer to incidence outside the lens. Check Reverse for back face on import. A constant ambient index is required in co-film. A cemented interface with dispersion on both sides cannot be exported across that band.</p>
+<p><strong>Wavelength coverage.</strong> Use the overlapping interval of all dispersion tables. Without a table the layer has constant <i>n</i> and <i>k</i>. Even when a reference spectrum agrees, rays meet a curved lens at different angles. Check critical wavelengths, the full band and the delivered optical power separately.</p>
+<h2 id="map">Compare wavelengths and angles</h2>
+<p>In Coating response set Abscissa to Wavelength × angle. Look for shifting band edges and differences between s and p. Click a point for a double-precision reading. The map supports up to 65,536 cells. It falls back to CPU evaluation for absorption, near-critical incidence or a failed precision check.</p>
+<figure>
+<img src="../images/en-physical-band-9072cfa9907a.png" loading="lazy" alt="P-polarized reflectance of a twelve-layer mirror versus wavelength and angle with a reading at 25 degrees">
+<figcaption>Use the map to locate spectral changes, then inspect the numeric reading at the chosen point.</figcaption>
+</figure>
+<h2 id="pol">Follow polarization through each surface</h2>
+<p>Load <code>Polarizers and Quarter Wave Plate.json</code>. Check incident polarization in Source placement. In Surface polarization, inspect the axis, principal intensity transmissions and phase retardance. In Polarization analysis, click Trace and switch wavelengths to compare incidence angle, s/p powers, Stokes values and the ellipse. The probe has unit incident intensity. Sensor totals sum all collected rays and wavelengths.</p>
+<p>The time convention is <span class="math inline">\(e^{-i\omega t}\)</span> with <span class="math inline">\(V=2\,\mathrm{Im}(E_x^*E_y)\)</span>. Compare reflected phases using the same local s/p axes. A coherency matrix represents partially polarized light. Layers are smooth and isotropic. Polarizers and retarders act as thin elements.</p>
+<h2 id="doe">Examine phase steps on a lens or a linear grating</h2>
+<p>Choose the diffractive lens or linear grating in the surface type column. The underlying lens retains its curvature. From the extended data editor open Diffraction settings to set the relief, design wavelength and traced order.</p>
+<p>Open Diffraction efficiency in <code>Kinoform 8 Levels.json</code>. A 1.1 µm full ramp, OPD per height of 0.5 and 8 levels give about 94.96% in order +1 at 550 nm. The highest step is 7/8 of the ramp, or 0.9625 µm. Set levels to 0 for a continuous ramp.</p>
+<figure>
+<img src="../images/en-physical-orders-4cb5027740a8.png" loading="lazy" alt="Order efficiencies, phases and direction cosines for an eight-level kinoform">
+<figcaption>The table highlights the traced order. Coatings and clipping affect the power that reaches the sensor.</figcaption>
+</figure>
+<figure>
+<img src="../images/en-physical-sag-e221921c5e05.png" loading="lazy" alt="Base and combined profiles of an eight-level kinoform">
+<figcaption>In Surface sag choose Section / relief for the combined profile. Its CSV retains physical units. The grid and its CSV describe only the base surface.</figcaption>
+</figure>
+<p>In <code>Linear Grating Spectrum.json</code> use 4 periods in Surface sag. In Diffraction efficiency click Trace probe and switch traced wavelengths. Use the angle for magnitude relative to the normal and the direction cosines for orientation. This is a scalar thin-phase model. For periods close to a wavelength or polarization-sensitive grooves, see the scope of the separate <a href="gratings.html">electromagnetic grating model</a>.</p>
+<p>Use Extended data to define a multi-zone aspheric base. Layout options let you magnify base sag and diffractive relief for display. The section CSV and the ray trace retain the physical dimensions.</p>
+<h2 id="sensor">Evaluate illumination and projected patterns</h2>
+<p>Use Duplicate in Source placement and Sensor settings to name and save multiple sets. Apply one source and one sensor to the design. Detector map, Polarization analysis and Physical optics propagation let you try a different pair locally. An asterisk marks the active design choice. These selections leave optimization conditions unchanged. Multiple sources are evaluated separately.</p>
+<p>In Source placement enable Draw emitter rays and sensor in optical layout and click Apply to design. Representative rays and the green outline of the active sensor appear in the layout. Display sampling leaves the numerical integration unchanged.</p>
+<p>Pupil imaging uses the prescribed field and pupil. Illumination uses the source extent and angular distribution. Projection launches rays from each pattern point toward a disk in the first vertex plane. Power is relative to the specified incoming bundle.</p>
+<ul>
+<li>In <code>LED Collimator.json</code>, open Detector map and choose Trace and show detector map. Then compare minimum to mean irradiance and the coefficient of variation (standard deviation divided by mean) inside the white frame. Empty cells count. Hold the bin count fixed and increase the ray count until the results stabilize.</li>
+<li>For <code>Pattern Projection.json</code>, check that all 15 points of the 5 by 3 grid reach the detector. Compare width, maximum distortion, RMS radius per point and MTF. Distortion is the centroid residual after an affine fit as a percentage of the projected half-diagonal. The RMS over the entire sensor also includes the separation of the points.</li>
+</ul>
+<figure>
+<img src="../images/en-physical-receiver-8d0be07bb77c.png" loading="lazy" alt="Detector map of 15 spots with projected centroid coordinates, RMS and MTF">
+<figcaption>Projected width is about 9.92 mm. The frame defines the region used for uniformity. Point detection uses the full sensor.</figcaption>
+</figure>
+<p>Sensor settings sets active dimensions and pixels, position, tilt, acceptance, exposure, spectral QE, read noise, full well, gain and ADC. Bins are analysis cells. Electrons and DN are averages per physical pixel in each cell. Saturation is a fraction of cells. SNR is a prediction from the noise model. Refine the bins if a spot occupies a single cell.</p>
+<h2 id="wave">Move the observation plane in Physical optics propagation</h2>
+<p>Propagation covers the final segment from the last optical surface to the observation plane. Δz is measured from the configured sensor position. This calculation does not propagate a sampled field between all lens surfaces.</p>
+<p>Choose Physical optics propagation and click Calculate propagation in <code>Gaussian Laser Focus.json</code>. A 0.8 mm full 1/e² intensity width at 550 nm and 100 mm focal length gives a FWHM of about 52 µm. The collimated Gaussian input is truncated at 2.5 times its 1/e² radius. In Projection, choose a point counting from 1 at top left in row order. The center of the 5 by 3 grid is point 8.</p>
+<p>The calculation sums complex amplitudes for one object point at each wavelength, then adds intensities across wavelengths. This relative map has its own normalization. Read absolute mW or W/m² in Detector map. Enlarge the window for high edge intensity and refine the grid if too few samples span the peak. Increase the ray count and check FWHM and MTF again. The model omits high-NA vector diffraction, scattering and interference between different object points.</p>
+<p>Inspect Computation and the per-wavelength record for the backend and accuracy check. GPU requests fall back to double-precision CPU integration if the device is unavailable or the check fails.</p>
+<h2 id="fit">Optimize the lens and its coatings together</h2>
+<p>Import variable layers from co-film. In Coating assignment enable V thicknesses under Optimize with lens. Enable plate axes and relief variables in their own editors. Apply to design, add merit operands and run the optimizer. For example, keep focal length fixed while improving reflectance on S1 and collected power.</p>
+<p>Geometric spots can use the fast path with coatings and polarizers installed. Operands that depend on polarization or flux use physical tracing automatically. Diffractive changes in direction remain active for geometric tracing.</p>
+<ul>
+<li><code>FILM_R</code>, <code>FILM_RS</code> and <code>FILM_TP</code> take a wavelength in nm, local incidence in degrees and surface number. <code>DOE_EFF</code> and <code>DOE_ANGLE</code> also take local X and Y in mm. A blank wavelength uses the primary line.</li>
+<li><code>POL_DOP</code>, <code>RX_EFF</code>, <code>RX_UNIF</code> and <code>RX_CV</code> aggregate received rays. A blank wavelength uses the saved source spectrum. <code>PROJ_RMS</code> gives the largest per-point RMS radius in µm. Missing points invalidate the projection metrics.</li>
+<li><code>WAVE_FWHM_X</code> and <code>WAVE_MTF_Y</code> use the saved wave window. Parameter 2 selects a field in pupil mode, a point in projection or stays blank for collimated beams. <code>RX_MTF_X</code> uses geometric ray positions and pixel aperture. <code>WAVE_MTF_X</code> samples the diffraction image before pixel integration.</li>
+</ul>

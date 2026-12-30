@@ -1,0 +1,279 @@
+{
+  "kind": "co-opt.surface-project",
+  "version": 1,
+  "readerRequirements": {
+    "surface": 1
+  },
+  "project": {
+    "source": [
+      {
+        "id": 1,
+        "wavelength": 0.55,
+        "weight": 1,
+        "primary": "Primary Wavelength",
+        "angle": 0
+      }
+    ],
+    "object": [
+      {
+        "id": 1,
+        "enabled": true,
+        "position": "Angle",
+        "xHeightAngle": 0,
+        "yHeightAngle": 0,
+        "angle": 0
+      }
+    ],
+    "systemData": {
+      "referenceFocalLength": "",
+      "paraxialWorkingFNumber": 50,
+      "entrancePupilDiameterMm": 2
+    },
+    "meritFunction": [],
+    "systemRequirements": [
+      {
+        "id": 1,
+        "operand": "DOE_EFF",
+        "configId": "1",
+        "enabled": true,
+        "fieldScope": "DEFAULT",
+        "wavelengthScope": "PRIMARY",
+        "param1": "",
+        "param2": "0",
+        "param3": "1",
+        "param4": "",
+        "param5": "",
+        "sqpRole": "objective",
+        "op": ">=",
+        "target": 0.94,
+        "tol": 0,
+        "weight": 1,
+        "rationale": "8段の一次回折効率",
+        "current": null,
+        "status": "Pending"
+      },
+      {
+        "id": 2,
+        "operand": "WAVE_FWHM_X",
+        "configId": "1",
+        "enabled": true,
+        "fieldScope": "DEFAULT",
+        "wavelengthScope": "PRIMARY",
+        "param1": "",
+        "param2": "",
+        "param3": "",
+        "param4": "",
+        "param5": "",
+        "sqpRole": "objective",
+        "op": "<=",
+        "target": 30,
+        "tol": 0,
+        "weight": 1,
+        "rationale": "回折像の半値全幅 X (µm)",
+        "current": null,
+        "status": "Pending"
+      },
+      {
+        "id": 3,
+        "operand": "WAVE_FWHM_Y",
+        "configId": "1",
+        "enabled": true,
+        "fieldScope": "DEFAULT",
+        "wavelengthScope": "PRIMARY",
+        "param1": "",
+        "param2": "",
+        "param3": "",
+        "param4": "",
+        "param5": "",
+        "sqpRole": "objective",
+        "op": "<=",
+        "target": 30,
+        "tol": 0,
+        "weight": 1,
+        "rationale": "回折像の半値全幅 Y (µm)",
+        "current": null,
+        "status": "Pending"
+      }
+    ],
+    "configurations": {
+      "activeConfigId": 1,
+      "configurations": [
+        {
+          "id": 1,
+          "name": "Kinoform 8 Levels",
+          "schemaVersion": "0.1",
+          "object": [
+            {
+              "id": 1,
+              "enabled": true,
+              "position": "Angle",
+              "xHeightAngle": 0,
+              "yHeightAngle": 0,
+              "angle": 0
+            }
+          ],
+          "systemData": {
+            "referenceFocalLength": "",
+            "paraxialWorkingFNumber": 50,
+            "entrancePupilDiameterMm": 2
+          },
+          "meritFunction": [],
+          "opticalSurfaces": [],
+          "opticalSubsystems": [
+            {
+              "id": "sequential",
+              "name": "Kinoform 8 Levels",
+              "source": "rows",
+              "pathId": "main",
+              "visible": true,
+              "positionMm": [
+                0,
+                0,
+                0
+              ],
+              "rotationDeg": [
+                0,
+                0,
+                0
+              ],
+              "rows": [
+                {
+                  "id": 0,
+                  "configurationSurfaceId": "kino-s0",
+                  "object type": "Object",
+                  "surfType": "Spherical",
+                  "apertureShape": "Circular",
+                  "conic": 0,
+                  "radius": "INF",
+                  "material": "AIR",
+                  "thickness": "INF",
+                  "semidia": 4
+                },
+                {
+                  "id": 1,
+                  "configurationSurfaceId": "kino-s1",
+                  "object type": "Stop",
+                  "surfType": "Spherical",
+                  "apertureShape": "Circular",
+                  "conic": 0,
+                  "radius": "INF",
+                  "material": "AIR",
+                  "thickness": 100,
+                  "semidia": 1,
+                  "physical": {
+                    "diffraction": {
+                      "kind": "kinoform",
+                      "levels": 8,
+                      "order": 1,
+                      "designNm": 550,
+                      "depthUm": 1.1,
+                      "deltaN": 0.5,
+                      "focalMm": 100,
+                      "densityLpMm": 80,
+                      "a4": 0,
+                      "axisDeg": 0
+                    }
+                  }
+                },
+                {
+                  "id": 2,
+                  "configurationSurfaceId": "kino-s2",
+                  "object type": "Image",
+                  "surfType": "Spherical",
+                  "apertureShape": "Circular",
+                  "conic": 0,
+                  "radius": "INF",
+                  "material": "AIR",
+                  "thickness": 0,
+                  "semidia": 10
+                }
+              ]
+            }
+          ],
+          "designConnections": [],
+          "metadata": {
+            "locked": false
+          },
+          "sourceSets": [
+            {
+              "id": "source-default",
+              "label": "Default source",
+              "rows": [
+                {
+                  "id": 1,
+                  "wavelength": 0.55,
+                  "weight": 1,
+                  "primary": "Primary Wavelength",
+                  "angle": 0
+                }
+              ]
+            }
+          ],
+          "fieldSets": [
+            {
+              "id": "field-default",
+              "label": "Default field",
+              "rows": [
+                {
+                  "id": 1,
+                  "enabled": true,
+                  "position": "Angle",
+                  "xHeightAngle": 0,
+                  "yHeightAngle": 0,
+                  "angle": 0
+                }
+              ]
+            }
+          ],
+          "lensSectionInputs": [],
+          "portRoutes": [],
+          "routeSets": [],
+          "physicalOptics": {
+            "version": 1,
+            "spectralMode": "primary",
+            "fieldNumber": 1,
+            "probe": [
+              0,
+              0
+            ],
+            "emitter": {
+              "mode": "pupil",
+              "stokes": [
+                1,
+                0,
+                0,
+                0
+              ],
+              "powerMw": 0.00001,
+              "samples": 4096
+            },
+            "sensor": {
+              "widthMm": 0.4,
+              "heightMm": 0.3,
+              "binsX": 64,
+              "binsY": 48,
+              "pixelsX": 1280,
+              "pixelsY": 960,
+              "qe": 0.62,
+              "fullWellE": 36000,
+              "gainDnE": 0.1,
+              "readNoiseE": 1.8,
+              "exposureMs": 0.1,
+              "roi": 0.7
+            },
+            "includeWave": true,
+            "waveMap": {
+              "grid": 65,
+              "widthUm": 134.16,
+              "heightUm": 134.16,
+              "engine": "auto",
+              "center": "probe"
+            }
+          }
+        }
+      ],
+      "optimizationRules": [],
+      "toleranceStudies": []
+    }
+  }
+}

@@ -1,10 +1,10 @@
 import {useRef, useState, type PointerEvent} from 'react';
 import {uiText} from '../shared/ui-language';
 
-const key = 'coopt.workspace.navigatorPosition';
+const defaultKey = 'coopt.workspace.navigatorPosition';
 type Point = { x: number; y: number };
 
-function readPosition(): Point | undefined {
+function readPosition(key:string): Point | undefined {
   try {
     const value = JSON.parse(localStorage.getItem(key) || 'null');
     if (Number.isFinite(value?.x) && Number.isFinite(value?.y)) return value;
@@ -12,8 +12,8 @@ function readPosition(): Point | undefined {
 }
 
 // Moving the handle must not start a window drag or activate the navigator.
-export function NavigatorButton({collapsed,toggle}:{collapsed:boolean;toggle:()=>void}) {
-  const [position, setPosition] = useState(readPosition);
+export function NavigatorButton({collapsed,toggle,storageKey:key=defaultKey}:{collapsed:boolean;toggle:()=>void;storageKey?:string}) {
+  const [position, setPosition] = useState(()=>readPosition(key));
   const drag = useRef<{id:number; x:number; y:number; start:Point; last?:Point} | null>(null);
   const moved = useRef(false);
   const label = uiText(collapsed ? 'Open navigator' : 'Collapse navigator');

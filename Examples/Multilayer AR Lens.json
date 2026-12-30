@@ -1,0 +1,457 @@
+{
+  "source": [
+    {
+      "id": 1,
+      "wavelength": 0.45,
+      "weight": 1,
+      "primary": "",
+      "angle": 0
+    },
+    {
+      "id": 2,
+      "wavelength": 0.5,
+      "weight": 1,
+      "primary": "",
+      "angle": 0
+    },
+    {
+      "id": 3,
+      "wavelength": 0.55,
+      "weight": 1,
+      "primary": "Primary Wavelength",
+      "angle": 0
+    },
+    {
+      "id": 4,
+      "wavelength": 0.6,
+      "weight": 1,
+      "primary": "",
+      "angle": 0
+    },
+    {
+      "id": 5,
+      "wavelength": 0.65,
+      "weight": 1,
+      "primary": "",
+      "angle": 0
+    }
+  ],
+  "object": [
+    {
+      "id": 1,
+      "enabled": true,
+      "position": "Angle",
+      "xHeightAngle": 0,
+      "yHeightAngle": 0,
+      "angle": 0
+    },
+    {
+      "id": 2,
+      "enabled": true,
+      "position": "Angle",
+      "xHeightAngle": 0,
+      "yHeightAngle": 4,
+      "angle": 0
+    }
+  ],
+  "systemData": {
+    "referenceFocalLength": "",
+    "paraxialWorkingFNumber": 5,
+    "entrancePupilDiameterMm": 10
+  },
+  "meritFunction": [],
+  "systemRequirements": [
+    {
+      "id": 1,
+      "operand": "FILM_R",
+      "configId": "1",
+      "enabled": true,
+      "fieldScope": "DEFAULT",
+      "wavelengthScope": "PRIMARY",
+      "param1": "450",
+      "param2": "0",
+      "param3": "1",
+      "param4": "",
+      "param5": "",
+      "sqpRole": "objective",
+      "op": "<=",
+      "target": 0.02,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "S1 無偏光・垂直入射、反射率2%以下",
+      "current": null,
+      "status": "Pending"
+    },
+    {
+      "id": 2,
+      "operand": "FILM_R",
+      "configId": "1",
+      "enabled": true,
+      "fieldScope": "DEFAULT",
+      "wavelengthScope": "PRIMARY",
+      "param1": "550",
+      "param2": "0",
+      "param3": "1",
+      "param4": "",
+      "param5": "",
+      "sqpRole": "objective",
+      "op": "<=",
+      "target": 0.02,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "S1 無偏光・垂直入射、反射率2%以下",
+      "current": null,
+      "status": "Pending"
+    },
+    {
+      "id": 3,
+      "operand": "FILM_R",
+      "configId": "1",
+      "enabled": true,
+      "fieldScope": "DEFAULT",
+      "wavelengthScope": "PRIMARY",
+      "param1": "650",
+      "param2": "0",
+      "param3": "1",
+      "param4": "",
+      "param5": "",
+      "sqpRole": "objective",
+      "op": "<=",
+      "target": 0.02,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "S1 無偏光・垂直入射、反射率2%以下",
+      "current": null,
+      "status": "Pending"
+    },
+    {
+      "id": 4,
+      "operand": "RX_EFF",
+      "configId": "1",
+      "enabled": true,
+      "fieldScope": "DEFAULT",
+      "wavelengthScope": "PRIMARY",
+      "param1": "",
+      "param2": "",
+      "param3": "",
+      "param4": "",
+      "param5": "",
+      "sqpRole": "objective",
+      "op": ">=",
+      "target": 0.95,
+      "tol": 0,
+      "weight": 1,
+      "rationale": "保存した5波長の受光効率",
+      "current": null,
+      "status": "Pending"
+    }
+  ],
+  "configurations": {
+    "activeConfigId": 1,
+    "configurations": [
+      {
+        "id": 1,
+        "name": "Multilayer AR Lens",
+        "schemaVersion": "0.1",
+        "object": [
+          {
+            "id": 1,
+            "enabled": true,
+            "position": "Angle",
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "angle": 0
+          },
+          {
+            "id": 2,
+            "enabled": true,
+            "position": "Angle",
+            "xHeightAngle": 0,
+            "yHeightAngle": 4,
+            "angle": 0
+          }
+        ],
+        "systemData": {
+          "referenceFocalLength": "",
+          "paraxialWorkingFNumber": 5,
+          "entrancePupilDiameterMm": 10
+        },
+        "meritFunction": [],
+        "opticalSurfaces": [],
+        "opticalSubsystems": [
+          {
+            "id": "sequential",
+            "name": "Multilayer AR Lens",
+            "source": "rows",
+            "pathId": "main",
+            "visible": true,
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ],
+            "rows": [
+              {
+                "id": 0,
+                "configurationSurfaceId": "coating-s0",
+                "object type": "Object",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": "INF",
+                "material": "AIR",
+                "thickness": "INF",
+                "semidia": 5
+              },
+              {
+                "id": 1,
+                "configurationSurfaceId": "coating-s1",
+                "object type": "Stop",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": 51.5,
+                "material": "N-BK7",
+                "thickness": 5,
+                "semidia": 5,
+                "physical": {
+                  "film": {
+                    "name": "3L AR 550",
+                    "layers": [
+                      {
+                        "name": "L",
+                        "n": 1.38,
+                        "k": 0,
+                        "thicknessNm": 95,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "H",
+                        "n": 2.08,
+                        "k": 0,
+                        "thicknessNm": 127,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      },
+                      {
+                        "name": "M",
+                        "n": 1.7,
+                        "k": 0,
+                        "thicknessNm": 75,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "id": 2,
+                "configurationSurfaceId": "coating-s2",
+                "object type": "",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": -51.5,
+                "material": "AIR",
+                "thickness": 48,
+                "semidia": 5.5,
+                "physical": {
+                  "film": {
+                    "name": "1L AR 550",
+                    "layers": [
+                      {
+                        "name": "L",
+                        "n": 1.38,
+                        "k": 0,
+                        "thicknessNm": 99.6376811594203,
+                        "variable": true,
+                        "minNm": 20,
+                        "maxNm": 300
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "id": 3,
+                "configurationSurfaceId": "coating-s3",
+                "object type": "Image",
+                "surfType": "Spherical",
+                "apertureShape": "Circular",
+                "conic": 0,
+                "radius": "INF",
+                "material": "AIR",
+                "thickness": 0,
+                "semidia": 10
+              }
+            ]
+          }
+        ],
+        "designConnections": [],
+        "metadata": {
+          "locked": false
+        },
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {
+                "id": 1,
+                "wavelength": 0.45,
+                "weight": 1,
+                "primary": "",
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "wavelength": 0.5,
+                "weight": 1,
+                "primary": "",
+                "angle": 0
+              },
+              {
+                "id": 3,
+                "wavelength": 0.55,
+                "weight": 1,
+                "primary": "Primary Wavelength",
+                "angle": 0
+              },
+              {
+                "id": 4,
+                "wavelength": 0.6,
+                "weight": 1,
+                "primary": "",
+                "angle": 0
+              },
+              {
+                "id": 5,
+                "wavelength": 0.65,
+                "weight": 1,
+                "primary": "",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "enabled": true,
+                "position": "Angle",
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "enabled": true,
+                "position": "Angle",
+                "xHeightAngle": 0,
+                "yHeightAngle": 4,
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "lensSectionInputs": [],
+        "portRoutes": [],
+        "routeSets": [],
+        "physicalOptics": {
+          "version": 1,
+          "spectralMode": "source",
+          "fieldNumber": 1,
+          "probe": [
+            0,
+            0.65
+          ],
+          "emitter": {
+            "mode": "pupil",
+            "stokes": [
+              1,
+              0,
+              0,
+              0
+            ],
+            "powerMw": 0.02,
+            "samples": 4096
+          },
+          "sensor": {
+            "widthMm": 12,
+            "heightMm": 9,
+            "binsX": 64,
+            "binsY": 48,
+            "pixelsX": 1280,
+            "pixelsY": 960,
+            "qe": 0.62,
+            "fullWellE": 36000,
+            "gainDnE": 0.1,
+            "readNoiseE": 1.8,
+            "exposureMs": 0.1,
+            "roi": 0.7
+          },
+          "filmDesign": {
+            "start": 410,
+            "end": 690,
+            "count": 141,
+            "angle": 0,
+            "iterations": 25,
+            "targets": [
+              {
+                "wavelengthNm": 450,
+                "angleDeg": 0,
+                "quantity": "r",
+                "target": 0,
+                "weight": 1
+              },
+              {
+                "wavelengthNm": 500,
+                "angleDeg": 0,
+                "quantity": "r",
+                "target": 0,
+                "weight": 1
+              },
+              {
+                "wavelengthNm": 550,
+                "angleDeg": 0,
+                "quantity": "r",
+                "target": 0,
+                "weight": 1
+              },
+              {
+                "wavelengthNm": 600,
+                "angleDeg": 0,
+                "quantity": "r",
+                "target": 0,
+                "weight": 1
+              },
+              {
+                "wavelengthNm": 650,
+                "angleDeg": 0,
+                "quantity": "r",
+                "target": 0,
+                "weight": 1
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "optimizationRules": [],
+    "toleranceStudies": []
+  }
+}

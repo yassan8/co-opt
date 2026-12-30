@@ -11,7 +11,8 @@ import { Command } from '../../core/undo-history';
 import { editConfigurationLensValue, invalidateLensRequirements, lensValue, lensValueState, resolveLensTarget, surfaceIdentity, type LensField, type LensScope, type LensTarget, type LensValue } from '../../data/configuration-lens-values';
 import { canAutoRadius, canControl, cellControl, resolvePickups, setCellControl, type CellControl } from '../../data/lens-cell-controls';
 import { opticalSubsystems, primaryPrescriptionRows, primaryTraceRows, scanInputSignature } from '../../data/optical-subsystems';
-import { loadSystemConfigurations, saveSystemConfigurations, type Configuration, type SystemConfiguration } from '../../data/table-configuration';
+import { editDrawing, type DrawingEdit } from '../../data/lens-drawings';
+import { loadSystemConfigurations, saveSystemConfigurations, updateLensDrawings, type Configuration, type SystemConfiguration } from '../../data/table-configuration';
 import { activateConfiguration } from '../../ui/configuration-handlers';
 import { saveTableData as saveRequirements } from '../../data/table-system-requirements';
 
@@ -34,6 +35,26 @@ export const currentLensTarget = () => target;
 let projectRevision=0;
 export const lensProjectRevision=()=>projectRevision;
 window.addEventListener('coopt:project-replaced',()=>{projectRevision++;selectLensTarget(null);});
+export function commitLensDrawing(id:Configuration['id'],ids:string[],edit:DrawingEdit,title:string) {
+  const revision=projectRevision;
+  const {previous,next}=updateLensDrawings(id,(cfg,activeId)=>{
+    const rows=primaryPrescriptionRows(cfg)?.map(surfaceIdentity)??[];
+    const first=rows.indexOf(ids[0]);
+    if(String(activeId)!==String(id)||first<0||ids.some((v,i)=>!v||rows[first+i]!==v||rows.lastIndexOf(v)!==first+i)){
+      throw Error('Check the selected lens. / 出図対象の面を確認してください。');
+    }
+    return editDrawing(cfg.lensDrawings,ids,edit);
+  });
+  const restore=(data:Configuration['lensDrawings'])=>{
+    if(revision!==projectRevision)throw Error('This drawing belongs to a previously opened project.');
+    updateLensDrawings(id,()=>data);
+  };
+  const command=new Command(title);
+  command.undo=()=>restore(previous);
+  command.execute=()=>restore(next);
+  window.undoHistory?.record(command);
+}
+
 export function useLensTarget() {
   return useSyncExternalStore(listener=>{listeners.add(listener);return ()=>{listeners.delete(listener);};},currentLensTarget,currentLensTarget);
 }

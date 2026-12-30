@@ -82,6 +82,10 @@
 .ld-fields { overflow:auto; border-right:1px solid var(--edge); padding:6px 8px; }
 .ld-fields label { display:grid; grid-template-columns:43% minmax(0,1fr); align-items:center; padding:2px 0; }
 .ld-fields summary { font-weight:600; padding:6px 0; margin:6px 0 1px; border-top:1px solid var(--edge); cursor:pointer; }
+.ld-fields .ld-asphere { margin:6px 0 0; padding-top:5px; border-top:1px solid var(--edge); }
+.ld-fields .ld-asphere label { display:flex; gap:5px; align-items:center; }
+.ld-asphere button { margin:3px 4px 2px 0; }
+.ld-asphere button[aria-pressed=true] { border-color:var(--ui-link,#0d5dbc); background:var(--strip); }
 .ld-fields p { color:var(--ui-dim,#53657a); }
 .ld-scroll { overflow:auto; background:var(--strip); padding:10px; }
 .ld-scroll svg { display:block; background:white; border:1px solid var(--edge); height:auto; }

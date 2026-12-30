@@ -1,7 +1,7 @@
 import {surfaceConditions,surfaceMemberConditions} from './operation-schema.mjs';
 import {ANALYSIS_API_VERSION,sha256Text,canonical,prescriptionIdentity} from './saved-design-wavefront.ts';
 import {surfaceSource,resolveSurfaceRequest,mergePupilRule} from './surface-model.mjs';
-import {isSurfaceModel,surfaceOperations} from './surface-contract.mjs';
+import {isSurfaceModel,surfaceOperations,physicalOperations} from './surface-contract.mjs';
 import {invokeSurface,serialize} from './surface-kernel.mjs';
 export {invokeSurface};
 
@@ -106,8 +106,14 @@ export async function runSavedSurface(model,conditions,identity={},signal,execut
     sha256Text(canonical(resolved)),
     identity.documentSha256??sha256Text(canonical(model))]);
   const {result,backend}=await execute(resolved,signal);
+  const physical=physicalOperations.includes(requested.op);
+  const accelerated=result?.waveMap?.engines?.some(e=>e.maxAuditError!=null);
+  const gpuMap=result?.angleMap?.engine?.maxAuditError!=null;
+  const precision=accelerated?'FP64 + audited FP32 field sum':gpuMap?'FP64 + audited FP32 film map':'FP64';
+  const units=physical?{length:'mm',angle:'deg',wavelength:'nm',thickness:'nm',relief:'µm',
+    power:'mW',irradiance:'W/m²',spot:'µm',frequency:'lp/mm',phase:'deg'}:
+    {length:'mm',angle:'rad',wavelength:'nm',spot:'µm',opd:'waves',...(requested.op==='zonePower'?{power:'D'}:{})};
   return {apiVersion:ANALYSIS_API_VERSION,model:{...identity,documentSha256,...source,
       id:'sha256:'+source.prescriptionSha256+'/configuration:'+source.configurationId},
-    conditions:{version:1,op:requested.op,requested,resolved,requestSha256,backend,precision:'FP64',
-      units:{length:'mm',angle:'rad',wavelength:'nm',spot:'µm',opd:'waves',...(requested.op==='zonePower'?{power:'D'}:{})}},result};
+    conditions:{version:1,op:requested.op,requested,resolved,requestSha256,backend,precision,units},result};
 }

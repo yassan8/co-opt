@@ -15,7 +15,7 @@ const metrics:Record<string,string>={
   slopeRms:'面の傾き RMS',normalAngleRms:'基準法線との差 RMS',sagMin:'最小サグ',sagMax:'最大サグ',
   departureMin:'最小高さ差',departureMax:'最大高さ差',maxSlope:'最大傾き',maxNormalAngle:'基準法線との差の最大値',
   maxAbsCurvature:'主曲率の最大絶対値',minAreaElement:'最小面積要素',centerThickness:'中心厚さ',
-  minimumThickness:'最小軸方向厚さ',maximumThickness:'最大軸方向厚さ',minimumRimThickness:'最小縁厚',maximumRimThickness:'最大縁厚',
+  minimumThickness:'最小軸方向厚さ',maximumThickness:'最大軸方向厚さ',minimumRimThickness:'最小コバ厚',maximumRimThickness:'最大コバ厚',
 };
 
 export async function saveOutput(data:Data,format:string) {

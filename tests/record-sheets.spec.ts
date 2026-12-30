@@ -20,7 +20,7 @@ async function edit(cell:Locator,value:string) {
 
 test('source and field sheets edit, drag and move complete records and save them in order',async({page})=>{
   await page.goto('./');
-  const source=await openEditor(page,'光源');
+  const source=await openEditor(page,'光源スペクトル');
   await edit(source.getByRole('gridcell',{name:'1 波長（µm）',exact:true}),'0.555123456');
   await source.getByRole('radio',{name:'1 基準波長',exact:true}).check();
   await source.getByRole('button',{name:'行を移動 1',exact:true}).dragTo(source.getByRole('row').nth(3),{targetPosition:{x:30,y:23}});
@@ -38,7 +38,7 @@ test('source and field sheets edit, drag and move complete records and save them
   await page.reload();
   await page.waitForFunction(()=>typeof (window as any).__loadAllDataObjectIntoApp==='function');
   await page.evaluate(data=>(window as any).__loadAllDataObjectIntoApp(data),saved);
-  const restored=await openEditor(page,'光源');
+  const restored=await openEditor(page,'光源スペクトル');
   await expect(restored.getByRole('gridcell',{name:'3 波長（µm）',exact:true})).toHaveText('0.555123456');
   await expect(restored.getByRole('radio',{name:'3 基準波長',exact:true})).toBeChecked();
   const restoredField=await openEditor(page,'視野');

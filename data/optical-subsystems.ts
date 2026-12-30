@@ -80,7 +80,7 @@ export function scanInputSignature(c?: Configuration) {
       return effective;
     }),
   }:optics);
-  return JSON.stringify([c.id,c.name,groups,connectedSubsystems(c),c.scanAirIndex,c.interferometerPrescription,c.importedSourceSpectrum,c.meridionalScanSettings]);
+  return JSON.stringify([c.id,c.name,groups,connectedSubsystems(c),c.scanAirIndex,c.interferometerPrescription,c.importedSourceSpectrum,c.meridionalScanSettings,c.physicalOptics]);
 }
 
 export function prescriptionConnections(groups: OpticalSubsystem[]): SubsystemConnection[] {

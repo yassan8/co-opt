@@ -2,7 +2,7 @@ import {getUiLanguage} from '../shared/ui-language';
 import {mapGradient,mapOptions,mapRamp,setMapPalette,type MapPalette} from '../shared/map-palette';
 import {useMapPalette} from '../shared/use-map-palette';
 
-export function MapPaletteField(){
+export function MapPaletteField({compact=false}:{compact?:boolean}={}){
   const value=useMapPalette();
   const ja=getUiLanguage()==='ja';
   return <div className="optical-palette">
@@ -15,6 +15,6 @@ export function MapPaletteField(){
       <i style={{background:mapGradient(mapRamp(value,'intensity'))}}/>
       {value==='auto'&&<i style={{background:mapGradient(mapRamp(value,'signed'))}}/>}
     </div>
-    <small>{ja?'自動では強度と正負で配色を分けます。PSFは「疑似カラー」で反映します。':'Automatic separates intensity and signed maps. For PSF select Pseudo color.'}</small>
+    {!compact&&<small>{ja?'自動では強度と正負で配色を分けます。PSFは「疑似カラー」で反映します。':'Automatic separates intensity and signed maps. For PSF select Pseudo color.'}</small>}
   </div>;
 }

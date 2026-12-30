@@ -730,25 +730,32 @@ function fitCameraToAssembly(group: THREE.Group): void {
 
 // The section buttons select an orientation. The viewport, visible layers,
 // rays and margins define one fit for buttons, double-clicks and redraws.
-export function fitVisibleLayout(section?: SectionAxis): void {
+export function fitVisibleLayout(section?: SectionAxis, surfaceIndex0?: number): void {
   const w = window as any;
   const scene: THREE.Scene = w.scene ?? w.getScene?.();
   const camera: THREE.Camera = w.camera ?? w.getCamera?.();
   if (!scene || !camera) return;
-  fitVisibleCamera(scene, section);
+  fitVisibleCamera(scene, section, surfaceIndex0);
   (w.renderer ?? w.getRenderer?.())?.render(scene, camera);
 }
 
-export function fitVisibleCamera(scene: THREE.Scene, section?: SectionAxis): void {
+export function fitVisibleCamera(scene: THREE.Scene, section?: SectionAxis, surfaceIndex0?: number): void {
   const w = window as any;
   const camera: THREE.Camera = w.camera ?? w.getCamera?.();
   if (!camera) return;
   const objects: THREE.Object3D[] = [];
   scene.traverseVisible(child => {
     if (!child.layers.test(camera.layers) || child.type.endsWith('Helper') || child.type === 'Sprite') return;
+    if (surfaceIndex0 !== undefined) {
+      // Profiles carry one-based renderer indices. Meshes carry the LDE row.
+      const d = child.userData;
+      const matches = (d.type === 'surfaceProfile' && d.surfaceIndex === surfaceIndex0 + 1) ||
+        (d.type === 'lensSurface' && d.surfaceIndex0 === surfaceIndex0);
+      if (!matches) return;
+    }
     if ((child as THREE.Mesh).geometry?.getAttribute('position')) objects.push(child);
   });
-  fitLayoutObjects(scene, objects, section);
+  fitLayoutObjects(scene, objects, section, surfaceIndex0 === undefined ? 1 : 1.2);
 }
 
 function fitOrthoFrame(camera: THREE.OrthographicCamera, size: THREE.Vector3, aspect: number) {
@@ -775,7 +782,7 @@ export function resizeFittedView(camera: THREE.OrthographicCamera, target: THREE
   return true;
 }
 
-function fitLayoutObjects(group: THREE.Object3D, fitObjects: THREE.Object3D[], section?: SectionAxis): void {
+function fitLayoutObjects(group: THREE.Object3D, fitObjects: THREE.Object3D[], section?: SectionAxis, margin = 1): void {
   const camera = (window as any).camera ?? (typeof (window as any).getCamera === 'function' ? (window as any).getCamera() : null);
   const controls = (window as any).controls ?? (typeof (window as any).getControls === 'function' ? (window as any).getControls() : null);
   const renderer = (window as any).renderer ?? (typeof (window as any).getRenderer === 'function' ? (window as any).getRenderer() : null);
@@ -830,7 +837,7 @@ function fitLayoutObjects(group: THREE.Object3D, fitObjects: THREE.Object3D[], s
       }
     });
     if (bounds.isEmpty()) return;
-    const size = bounds.getSize(new THREE.Vector3());
+    const size = bounds.getSize(new THREE.Vector3()).multiplyScalar(margin);
     const viewport = layoutViewportSize(renderer);
     const aspect = Math.max(1, viewport.x) / Math.max(1, viewport.y);
     const offset = bounds.getCenter(new THREE.Vector3()).setZ(0).applyQuaternion(ortho.quaternion);

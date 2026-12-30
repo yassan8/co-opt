@@ -1,3 +1,6 @@
+#[cfg(any(windows,target_os="macos"))]
+#[path="../../rust-shared/physical_gpu.rs"]
+mod physical_gpu;
 pub mod commands;
 mod kernel_transport;
 #[cfg(windows)]
@@ -27,6 +30,9 @@ fn configure_native_rayon_pool() {
 /// Reuse the production command registry in the desktop verification executable.
 pub fn desktop_builder() -> tauri::Builder<tauri::Wry> {
     configure_native_rayon_pool();
+    #[cfg(any(windows,target_os="macos"))]
+    physical_gpu::install();
+
     #[cfg(all(windows, any(feature = "cuda", feature = "cubecl-cuda")))]
     if co_opt_gpu::Engine::selected().is_some() {
         surface_origins::accelerator::install(|field, n| {

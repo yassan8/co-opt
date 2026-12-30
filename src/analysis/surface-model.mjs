@@ -1,12 +1,13 @@
 // Convert existing sequential rows only for an explicit surface-v1 request.
 // Saving or inspecting an old prescription never migrates its coefficients.
+import { fieldPosition } from '../../data/field-position.ts';
 import { primaryPrescriptionRows } from '../../data/optical-subsystems.ts';
 import { apertureHalfSize, lensApertureShape } from '../../data/lens-aperture.ts';
 import { coefficientOrder, higherTermsKey } from '../../optical/asphere-polynomial.ts';
 import { resolveQconScale } from '../../optical/qcon-basis.ts';
 import { selectDesignConfiguration } from './configurations.mjs';
 
-import {surfaceVersion,isSurfaceModel,defaultRule,surfaceKey,newShape,assertSurfaceReader,checkSurfaceRow,isStopRow,stopIndices,stopRadius} from './surface-contract.mjs';
+import {surfaceVersion,isSurfaceModel,physicalOperations,defaultRule,surfaceKey,newShape,assertSurfaceReader,checkSurfaceRow,isStopRow,stopIndices,stopRadius} from './surface-contract.mjs';
 
 function fail(id,msg) {throw new Error('Surface '+id+' / '+msg);}
 const number=(value,key,id)=>{
@@ -120,13 +121,13 @@ export function launch(config,rows,fieldIndex){
   if (!row||row.enabled===false) throw new Error('Choose a saved, enabled, 1-based field number');
   const x=num(row.xHeightAngle,'field X',fieldIndex),y=num(row.yHeightAngle,'field Y',fieldIndex);
   const d=rows[0].thickness;
-  const kind=String(row.position??'').toLowerCase().replaceAll(' ','');
-  if (kind==='imageheight'&&(infinity(d)||d==null||d==='')) return {kind:'imageHeight',xyMm:[x,y]};
-  if (kind==='angle'||kind==='fieldangle') {
+  const kind=fieldPosition(row.position);
+  if (kind==='ImageHeight'&&(infinity(d)||d==null||d==='')) return {kind:'imageHeight',xyMm:[x,y]};
+  if (kind==='Angle') {
     if (!infinity(d)&&Number(d)>0) throw new Error('Specify a finite object coordinate for this angle field');
     return {kind:'parallel',direction:[Math.tan(x*Math.PI/180),Math.tan(y*Math.PI/180),1]};
   }
-  if (kind==='objectheight'||kind==='height'){
+  if (kind==='Rectangle'){
     const z=number(d,'finite object distance',0);
     if (!(z>0)) throw new Error('Expected object before first vertex');
     return {kind:'object',objectMm:[x,y,-z]};
@@ -185,7 +186,7 @@ function action(r,id) {
       && /^(|AIR|STOP|STO|APERTURESTOP|NULL)$/i.test(String(r.material??'').trim())) return 'pass';
   return 'refract';
 }
-function isMirror(r) {
+export function isMirror(r) {
   return /^mirror$/i.test(String(r.material??'').trim()) || /^reflect(ion)?$/i.test(String(r.interaction??r.opticalRole??'').trim());
 }
 function gap(row,id) {
@@ -285,6 +286,14 @@ export function resolveRealRay({config,rows},conditions,getRefractiveIndex) {
 // performed by the shared Rust entry point, including during UI previews.
 export async function resolveSurfaceRequest(source,conditions) {
   const {config,raw,saved,rows}=source;
+  if ((conditions.coLight!=null||conditions.baffleScan!=null) && conditions.op!=='lightTrace') throw Error('Use lightTrace for coLight conditions');
+  if (physicalOperations.includes(conditions.op)) {
+    if (raw) return {...raw,...conditions,version:1};
+    if (conditions.op!=='physicalTrace' && conditions.op!=='lightTrace' && conditions.surfaceIndex==null && conditions.surfaceId==null)
+      return {version:1,...conditions};
+    const {getRefractiveIndex}=await import('../../raytracing/core/ray-paraxial.ts');
+    return resolvePhysicalRequest(source,conditions,getRefractiveIndex);
+  }
   if (conditions.op==='rayCoordinate'||conditions.op==='entrancePupilDiameter') {
     const allowed=['op','version','configurationId','wavelengthNm','gradient'];
     if (conditions.op==='rayCoordinate') allowed.push('fieldNumber','surfaceIndex','stopXY');
@@ -344,6 +353,13 @@ export async function resolveSurfaceRequest(source,conditions) {
   return resolveSequentialRequest(source,q,getRefractiveIndex);
 }
 
+// Variable selection belongs to the design, not to the optical transfer
+// function. All physical parameters, including live fitted values, pass through.
+function traceEffects(e){
+  if(!e?.fit)return e;
+  const {fit,...effects}=e;
+  return effects;
+}
 // In a synchronous merit evaluation the catalog and kernel are already
 // loaded. Resolve the live candidate rows through exactly the same adapter.
 export function resolveSequentialRequest({config,rows},q,getRefractiveIndex) {
@@ -364,7 +380,7 @@ export function resolveSequentialRequest({config,rows},q,getRefractiveIndex) {
     const interaction=action(r,surfaceId);
     return {surfaceId,shape:projectSurfaceShape(r,i),pose:placement(r,surfaceId),
       interaction,...(interaction==='refract'?{nOut:media[surfaceId]}:{}),gapMm:gap(r,surfaceId),
-      aperture:aperture(r,surfaceId),transmission:r.transmission,range:r.range};
+      aperture:aperture(r,surfaceId),transmission:r.transmission,range:r.range,physical:traceEffects(r.physical)};
   });
   if (q.op==='zonePower') {
     const request={...q,nIn:media.nIn,wavelengthNm,surfaces};
@@ -394,6 +410,104 @@ export function resolveSequentialRequest({config,rows},q,getRefractiveIndex) {
   if (q.detectorZMm!=null && !q.detectorPose) detectorPose.originMm[2]=q.detectorZMm;
   return {...q,nIn:media.nIn,wavelengthNm,surfaces,detectorPose};
 }
+// Adapter only. Indices are resolved against the live glass catalogue on
+// every candidate. No optical calculation lives in the UI or CLI.
+export function physicalFace(source,q) {
+  const {rows}=source;
+  const i=q.surfaceId!=null?rows.findIndex((r,i)=>surfaceKey(r,i)===q.surfaceId):q.surfaceIndex;
+  if (!Number.isInteger(i)||i<=0||i>=rows.length-1) throw Error('Choose an intermediate optical surface');
+  const row=rows[i];
+  return {i,row,id:surfaceKey(row,i)};
+}
+export function physicalIndices(source,i,nm,lookup) {
+  const {rows}=source;
+  const at=r=>number(lookup(r,nm/1000),'refractive index',r.id);
+  let nIn=at(rows[0]);
+  for(let j=1;j<i;j++) if (action(rows[j],surfaceKey(rows[j],j))==='refract') nIn=at(rows[j]);
+  const row=rows[i], interaction=action(row,surfaceKey(row,i));
+  return {nIn,nOut:interaction==='refract'?at(row):nIn,interaction};
+}
+export function physicalSpectrum(config,options={}) {
+  const source=config?.source??config?.sourceSets?.find(s=>s.id==='source-default')?.rows??config?.sourceSets?.[0]?.rows??[];
+  if (options.spectralMode==='source') {
+    const lines=source.filter(r=>r.enabled!==false).map(row=>({
+      wavelengthNm:1000*number(row.wavelength,'wavelength',row.id),weight:number(row.weight??1,'weight',row.id)
+    }));
+    if (!lines.some(r=>r.weight>0)||lines.some(r=>r.weight<0)) throw Error('The source spectrum has no positive power or includes negative weights');
+    return lines.filter(r=>r.weight>0);
+  }
+  const nm=options.spectralMode==='single'?options.wavelengthNm:primaryWavelengthNm(config);
+  if (!(nm>0))throw Error('Specify a wavelength (nm)');
+  return [{wavelengthNm:nm,weight:1}];
+}
+export function supportsWaveImage(e={}) {
+  return !e.mode||e.mode==='pupil'||e.mode==='projection'||
+    (e.angular==='parallel'&&['gaussian','disk','rectangle'].includes(e.profile));
+}
+
+export function resolvePhysicalRequest(source,conditions,lookup) {
+  const {config,rows}=source;
+  const {op}=conditions;
+  if (op!=='physicalTrace' && op!=='lightTrace') {
+    const {i,row}=physicalFace(source,conditions);
+    const fx=row.physical??{};
+    if(op==='physicalProfile') return {
+      ...surfaceSagRequest(row,i),diffraction:fx.diffraction,...conditions,op,version:1
+    };
+    if (op==='diffractionOrders') {
+      const wavelengthNm=conditions.wavelengthNm??primaryWavelengthNm(config);
+      return {version:1,diffraction:fx.diffraction,...physicalIndices(source,i,wavelengthNm,lookup),
+        ...conditions,wavelengthNm};
+    }
+    const film=conditions.film??fx.film??{layers:[]};
+    const samples=conditions.samples??physicalSpectrum(config,{spectralMode:'source'}).map(({wavelengthNm})=>({wavelengthNm}));
+    return {version:1,...conditions,film,samples:samples.map(line=>{
+      const {nIn,nOut,interaction}=physicalIndices(source,i,line.wavelengthNm,lookup);
+      if (interaction==='reflect' && !film.backing && line.nOut==null)
+        throw Error('Define a substrate for the reflective coating');
+      if(interaction==='reflect'&&film.backing&&line.nOut==null)return {nIn,...line};
+      return {nIn,nOut,kOut:0,...line};
+    })};
+  }
+  const settings=config.physicalOptics??{};
+  if(settings.version!=null&&settings.version!==1)throw Error('Unsupported physical optics settings version');
+  const emitter={...settings.emitter,...conditions.emitter};
+  const sensor={...settings.sensor,...conditions.sensor};
+  const pupil=!emitter.mode||emitter.mode==='pupil';
+  const sampleStop=pupil&&rows.some(isStopRow);
+  const rule={...defaultRule,domain:sampleStop?'stop':'entrance',...conditions.pupilRule};
+  const spectrum=conditions.spectrum??(conditions.wavelengthNm!=null?[{wavelengthNm:conditions.wavelengthNm}]:
+    physicalSpectrum(config,{...settings,...conditions}));
+  const fieldNumber=conditions.fieldNumber??settings.fieldNumber??1;
+  const waveMap=conditions.waveMap===undefined?
+    (supportsWaveImage(emitter)&&settings.includeWave?settings.waveMap??{}:undefined):conditions.waveMap;
+  const q={version:1,op,fieldNumber,spectrum,emitter,sensor,pupilRule:rule,
+    probe:conditions.probe??settings.probe??[0,0],summaryOnly:conditions.summaryOnly??false};
+  if(op==='lightTrace') {
+    if(conditions.waveMap!=null)throw Error('Use physicalTrace for wave propagation');
+    q.coLight=conditions.coLight??settings.coLight;
+    if(conditions.baffleScan!=null)q.baffleScan=conditions.baffleScan;
+    if(!q.coLight)throw Error('Specify coLight barrel and baffles in the model or conditions');
+  } else if(waveMap!=null)q.waveMap=waveMap;
+  if(conditions.validateOnly===true)q.validateOnly=true;
+  if(!pupil)q.field={kind:'parallel',direction:[0,0,1]};
+  for(const key of ['field','pupilPose','originZMm','detectorPose','detectorZMm','stopSurfaceId','stopCenterMm','pupilRadiusMm'])
+    if(conditions[key]!=null)q[key]=conditions[key];
+  if(rule.domain==='stop') {
+    const stop=rows.find((row,i)=>q.stopSurfaceId?surfaceKey(row,i)===q.stopSurfaceId:isStopRow(row));
+    if(!stop)throw Error('Physical stop not found');
+    q.stopCenterMm??=stop.apertureCenterMm??[0,0];
+  }else{
+    const first=Number(rows[1]?.__cooptActualSemidia??rows[1]?.semidia);
+    const entrance=Number(config.systemData?.entrancePupilDiameterMm)/2;
+    q.pupilRadiusMm??=settings.launchRadiusMm??(pupil&&entrance>0?entrance:first);
+    if(!(q.pupilRadiusMm>0&&Number.isFinite(q.pupilRadiusMm)))throw Error('Set the launch radius in mm');
+    if(!q.pupilPose) q.originZMm??=pupil?(settings.entranceZMm??-Math.max(10,2*q.pupilRadiusMm)):
+      -Math.max(10,2*q.pupilRadiusMm);
+  }
+  return resolveSequentialRequest(source,q,lookup);
+}
+
 function flatDetector(rows,override) {
   const last=rows.at(-1);
   if (newShape(rows[0])) fail(surfaceKey(rows[0],0),'UNSUPPORTED_SHAPE / Object surface');

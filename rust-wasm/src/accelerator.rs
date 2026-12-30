@@ -47,3 +47,26 @@ pub(crate) fn try_fft(
     LAST.with(|cell| cell.set(Some(backend)));
     Some((re, im))
 }
+/// Fixed wave-optics data contract, independent of the GUI and host API.
+/// The detector code validates several complex field values in FP64
+/// before accepting a GPU result. No host-supplied shader is executed.
+type WaveKernel = fn(&[f32], usize) -> Result<(Vec<f32>, String), String>;
+static WAVE_KERNEL: OnceLock<WaveKernel> = OnceLock::new();
+
+pub fn install_wave_provider(provider: WaveKernel) {
+    let _ = WAVE_KERNEL.set(provider);
+}
+
+pub(crate) fn wave(input: &[f32], pixels: usize) -> Result<(Vec<f32>, String), String> {
+    WAVE_KERNEL.get().ok_or("No GPU compute provider")?(input, pixels)
+}
+
+// Film maps have a distinct, fixed packet shape and four power outputs.
+// Only passive dielectric stacks away from critical incidence qualify.
+static FILM_KERNEL: OnceLock<WaveKernel> = OnceLock::new();
+pub fn install_film_provider(provider: WaveKernel) {
+    let _ = FILM_KERNEL.set(provider);
+}
+pub(crate) fn film(input: &[f32], cells: usize) -> Result<(Vec<f32>, String), String> {
+    FILM_KERNEL.get().ok_or("No GPU compute provider")?(input, cells)
+}

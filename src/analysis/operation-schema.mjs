@@ -35,9 +35,41 @@ export const mtfConditions = z.strictObject({
 const dict = z.record(z.string(),z.unknown());
 const vec2=z.tuple([z.number(),z.number()]);
 const pair=z.array(z.number()).max(4096);
+const reflectance=z.number().min(0).max(1);
+const housing=z.strictObject({
+  version:z.literal(1),
+  barrel:z.strictObject({startMm:z.number().nonnegative(),endMm:positive,entranceRadiusMm:positive,
+    exitRadiusMm:positive,reflectance,diffuseFraction:reflectance.optional()}),
+  baffles:z.array(z.strictObject({zMm:positive,radiusMm:z.number().nonnegative(),reflectance:reflectance.optional(),
+    diffuseFraction:reflectance.optional()})).max(16).optional(),
+  maxInteractions:z.int().min(1).max(64).optional(),minRelativePower:z.number().min(0).lt(1).optional(),
+  seed:z.int().min(0).max(4294967295).optional(),
+});
 const surfaceRequest=z.strictObject({
   op:z.enum(surfaceOperations),configurationId:id.optional(),version:z.literal(1).optional(),
   surfaceId:z.string().optional(),surfaceIndex:z.int().positive().optional(),
+  // Physical trace uses the same model and media resolution as surface v1.
+  // UI controls, CLI JSON and MCP share these overrides and the Rust validators.
+  emitter:dict.describe('Pupil, illumination or projection. samples per point, powerMw, stokes [I,Q,U,V]. For angular=tabulated use intensityTable [[angleDeg, relativeIntensity], ...] from 0.').optional(),
+  baffleScan:z.strictObject({positionsMm:z.array(positive).min(1).max(32),
+    radiiMm:z.array(z.number().nonnegative()).min(1).max(64),maxDirectLossPp:z.number().min(0).max(100)})
+    .describe('lightTrace: compare a single black baffle in the empty barrel, increasing z and clear radii, allowed direct loss in percentage points.').optional(),
+  coLight:housing.describe('lightTrace: coaxial barrel and internal annular baffles, mm from last vertex. Power reflectance and diffuse share from 0 to 1.').optional(),
+  sensor:dict.describe('Active area, tilt, binned ROI, quantum efficiency and electronic response.').optional(),
+  probe:vec2.optional(),summaryOnly:z.boolean().optional(),
+  validateOnly:z.boolean().describe('physicalTrace: check settings without tracing a full bundle.').optional(),
+  waveMap:dict.nullable().describe('Diffraction image of a pupil, a selected projection point (pointNumber from 1), or a collimated beam. Set engine cpu, auto or gpu. Null disables.').optional(),
+  angleMap:z.strictObject({anglesDeg:z.array(z.number().min(0).lt(90)).min(1).max(1025),
+    engine:z.enum(['cpu','auto','gpu']).optional()}).describe('filmSpectrum: increasing angles crossed with increasing sample wavelengths, up to 65536 cells.').optional(),
+  spectralMode:z.enum(['primary','source','single']).optional(),
+  film:dict.describe('Coherent layers in incident order with thicknessNm, n, k and optional dispersion.').optional(),
+  diffraction:dict.describe('Kinoform or linear grating and selected order.').optional(),
+  axisDeg:z.number().optional(),fromMm:z.number().optional(),toMm:z.number().optional(),
+  intervals:z.int().min(16).max(8192).optional(),
+  angleDeg:z.number().optional(),nIn:positive.optional(),nOut:positive.optional(),
+  interaction:z.enum(['reflect','refract','pass']).optional(),maxOrder:z.int().min(0).max(128).optional(),
+  normal:z.tuple([z.number(),z.number(),z.number()]).optional(),direction:z.tuple([z.number(),z.number(),z.number()]).optional(),
+  iterations:z.int().min(1).max(150).optional(),
   x:z.number().optional(),y:z.number().optional(),xyMm:z.union([vec2,z.array(vec2).max(4096)]).optional(),uv:vec2.optional(),
   sectionYMm:z.array(z.number()).min(1).max(8193).describe('For sagMap, request only z(0, y) at these ordinates in mm. All positions must be valid.').optional(),
   gridSize:z.int().min(9).max(257).describe('Odd number of points per axis for sagMap, default 65.').optional(),
@@ -120,7 +152,7 @@ export const savedOperations = Object.freeze({
   surface: {
     label:'面形状と瞳の評価',tool:'coopt_surface',conditions:surfaceConditions,
     example:{conditions:{op:'inspectSystem'}},
-    description:'Evaluate a saved surface v1 design or explicitly project sequential rows. Inspect first. FP64, mm, nm. Use inspectSystem for variable IDs, traceWithJacobian for weighted spot/OPD, optimize for a candidate copy.',
+    description:'Evaluate a saved surface v1 design or explicitly project sequential rows. Inspect first. mm, nm. Use lightTrace for direct/stray irradiance and barrel/baffle comparisons, physicalTrace for polarized detector power and waveMap, filmSpectrum or filmDesign for coating layers, diffractionOrders for a grating and physicalProfile for the relief. Use inspectSystem for variable IDs, traceWithJacobian for weighted spot/OPD, optimize for a candidate copy.',
   },
   calculate: {
     label: '保存設計の計算', tool: 'coopt_calculate', conditions: calculatorInput,

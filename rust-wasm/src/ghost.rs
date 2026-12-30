@@ -4,6 +4,7 @@ use super::nonsequential::{fresnel_unpolarized, reflect, refract, Vec3};
 use super::pupil_sampling::{default_seed, DiskSampler, SamplingMethod};
 use super::*;
 use std::collections::BTreeMap;
+use surface_v1::bounce;
 
 #[derive(Deserialize)]
 struct Line {
@@ -24,6 +25,7 @@ struct Request {
     #[serde(default = "default_seed")]
     seed: u32,
     reflectance: Option<f64>,
+    stokes: Option<[f64; 4]>,
     detector: f64,
     #[serde(default = "default_order")]
     reflections: usize,
@@ -162,6 +164,7 @@ struct Face<'a> {
     qcon: Option<[f64; 2]>,
     sphere: bool,
     semi: f64,
+    coating: Option<bounce::Interface>,
 }
 const UNSUPPORTED: &str = "Ghost tracing requires a centred, sequential refracting lens.";
 const FRONT: &str = "Specify a finite circular aperture on the first lens surface.";
@@ -186,6 +189,7 @@ impl<'a> Face<'a> {
             z: p.row_origins[3 * i + 2],
             limit: params[17],
             semi: params[12],
+            coating: None,
             before,
             after: if params[20] > 0. { params[20] } else { before },
             radius,
@@ -242,7 +246,11 @@ impl<'a> Face<'a> {
         if let Some((params, offset)) = self.versioned {
             // Both legs use the same local surface, with a signed direction.
             let hit = surface_v1::packed::intersect(
-                params, offset, [pos.x, pos.y, z], [d.x, d.y, d.z], -1e-7,
+                params,
+                offset,
+                [pos.x, pos.y, z],
+                [d.x, d.y, d.z],
+                -1e-7,
             )?;
             let [x, y, h] = hit.point;
             if x.hypot(y) > self.limit {
@@ -340,22 +348,22 @@ impl Detector<'_> {
         mut i: usize,
         mut p: Vec3,
         mut d: Vec3,
-        mut power: f64,
+        mut light: [f64; 4],
         path: Path,
         count: usize,
-    ) {
+    ) -> Result<(), &'static str> {
         let forward = count % 2 == 0;
         let selected = self.req.pair.as_deref();
-        while i > 0 && i < faces.len() && power > 0. {
+        while i > 0 && i < faces.len() && light[0] > 0. {
             if self.paths.len() > self.budget {
-                return;
+                return Ok(());
             }
             let face = &faces[i];
             let Some((hit, normal)) = face.hit(p, d) else {
-                return;
+                return Ok(());
             };
             if (d.dot(normal) > 0.) != forward {
-                return;
+                return Ok(());
             }
             if selected.is_some() {
                 self.samples.current.push(face.index, hit);
@@ -371,29 +379,49 @@ impl Detector<'_> {
             } else {
                 refract(d, normal, n1, n2)
             };
-            let r = if sensor {
+            if sensor {
                 if hit.x.abs() > self.req.size_mm[0] * 0.5
                     || hit.y.abs() > self.req.size_mm[1] * 0.5
                 {
-                    return;
+                    return Ok(());
                 }
-                // Intermediate detector encounters can reflect again, but
-                // their lower-order energy does not belong in this map.
+                // Intermediate encounters contribute only to higher orders.
                 if count == 0 || count == self.req.reflections {
-                    self.record(hit, path, power * (1. - self.req.detector));
+                    self.record(hit, path, light[0] * (1. - self.req.detector));
                 }
-                self.req.detector
-            } else if n1 == n2 {
-                0.
-            } else if transmit.is_none() {
-                1.
+            }
+            let (bounced, through) = if let Some(face) = &face.coating {
+                let xyz = |v: Vec3| [v.x, v.y, v.z];
+                face.split(
+                    forward,
+                    light,
+                    xyz(d),
+                    xyz(normal),
+                    xyz(reflect(d, normal)),
+                    transmit.map(xyz),
+                )
+                .map_err(|_| "Invalid angle or unstable coating response in ghost analysis.")?
             } else {
-                self.req
-                    .reflectance
-                    .unwrap_or_else(|| fresnel_unpolarized(d, normal, n1, n2))
+                // Exact legacy path for an uncoated prescription, including
+                // the uniform-reflectance override for comparison.
+                let r = if sensor {
+                    self.req.detector
+                } else if n1 == n2 {
+                    0.
+                } else if transmit.is_none() {
+                    1.
+                } else {
+                    self.req
+                        .reflectance
+                        .unwrap_or_else(|| fresnel_unpolarized(d, normal, n1, n2))
+                };
+                (
+                    [light[0] * r, 0., 0., 0.],
+                    [light[0] * (1. - r), 0., 0., 0.],
+                )
             };
             if count < self.req.reflections
-                && r > 0.
+                && bounced[0] > 0.
                 && (count > 0 || i > 1)
                 && selected.is_none_or(|pair| pair[count] == face.index)
             {
@@ -409,24 +437,24 @@ impl Detector<'_> {
                         if forward { i - 1 } else { i + 1 },
                         hit,
                         reflect(d, normal),
-                        power * r,
+                        bounced,
                         pair,
                         count + 1,
-                    );
+                    )?;
                 }
                 // The selected return leg cannot fork again after it has
                 // taken its prescribed turn. Still measure the direct beam.
                 if selected.is_some() && count > 0 {
-                    return;
+                    return Ok(());
                 }
             }
             if sensor {
-                return;
+                return Ok(());
             }
             let Some(refracted) = transmit else {
-                return;
+                return Ok(());
             };
-            power *= 1. - r;
+            light = through;
             p = hit;
             d = refracted;
             if forward {
@@ -435,6 +463,7 @@ impl Detector<'_> {
                 i -= 1;
             }
         }
+        Ok(())
     }
 }
 
@@ -487,6 +516,8 @@ fn integrate_group(
         return Err("Invalid ghost settings.");
     }
     let [dx, dy, dz] = build_direction_from_field_angles_native(req.angles[0], req.angles[1]);
+    let input =
+        bounce::source(req.stokes).map_err(|_| "Invalid Stokes vector for ghost source.")?;
     let d = Vec3::new(dx, dy, dz);
     let mut detector = Detector {
         req,
@@ -511,6 +542,15 @@ fn integrate_group(
             .ok_or(UNSUPPORTED)?;
         let (p, mut medium) =
             build_trace_packed_meta_for_wavelength(&line.rows, line.wavelength, image);
+        let polarized = req.reflectance.is_none()
+            && (req.stokes.is_some() || line.rows.iter().any(|r| !r["physical"].is_null()));
+        if line
+            .rows
+            .iter()
+            .any(|r| !r["physical"]["diffraction"].is_null())
+        {
+            return Err(UNSUPPORTED);
+        }
         let mut faces = Vec::new();
         // Slot zero is a sentinel for light escaping toward the object.
         faces.push(Face::new(&p, 0, medium));
@@ -526,7 +566,20 @@ fn integrate_group(
             {
                 return Err(UNSUPPORTED);
             }
-            let face = Face::new(&p, i, medium);
+            let mut face = Face::new(&p, i, medium);
+            if polarized {
+                face.coating = Some(if i == image {
+                    bounce::Interface::sensor(req.detector)
+                } else {
+                    bounce::Interface::at(
+                        &line.rows[i],
+                        medium,
+                        face.after,
+                        1000. * line.wavelength,
+                    )
+                    .map_err(|_| "Invalid coating, layer spectrum or plate in ghost analysis.")?
+                });
+            }
             medium = face.after;
             faces.push(face);
         }
@@ -586,10 +639,10 @@ fn integrate_group(
                 1,
                 pos.add(d.scale(-1e-5)),
                 d,
-                energy,
+                input.map(|v| v * energy),
                 [0; MAX_REFLECTIONS],
                 0,
-            );
+            )?;
             if detector.paths.len() > budget {
                 return Ok(detector.paths.keys().nth(detector.paths.len() / 2).copied());
             }
@@ -808,8 +861,7 @@ pub struct GhostAccumulator {
 impl GhostAccumulator {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(constructor))]
     pub fn new(json: &str) -> Result<GhostAccumulator, KernelError> {
-        let req =
-            serde_json::from_str(json).map_err(|_| wire::error("Invalid ghost settings."))?;
+        let req = serde_json::from_str(json).map_err(|_| wire::error("Invalid ghost settings."))?;
         Ok(Self {
             req,
             sums: Sums::default(),
@@ -861,19 +913,22 @@ impl GhostAccumulator {
         }
         #[cfg(target_arch = "wasm32")]
         {
-        let out = serde_wasm_bindgen::to_value(&report)?;
-        js_sys::Reflect::set(
-            &out,
-            &"map".into(),
-            &js_sys::Float32Array::from(report.map.as_slice()),
-        )?;
-        Ok(out)
+            let out = serde_wasm_bindgen::to_value(&report)?;
+            js_sys::Reflect::set(
+                &out,
+                &"map".into(),
+                &js_sys::Float32Array::from(report.map.as_slice()),
+            )?;
+            Ok(out)
         }
     }
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
-pub fn trace_ghosts(json: &str, progress: Option<ProgressCallback>) -> Result<KernelValue, KernelError> {
+pub fn trace_ghosts(
+    json: &str,
+    progress: Option<ProgressCallback>,
+) -> Result<KernelValue, KernelError> {
     let mut job = GhostAccumulator::new(json)?;
     job.advance(progress)?;
     job.snapshot()
@@ -912,11 +967,65 @@ mod tests {
             sampling: SamplingMethod::Spiral,
             seed: default_seed(),
             reflectance: None,
+            stokes: None,
             detector: 0.,
             pair: None,
             reflections: 2,
         }
     }
+    #[test]
+    fn reverse_ghost_reverses_the_film_order_and_uses_stored_transmission() {
+        let mut req = plate();
+        // Quarter wave H and L against n=1.5. On the return leg the stack
+        // is LH from glass to air. Both reflectances must be identical.
+        let y = 1.5_f64 * (2. / 1.25_f64).powi(2);
+        let r = ((1. - y) / (1. + y)).powi(2);
+        req.lines[0].rows[1]["physical"] = json!({"film":{"layers":[
+            {"n":2.0,"thicknessNm":68.75},{"n":1.25,"thicknessNm":110.}
+        ]},"fit":["coating"]});
+        let out = calculate(&req).unwrap();
+        assert!((out.direct.power - 0.96 * (1. - r)).abs() < 1e-11);
+        assert!((out.total / out.direct.power - 0.04 * r).abs() < 1e-11);
+        req.lines[0].rows[1]["physical"]["film"]["layers"][0]["k"] = json!(4.);
+        let absorbing = calculate(&req).unwrap();
+        assert!(absorbing.direct.power < 0.01);
+        // A user-specified constant intentionally bypasses physical layers.
+        req.reflectance = Some(0.1);
+        let uniform = calculate(&req).unwrap();
+        assert!((uniform.direct.power - 0.81).abs() < 1e-12);
+        assert!((uniform.total / uniform.direct.power - 0.01).abs() < 1e-12);
+    }
+
+    #[test]
+    fn ghost_distinguishes_p_and_s_and_applies_reciprocal_plate_on_each_crossing() {
+        let mut req = plate();
+        req.angles = [0., 30.];
+        // For incidence in YZ the X axis is s. All rays see the same two
+        // angles on both sides of a parallel plate.
+        let a = 30_f64.to_radians();
+        let (s, c) = a.sin_cos();
+        let t = (1. - (s / 1.5).powi(2)).sqrt();
+        let rs = ((c - 1.5 * t) / (c + 1.5 * t)).powi(2);
+        let rp = ((1.5 * c - t) / (1.5 * c + t)).powi(2);
+        for (q, r) in [(1., rs), (-1., rp)] {
+            req.stokes = Some([1., q, 0., 0.]);
+            let out = calculate(&req).unwrap();
+            assert!((out.direct.power - (1. - r).powi(2)).abs() < 1e-10);
+            // A tilted double reflection walks laterally: only a fraction
+            // of the uniform-power rays re-enter the finite front aperture.
+            let returned = out.paths[0].1.hits as f64 / out.direct.hits as f64;
+            assert!(returned > 0. && returned < 1.);
+            assert!((out.total / out.direct.power - returned * r * r).abs() < 1e-10);
+        }
+        req.stokes = None;
+        req.angles = [0., 0.];
+        req.lines[0].rows[1]["physical"] = json!({"plate":{"axisDeg":0.,"parallel":0.5,
+            "perpendicular":0.,"retardanceDeg":0.}});
+        let out = calculate(&req).unwrap();
+        assert!((out.direct.power - 0.25 * 0.96_f64.powi(2)).abs() < 1e-12);
+        assert!((out.total / out.direct.power - 0.25 * 0.04_f64.powi(2)).abs() < 1e-12);
+    }
+
     #[test]
     fn freeform_ghost_uses_both_slopes_on_both_legs() {
         let mut req = plate();

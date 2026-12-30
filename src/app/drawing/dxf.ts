@@ -73,15 +73,17 @@ function annotations(writer:DxfWriter,sheet:Sheet,offset:number,suffix:string,ou
 export function drawingDxf(d:Drawing,sheets:Sheet[],mode:DxfMode,outline?:OutlineLabel):string {
   if(mode==='half'&&d.faces.some(f=>!f.rotational)) throw Error('DXF: rotational surfaces required');
   const writer=new DxfWriter();
+  if(mode!=='drawing')sheets=sheets.filter(s=>!s.detail);
+  if(!sheets.length)throw Error('DXF: no profile selected');
   let previousRight=0;
   for(const [i,s] of sheets.entries()) {
-    const suffix=i?'-P'+i:'';
+    const suffix=i?'-'+(s.detail??'P'+i):'';
     const dx=d.vertices[s.last]-d.vertices[s.first];
     const left=mode==='drawing'?-s.origin[0]/s.scale:Math.min(...d.faces[s.first].z);
     const right=mode==='drawing'?(297-s.origin[0])/s.scale:dx+Math.max(...d.faces[s.last].z);
     const offset=i?previousRight-left+Math.max(5,d.diameter*.25):0;
     previousRight=right+offset;
-    profile(writer,'PROFILE'+suffix,d,s,offset,mode==='half');
+    if(!s.detail)profile(writer,'PROFILE'+suffix,d,s,offset,mode==='half');
     if(mode==='drawing')annotations(writer,s,offset,suffix,outline);
   }
   return writer.serialize();
@@ -94,7 +96,12 @@ export async function saveDxf(d:Drawing,sheets:Sheet[],id:string,mode:DxfMode,
   const outline=mode==='drawing'&&options.lettering==='curves'
     ? await (await import('./dxf-glyphs')).outlineLabels() : undefined;
   const encode=(pages:Sheet[])=>drawingDxf(d,pages,mode,outline);
-  const suffix=(index:number)=>label+(index?'-P'+index:'-assembly')+'.dxf';
+  // Data pages accompany annotated drawings only. Never duplicate the
+  // element profile in a separate CAD file for each equation page.
+  if(mode!=='drawing')sheets=sheets.filter(s=>!s.detail);
+  if(!sheets.length)throw Error('DXF: no profile selected');
+  const suffix=(index:number)=>label+(sheets[index].detail?'-'+sheets[index].detail:
+    index?'-P'+index:sheets[0].last-sheets[0].first>1?'-assembly':'')+'.dxf';
   if (sheets.length>1 && options.layout==='separate') {
     // Each file starts at its own first vertex. One download also works in
     // browsers that block consecutive file saves.

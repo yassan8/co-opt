@@ -129,6 +129,8 @@ pub struct Tape {
     pub(super) clipped_spots: Vec<usize>,
     pub replay: bool,
     pub value_only: bool,
+    // Keep the numeric path, omitting per-interaction JSON for dense bundles.
+    pub(super) numeric_path: bool,
     // Short-lived optical probes have no reported intercepts or AD replay.
     pub(super) boundary_probe: bool,
     pub patches: BTreeMap<Key, Vec<super::bezier::Cell>>,

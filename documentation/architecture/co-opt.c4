@@ -233,6 +233,192 @@ model {
       general -> output
       output -> parity
     }
+    component lightTrain '02・04・05〜07 面設定・物理光学・受光' {
+      task setupWindows '05 構成と面の設定' {
+        technology 'Web / Desktop · MDI'
+        description '光源スペクトルと視野を参照し、光源配置、センサー設定、薄膜設定、面の偏光設定、回折面設定を個別に開く。薄膜列と拡張データエディタは対象面を指定する。'
+      }
+      task analysisWindows '05 独立した解析ウインドウ' {
+        description '受光分布、偏光解析、薄膜特性、回折効率、物理光学伝搬。面のSAGで基底面と段差を確認。解析だけの光源・センサーの選択は保存設計を変えない。'
+      }
+      source prescription '逐次系の設計JSON' {
+        description '構成に光源とセンサーの候補を保存し、使用中の一組だけを従来の計算項目に渡す。面には積層・偏光素子・回折を保存。各設定の適用は独立した取消し単位。'
+      }
+      source coatingFile 'co-film で設計・評価' {
+        technology 'filmSpectrum · 同一オリジンの別タブ / JSON'
+        description '選択した面の積層と前後の媒質だけを交換。co-optで実際の硝材との応答差を確認してから適用。別オリジン、単体HTML、CLIでは交換用JSONを使う。'
+      }
+      task stack '装着した膜の応答' {
+        technology 'Rust FP64'
+        description '入射側から最大128層。複素屈折率と物理膜厚から角度・波長ごとにs/pの振幅とエネルギーを計算。従来の膜単独の調整APIは維持。'
+      }
+      task phase '回折と形状表示' {
+        technology 'Rust FP64'
+        description '基底面に薄い位相面を追加。局所勾配・選択次数で方向を決定。段差とゾーンの強調は描画に限定。'
+      }
+      task rays '偏光光線追跡' {
+        technology 'Rust-WASM / Native Rust + Rayon'
+        description '実入射の局所基底でJones行列を合成。膜・回折の選択次数・偏光素子を経て検出面へ。ゴーストは往復の膜と偏光を参照。'
+      }
+      task detector '絶対光量・パターン' {
+        description '受光点ごとのmW、放射照度、Stokes、QE、画素応答、飽和、SNR。物点別のRMSとアフィン残差も返す。'
+      }
+      task diffraction '最終面から観測面への物理光学伝搬' {
+        description '指定した物点の複素振幅を同一波長内で合成。波長間は強度合成。センサーからの移動量と計算窓を指定。各面間の波動伝搬は対象外。'
+      }
+      task filmDevice '波長 × 入射角の分光マップ' {
+        technology 'WGSL / WebGPU / wgpu'
+        description '非吸収の誘電体多層膜でs/pを同時計算。急変箇所・極値を倍精度で点検。吸収や臨界角付近はCPU、カーソルと最適化は常にFP64。'
+      }
+      task waveDevice '複素振幅の並列和' {
+        technology 'WGSL / WebGPU / wgpu'
+        description 'WindowsはVulkan、Apple SiliconはMetal。実行時にFP64の格子とピークで照合し、不一致時はCPUに戻す。'
+      }
+      task sourceLayout '光学配置の投光表示' {
+        description '光源と受光面の実座標を共用。表示用の代表光線数は放射照度、均斉度や最適化を変えない。'
+      }
+      verified operands '評価・制約と最適化' {
+        description '評価条件が同じ偏光・受光項目は光線束を共有。スポットの幾何評価では膜と偏光板だけで高速経路を外さない。回折による方向変化は常に反映。'
+      }
+      verified parity '08 検証と記録' {
+        description '理論値、受光、保存・再読込、実行した計算経路を照合。WindowsとWebは実機、Metalはソース変換まで。'
+      }
+      setupWindows -> prescription '担当項目だけ適用'
+      setupWindows -> coatingFile '選択面・入射順・媒質'
+      prescription -> analysisWindows '適用済み設計'
+      analysisWindows -> rays '光源・センサーを選択'
+      analysisWindows -> stack '波長・入射角'
+      analysisWindows -> phase '次数・SAG断面'
+      coatingFile -> stack '積層と照合用の条件'
+      prescription -> stack
+      prescription -> phase
+      stack -> rays '複素振幅'
+      stack -> filmDevice '任意'
+      filmDevice -> parity '照合誤差'
+      phase -> rays '位相・効率'
+      rays -> detector '幾何光線'
+      rays -> sourceLayout '光源・受光面の姿勢'
+      rays -> diffraction '光路長と振幅'
+      diffraction -> waveDevice '任意'
+      detector -> operands
+      diffraction -> operands
+      waveDevice -> parity '照合誤差'
+      operands -> parity
+    }
+    component coLight 'co-light｜鏡筒と遮光板の迷光解析' {
+      description '逐次でレンズを出た光線を機構内で非逐次追跡。光源に対する直達と全受光の効率、機構からの迷光、収支を比較する。'
+      source app '05 専用Web・co-optの解析' {
+        technology '独立Web版 /co-light/ · co-opt MDI'
+        description '専用Web版は4画面、co-optからは1ウィンドウ。鏡筒・遮光板と計算結果の扱いを共通化。'
+        source desktop 'co-light 単独版' {
+          technology 'yassan8/co-light · GitHub Pages'
+          description 'co-filmと同じ操作配置。co-optのタイトルバー、ナビゲーター、履歴ボタンと整列処理を使用。'
+        }
+        source embedded 'co-opt の解析' {
+          technology 'Embedded.tsx · Workspace.tsx'
+          description '編集中の構成を1ウィンドウで参照。機構は適用するまで試算。'
+        }
+        source bridge '別タブで機構を編集' {
+          technology 'BroadcastChannel · co-opt.light/1'
+          description '同一オリジンのWeb間で1構成を渡す。設計変更で連携を解除。'
+          source origin 'co-opt｜現在の構成' {
+            description '選択中の光学系と光源・センサーを解決。元の設計はco-optが保持。'
+          }
+          task resolved '1構成の解析条件' {
+            technology 'co-light.study v1'
+            description '光学面、各波長の屈折率、光源、受光面と機構。URLへの処方の埋め込みやサーバー送信は行わない。'
+          }
+          source window 'co-light｜別タブ' {
+            technology 'GitHub Pages · Rust-WASM'
+            description '鏡筒と遮光板を調整し、比較で確定した機構だけを返す。'
+          }
+          task validate 'co-opt｜再検証と試算' {
+            technology 'readHousing · lightTrace'
+            description '構成と編集状態の一致を確認し、寸法と反射条件を検査。元の光線数で再計算。'
+          }
+          task apply '設計に適用' {
+            technology 'physicalOptics.coLight'
+            description '現在の構成に機構だけを反映。1回で取り消せる。'
+          }
+          verified check '08｜別タブの往復試験' {
+            description '3 mW・98,304本。比較表と再読込、取り消し、設計変更時の受信拒否を照合。'
+          }
+          origin -> resolved '開く'
+          resolved -> window 'ブラウザー内の一時通信'
+          window -> validate '機構を戻す'
+          validate -> apply '確認後に適用'
+          apply -> check '保存と復元'
+        }
+        task editor '鏡筒・遮光板' {
+          description '寸法・反射率・拡散率の編集。最適化で黒い板1枚の候補を比較し、置換後に再追跡。'
+        }
+        task study '共通の追跡と結果管理' {
+          technology 'useLightStudy · lightTrace'
+          description '構成・機構と照合し、古い結果は破棄。画面の移動や整列で再計算しない。'
+        }
+        task paths '光線経路' {
+          description '比較表と表示条件を連動。Y–Z、r–Z、遮光板の拡大。'
+        }
+        task table '受光効率' {
+          description '条件比較、反射迷光、光量収支、波長別の表。比較CSVを出力。'
+        }
+        task maps '受光分布' {
+          description '合計・直達・迷光ごとに共通の色目盛り。センサー区画のCSVを出力。'
+        }
+        embedded -> bridge 'co-lightで開く'
+        bridge -> desktop '光学系を受け取る'
+        bridge -> editor '機構を試算に戻す'
+        desktop -> editor 'ファイルから開く'
+        embedded -> editor '現在の構成'
+        editor -> study '比較を実行'
+        study -> paths '代表光線'
+        study -> table '全光線の集計'
+        study -> maps '放射照度'
+      }
+      source command '07 CLI・MCP' {
+        technology 'surface / coopt_surface'
+        description '光学系と条件を保存したJSONを指定する。Webと同じRustを使用。'
+      }
+      source input '02 光学系・光源・受光面' {
+        technology 'physicalOptics.coLight'
+        description '有効な光源とセンサー。配光表と面の積層をレンズ側で評価。'
+      }
+      task sequential '最終面まで逐次追跡' {
+        technology 'Rust FP64 · WASM / Native + Rayon'
+        description '波長ごとに最終面の交点・方向・光量を共有。受光分布や最適化は従来どおり。'
+      }
+      task openCase '鏡筒なし' {
+        description '従来の受光点をそのまま参照し、光学系を通過した直達光の基準とする。'
+      }
+      task mechanical '鏡筒のみ・遮光板あり' {
+        technology '最短の正の交点 · CPU'
+        description '円筒・円すい台の内壁と円環状の板を非逐次追跡。鏡面反射とランバート散乱。'
+      }
+      task plateGrid '単一の黒色遮光板を探索' {
+        technology 'baffleScan'
+        description '通過高さから開口ごとに積算。直達効率の低下に上限を設けて再追跡。'
+      }
+      task power '03 光量収支と受光分布' {
+        description '直達・迷光を分離。吸収、戻り、受光範囲外、打切りを記録。均斉度と波長別の光量も表示。'
+      }
+      verified led '08 LED Collimator.json' {
+        description '3波長、約315万本。先細りの試験例で遮光板により迷光が2.306から0.779 µWへ。直筒で反射ゼロ。'
+      }
+      review boundary '次の判断' {
+        description '寸法と反射率を実測。レンズ内ゴースト、再入射、任意CAD、GPU機構追跡は未実装。'
+      }
+      app -> sequential '現構成・機構条件'
+      command -> sequential 'lightTrace'
+      input -> sequential '光源と処方'
+      sequential -> openCase '基準'
+      sequential -> mechanical '同じ出射光線'
+      mechanical -> plateGrid '鏡筒のみの軌跡'
+      openCase -> power '元の受光量'
+      mechanical -> power '衝突と吸収'
+      power -> led '光量とマップ積分'
+      plateGrid -> led '別追跡と照合'
+      led -> boundary '設計判断'
+    }
     component fringes '02・05・06 干渉縞解析' {
       source mode '光源と光路' {
         description '光源と視野を共有。マイケルソン・フィゾー・マッハツェンダーのサンプルは光学配置と同じ実面を使う。'
@@ -464,7 +650,7 @@ model {
       description '検証用の1試行を300秒で停止。初期値・最終採択・最良値・最後の試算を区別して記録。公開F2を実像高8点・3波長で計算し、独立環境のOptiland CUDAと共通のAdamを10回実行。1,024本と4,096本で各回の通過本数・RMS・勾配・曲率を照合し、初回準備を分けて計時。標準Adamの角度指定とアプリのKKT-SQPは別に計時。通常利用の反復時間は制限しない。'
     }
     verified proof '保存と再評価' {
-      description '読込時に前の評価を止めて照準キャッシュを破棄。クックトリプレットS1の18面種×6方式で反復上限を10回と40回に設定し、各24条件のRMSと制約を照合。共通の絞り照準で再計算。平面の解析解で8視野の通過本数とRMSを検査。公開サンプル Double Gauss Optimization Start はF1.7が必須で、硝材6枚のうち5枚がV。S6の開口半径は初期値4.493298 mmでV。S1〜S9に変数の上下限を設けず、S10・S11の範囲を維持。2方式で採択を検査。従来の上下限を使う試験では未達理由と必要半径の表示を確認。通常の探索が失敗すると共通RustでF値から絞りを逆算し、自動開口の再追跡と全コバ厚の再評価後に採否を決める。旧版（F2.8、像高0〜21.633 mmの等間隔8視野、21変数、S11の像距離は主波長で近軸合焦）で開口による主光線の遮光と復帰、上下限上からの最適化を検査。F2.8と焦点距離を必須にし、合焦を含む24条件のスポットは自動微分、歪曲は範囲内差分。歪曲1.5%を重み1の目標として採択ごとに合計を両画面と照合。主光線で遮光を先に確認し、必須制約未達時は原因を表示。US2194413実施例1から構成したF2の別サンプルでも、24条件のRMS半径、通過本数、歪曲率、コバ厚を検査。8視野×3波長の通過本数とRMS半径を独立環境のOptilandと照合。'
+      description '読込時に前の評価を止めて照準キャッシュを破棄。クックトリプレットS1の18面種×6方式で反復上限を10回と40回に設定し、各24条件のRMSと制約を照合。共通の絞り照準で再計算。平面の解析解で8視野の通過本数とRMSを検査。Double Gauss Optimization Start はF2が必須で、硝材6枚のうち5枚がV。S6の開口半径は初期値8.206012 mmでV。保存した条件で開始時と終了時を照合し、評価不能な探索候補は除外。旧F1.7は制約復帰の試験用。S1〜S9に変数の上下限を設けず、S10・S11の範囲を維持。2方式で採択を検査。従来の上下限を使う試験では未達理由と必要半径の表示を確認。通常の探索が失敗すると共通RustでF値から絞りを逆算し、自動開口の再追跡と全コバ厚の再評価後に採否を決める。旧版（F2.8、像高0〜21.633 mmの等間隔8視野、21変数、S11の像距離は主波長で近軸合焦）で開口による主光線の遮光と復帰、上下限上からの最適化を検査。F2.8と焦点距離を必須にし、合焦を含む24条件のスポットは自動微分、歪曲は範囲内差分。歪曲1.5%を重み1の目標として採択ごとに合計を両画面と照合。主光線で遮光を先に確認し、必須制約未達時は原因を表示。US2194413実施例1から構成したF2の別サンプルでも、24条件のRMS半径、通過本数、歪曲率、コバ厚を検査。8視野×3波長の通過本数とRMS半径を独立環境のOptilandと照合。'
     }
     variables -> panel
     objectives -> panel
@@ -518,7 +704,7 @@ model {
       description 'sagMap。基底面を含む高さをローカルXYで評価。開口外と計算不能点を分け、中央を通る奇数格子または指定したY座標でmm単位の値を返す。'
     }
     task drawing 'レンズ図面・PDF・DXF' {
-      description '光学系編集の媒質と面番号から単体・接合候補を選び、指定外径で算出した断面を配置。JIS B 0090-1と-10を参照し、A4のプレビュー・PDFと実寸DXFに同じ断面と注記を使用。DXFは組立と部品の図、断面輪郭、回転用半断面を選択。接合N枚は組立と部品の計N+1図をPDFの各ページと個別DXF（ZIP）に出力。表示中の図だけ、全図を横に配置も選択可。文字はPDFと共通のフォントから輪郭線に変換、またはTEXT。組立図の接合面は1本にまとめる。'
+      description '光学系編集の媒質から単体・接合候補を選択。構成ごとの設計JSONのlensDrawingsに図番・外径・注記・出力設定を面ID列ごとに保存し、面仕様は面ID、厚さ公差は前後の面IDで共有。断面・コバ厚・非球面式は最新の処方と指定外径から再生成。JIS B 0090-1・-10・-12を参照。回転対称非球面の式・係数と、共通Rustの断面と同じ変位量を面別の付表に出力。A4のプレビュー・PDFと実寸DXFに同じ断面と注記を使用。DXFは組立と部品の図、断面輪郭、回転用半断面を選択。接合N枚は組立と部品の計N+1図に非球面の付表を加えてPDFの各ページと個別DXF（ZIP）に出力。表示中の図だけ、全図を横に配置も選択可。文字はPDFと共通のフォントから輪郭線に変換、またはTEXT。組立図の接合面は1本にまとめる。'
     }
     task sagView '等高線・XとYの断面・CSV' {
       description 'WebとDesktopで同じ格子を描く。API・CLI・MCPは同じ値を返す。光学配置用メッシュの補間値は使わない。'
@@ -750,8 +936,8 @@ model {
       technology 'Native Rust / Rayon'
       description 'WindowsとMac arm64のWebViewから計算。光学WASMの読み込みを禁止。'
     }
-    verified regression '88項目の回帰試験' {
-      description '全3,828組で重み付き寄与・残差・等式の両側を個別計算と照合。分岐・接続・検出器は専用の処方。無効値をゼロにしない。'
+    verified regression '125項目の回帰試験' {
+      description '全7,750組で重み付き寄与・残差・等式の両側を個別計算と照合。分岐・接続・検出器は専用の処方。無効値をゼロにしない。'
     }
     task digits '半径・面間隔の数字照合' {
       description '利用者が指定した行、または各レンズと平面ダミーについて、0～9の重複と不足を表示。既定は端数補正なし。保存値は変えず、勾配と残差から独立して検査する。'
@@ -1154,7 +1340,7 @@ model {
       description 'Windowsの24解析でNative Rust、うち5解析でRayonを観測。Tauriから直接実行。MCP中継は不要。'
     }
     verified testing '08・09　回帰試験と配布' {
-      description '86項目を内部検査。61項目はOptiland固定値とも照合。ActionsでWeb、Windows x64、Mac arm64を検証。'
+      description '125項目を内部検査。61項目はOptiland固定値とも照合。ActionsでWeb、Windows x64、Mac arm64を検証。'
     }
     review browsers '一部はブラウザーが必要' {
       description '19計算器は直接実行。通常の24解析・最適化・連続操作は同梱画面を使用。surfaceV1の専用要求は直接処理。'
@@ -1163,7 +1349,7 @@ model {
       description '探索制御と再追跡の判断は主にTypeScript。共通Rustは複数箇所。Windowsでは球面の照準・追跡・微分と複素FFTにGPUを選択できる。'
     }
     review coverage '比較範囲に限りがある' {
-      description '残る25項目は専用検算。ネイティブ型から生成する契約は波面RMS。全操作の単位・既定値・計算経路の同等性は未確認。'
+      description '残る64項目には膜・偏光・回折・投光の37項目を含む。ネイティブ型から生成する契約は波面RMS。全操作の単位・既定値・計算経路の同等性は未確認。'
     }
     task shared '02・07　共通ジョブ' {
       description '保存モデルから同じ条件を解決し、画面なしで一括実行。結果に実行先・単位・診断を記録する。'
@@ -1348,6 +1534,9 @@ model {
   current.web -> current.saved '設計と条件を入力'
   current.saved -> current.wasm 'Web・CLI・MCP'
   current.saved -> current.rust 'Desktop'
+  current.saved -> current.lightTrain '逐次面と光源・受光'
+  current.lightTrain -> current.execution '実行先と精度照合'
+  current.lightTrain.rays -> current.coLight '最終面の位置・方向・光量'
   current.wasm -> current.execution '計算とワーカーの記録'
   current.rust -> current.execution 'IPCの応答'
 
@@ -1529,6 +1718,8 @@ views {
     include current.web with { navigateTo phoneDesign }
     include current.desktop with { navigateTo desktopPrivacy }
     include current.psf with { navigateTo spectralPsf }
+    include current.lightTrain with { navigateTo physicalOptics }
+    include current.coLight with { navigateTo coLight }
     include current.gpu with { navigateTo nativeFft }
     include current.execution with { navigateTo executionUi }
     include current.cliEngine with { navigateTo windowsCli }
@@ -1734,7 +1925,7 @@ views {
   }
   view requirementPath of merit {
     title '02・08｜評価・制約と外部ソフトの照合'
-    description 'WebとNativeの試験対象は86項目。共通Rustで制約の判定と一括集計、同軸球面系で主光線の高速照準を行います。波面はOptilandの実光線から再構成し、実光線高さ・半画角・屈折力・像面・分岐光路・位相・カメラ・式の25項目は個別に検査します。'
+    description '評価・制約の試験対象は125項目。共通Rustで制約の判定と一括集計、同軸球面系で主光線の高速照準を行います。Optilandの照合は61項目。膜・偏光・回折・投光は別途、独自の試験で確認します。'
     autoLayout TopBottom 34 27
     rank same { browser, host }
     rank same { regression, mixed, optiland, external }
@@ -1769,6 +1960,54 @@ views {
       padding sm
     }
     include parity with { navigateTo checks }
+  }
+  view physicalOptics of current.lightTrain {
+    title '02・04〜08｜面の設定と物理光学の解析'
+    description '設定は構成または面に保存し、解析は別々に開く。膜設計はco-filmで行い、co-optで実光線の受光量と物点別の相対強度を評価する。'
+    autoLayout TopBottom 38 33
+    rank same { stack, phase }
+    rank same { detector, diffraction, sourceLayout }
+    rank same { operands, waveDevice }
+    include *
+    style setupWindows, analysisWindows, prescription, coatingFile, stack, phase, rays, detector, diffraction, waveDevice, filmDevice, sourceLayout, operands, parity { textSize lg }
+    include operands with { navigateTo requirementPath }
+    include current.coLight with { navigateTo coLight }
+    include parity with { navigateTo checks }
+  }
+  view coLight of current.coLight {
+    title '02・05・07・08｜co-light で迷光と受光効率を比較'
+    description '機構がレンズとセンサーの間にある場合の独立解析。受光効率は全受光量を光源の放射束で、迷光比は反射迷光を全受光量で割る。'
+    autoLayout TopBottom 40 33
+    rank same { app, input, command }
+    rank same { openCase, mechanical, plateGrid }
+    rank same { power, led, boundary }
+    include *
+    style app, command, input, sequential, openCase, mechanical, plateGrid, power, led, boundary { textSize lg }
+    include app with { navigateTo coLightWorkspace }
+    include sequential with { navigateTo physicalOptics }
+    include led with { navigateTo checks }
+  }
+  view coLightWorkspace of current.coLight.app {
+    title '05｜co-light の画面と計算結果の共有'
+    description '同じサイトのco-optと言語・配色を共有する。ウィンドウ配置と編集履歴はアプリごとに保持する。'
+    autoLayout TopBottom 46 32
+    rank same { desktop, embedded }
+    rank same { paths, table, maps }
+    include *
+    style desktop, embedded, bridge, editor, study, paths, table, maps { textSize lg }
+    include study with { navigateTo coLight }
+    include bridge with { navigateTo coLightTransfer }
+  }
+  view coLightTransfer of current.coLight.app.bridge {
+    title '05・08・09｜co-opt から co-light を開き、鏡筒と遮光板を戻す'
+    description 'Web版は独立して配布。設計の原本はco-optに残し、機構のみを明示的に適用する。'
+    autoLayout TopBottom 58 60
+    rank same { origin, resolved, window }
+    rank same { validate, apply, check }
+    include *
+    style origin, resolved, window, validate, apply, check { textSize lg }
+    include window with { navigateTo coLightWorkspace }
+    include check with { navigateTo checks }
   }
   view interferogram of current.fringes {
     title '02・05・06｜干渉縞をどこで比較するか'

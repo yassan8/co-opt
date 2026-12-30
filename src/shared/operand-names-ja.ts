@@ -1,7 +1,9 @@
 import {zoneKeys,zoneMetrics} from '../../data/zone-operands';
+import {physicalKeys,physicalMetrics} from '../../data/physical-operands';
 import { diagrams,diagramMetrics } from '../../data/curve-operand-definitions';
 export const operandNamesJa: Record<string,string> = {
   ...Object.fromEntries(zoneKeys.map(key=>[key,zoneMetrics[key].ja+'（D）'])),
+  ...Object.fromEntries(physicalKeys.map(key=>[key,physicalMetrics[key].ja])),
   ...Object.fromEntries(diagramMetrics.map(key=>[key,diagrams[key].ja+'（'+diagrams[key].unit+'）'])),
   "FL": "焦点距離",
   "EFL": "有効焦点距離",

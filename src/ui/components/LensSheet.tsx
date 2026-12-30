@@ -7,7 +7,7 @@ import { canAutoRadius, canControl, cellControl } from '../../../data/lens-cell-
 import { GlassEntryAlert, MissingLensGlass, validateLensMaterial } from './LensGlassEntry';
 import { LensCellProperties, toggleAutoRadius, toggleLensVariable, type CellAddress } from './LensCellProperties';
 
-export type SheetCell = { value: string; display?: string; hint?: string; clearable?: boolean; numeric?: boolean; coefficient?: boolean; different?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; choiceGroups?: SheetChoiceGroup[]; suggestions?: string[]; toggle?: 'checkbox'|'radio'; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
+export type SheetCell = { value: string; activate?:()=>void; display?: string; hint?: string; clearable?: boolean; numeric?: boolean; coefficient?: boolean; different?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; choiceGroups?: SheetChoiceGroup[]; suggestions?: string[]; toggle?: 'checkbox'|'radio'; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
 type SheetChoiceGroup = { label:string; values:string[] };
 export function SheetOptions({choices,groups,label}:{
   choices:string[]; groups?:SheetChoiceGroup[]; label:(value:string)=>string;
@@ -230,7 +230,7 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
               if(!edit&&!editing.current && (e.detail===0||clickAfterEdit.current))select(p,e.shiftKey,true,e.ctrlKey||e.metaKey);
               clickAfterEdit.current=false;
             }}
-            onDoubleClick={cell.toggle?undefined:openProperties}
+            onDoubleClick={cell.toggle||cell.activate?undefined:openProperties}
             onKeyDown={e=>{
               const delta=e.shiftKey?-1:1;
               if(!edit && e.shiftKey && e.key==='F2' && address){e.preventDefault();openProperties();return;}
@@ -262,6 +262,7 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
                 } catch(error) {setError(error instanceof Error ? error.message : String(error));}
                 return;
               }
+              if(cell.activate && [' ','F2','Enter'].includes(e.key)){e.preventDefault();select(p);cell.activate();return;}
               if(cell.toggle && [' ','F2','Enter'].includes(e.key)){e.preventDefault();select(p);toggle();return;}
               if(e.key==='Delete' && cell.clearable && !cell.readOnly) {
                 e.preventDefault();
@@ -282,7 +283,9 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
               else if(e.key==='F2'||e.key==='Enter'){e.preventDefault();if(address && cell.readOnly) openProperties();else begin(p);}
               else if(e.key.length===1&&!cell.readOnly){e.preventDefault();begin(p,e.key);}
             }}>
-            {cell.toggle ? <input type={cell.toggle} name={cell.toggle==='radio'?listId+c:undefined} aria-label={label} tabIndex={-1} checked={cell.value==='1'} disabled={cell.readOnly}
+            {cell.activate?<button type="button" className="sheet-lookup" tabIndex={-1} title={cell.hint}
+              aria-label={cell.hint+' · '+label} onClick={e=>{e.stopPropagation();select(p);cell.activate?.();}}>{displayed}</button>:
+            cell.toggle ? <input type={cell.toggle} name={cell.toggle==='radio'?listId+c:undefined} aria-label={label} tabIndex={-1} checked={cell.value==='1'} disabled={cell.readOnly}
               onMouseDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onChange={()=>{select(p);toggle();}}/> : edit ? cell.choices ? <select autoFocus aria-label={label} value={draft!} onChange={e=>finish(p,e.target.value,p)}
               onBlur={e=>finish(p,e.target.value)}>
                   <SheetOptions choices={cell.choices} groups={cell.choiceGroups} label={cell.choiceLabel ?? uiText}/>

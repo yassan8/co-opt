@@ -240,10 +240,57 @@ async function verifyWorkspace({ singlet,interferometer,mtfModels,afocal },mac) 
   return { efl:paraxial.result.metrics.EFL,checks,physicalMtf,angular };
 }
 
-export async function verify({ model, conditions, waves, optimizer, spotRequests, workspace, surfaces }) {
+// Exercise the same saved designs through the real packaged WebView. CI
+// VMs can have no hardware adapter. Only a stated CPU fallback is valid.
+async function verifyPhysical([mirror,beam,target],mac){
+  async function calc(model,conditions) {
+    const reply=await window.coopt.run({op:'surface',model,conditions});
+    const data=reply.results?.[0]?.data;
+    if(!reply.ok||data?.conditions?.backend!=='native-rust')
+      throw Error('Physical optics '+conditions.op+': '+(reply.error||data?.conditions?.backend));
+    return data.result;
+  }
+  const close=(x,y,eps,k)=>{
+    if(!Number.isFinite(x)||Math.abs(x-y)>eps)throw Error(k+' '+x+' vs '+y);
+  };
+  const film=await calc(mirror,{op:'filmSpectrum',surfaceIndex:1,samples:[{wavelengthNm:550,angleDeg:0}]});
+  const y=1.52*(2.25/1.45)**12,reflectance=((y-1)/(y+1))**2;
+  close(film.samples[0].r,reflectance,2e-12,'(HL)^6 reflectance');
+  const band=(await calc(mirror,{op:'filmSpectrum',surfaceIndex:1,
+    samples:[450,550,650].map(wavelengthNm=>({wavelengthNm})),
+    angleMap:{anglesDeg:[0,25,65],engine:'gpu'}})).angleMap;
+  close(band.rs[1],reflectance,2e-5,'mirror at normal incidence');
+  close(band.rp[4],0.9788062984356,2e-5,'mirror p at 25°');
+  if(band.engine.backend==='cpu'){
+    if(!band.engine.fallback)throw Error('Missing film fallback diagnostic');
+  }else if(band.engine.backend!==(mac?'metal':'vulkan')||!(band.engine.maxAuditError>=0&&band.engine.maxAuditError<=2e-5)){
+    throw Error('Unexpected spectral map backend: '+JSON.stringify(band.engine));
+  }
+  const trace=(model,waveMap=null)=>calc(model,{op:'physicalTrace',summaryOnly:true,waveMap});
+  close((await trace(mirror)).efficiency,reflectance,1e-10,'mirror throughput');
+  const projection=(await trace(target)).projection;
+  if(!projection?.complete)throw Error('Missing projected pattern point');
+  close(projection.widthMm,9.920210015655432,1e-7,'projected width');
+  const map={grid:65,widthUm:220,heightUm:220};
+  const cpu=await trace(beam,{...map,engine:'cpu'});
+  const device=await trace(beam,{...map,engine:'gpu'});
+  close(cpu.waveMap.fwhmUm[0],Math.sqrt(2*Math.log(2))*0.55*100/(Math.PI*0.4),0.6,'Gaussian width');
+  close(device.waveMap.fwhmUm[0],cpu.waveMap.fwhmUm[0],0.001,'device FWHM');
+  const field=device.waveMap.engines[0];
+  if(field.backend==='cpu'){
+    if(!field.fallback)throw Error('Missing field fallback diagnostic');
+  }else if(field.backend!==(mac?'metal':'vulkan')||!(field.maxAuditError>=0&&field.maxAuditError<=5e-5)){
+    throw Error('Unexpected optical field backend: '+JSON.stringify(field));
+  }
+  return {reflectance:film.samples[0].r,band:band.engine,widthMm:projection.widthMm,
+    fwhmUm:device.waveMap.fwhmUm,workers:device.rayonWorkers,field};
+}
+
+export async function verify({ model, conditions, waves, optimizer, spotRequests, workspace, surfaces, physicalModels }) {
   if (window.self !== window.top || /coopt_\w+_window=1/.test(location.search)) return;
   try {
     await ready();
+    const physical=await verifyPhysical(physicalModels,optimizer.mac);
     const surfaceResults=[];
     for (const {name,request} of surfaces) {
       const reply=await window.coopt.run(request);
@@ -312,7 +359,7 @@ export async function verify({ model, conditions, waves, optimizer, spotRequests
     }
     await emit('coopt-verified', {
       native, waves: result.results[0].data.results, mtf: result.results[1].data,
-      spots,optimizer:optimized,profiles,requirements,surfaceResults,
+      spots,optimizer:optimized,profiles,requirements,surfaceResults,physical,
       workspace: desktopWorkspace,
     });
   } catch (error) {

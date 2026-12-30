@@ -1,4 +1,5 @@
 import { rowOwner as prescriptionRowOwner } from '../data/discrete-table';
+import {physicalVariables} from '../data/physical-fit';
 import { fixedFlatMesh, surfaceVariables } from '../src/analysis/surface-variables.mjs';
 import { displaySurfaceNumber } from '../data/optical-subsystems';
 import { lensLimits } from '../data/lens-constraints';
@@ -97,7 +98,22 @@ function* shapeParameters(config, filter?: string, includeFixed=false, opticalOn
     }
   }
 }
+function* physicalParameters(config,filter?:string) {
+  for(const group of config?.opticalSubsystems??[]) {
+    if(group.source!=='rows')continue;
+    for(const row of group.rows){
+      if(!row?.physical?.fit?.length)continue;
+      const blockId=prescriptionRowOwner(group.id,surfaceIdentity(row));
+      if(filter&&!filter.startsWith(blockId+'.physical/'))continue;
+      for(const entry of physicalVariables(row.physical)){
+        const id=blockId+'.'+entry.key;
+        if(!filter||filter===id)yield {id,blockId,blockType:row.surfType,...entry};
+      }
+    }
+  }
+}
 function shapeParameter(config, id: string) {
+  if(id.includes('.physical/'))return physicalParameters(config,id).next().value||undefined;
   if (id.includes('.shape/')) {
     for (const entry of shapeParameters(config,id)) return entry;
   }
@@ -106,6 +122,8 @@ function shapeParameter(config, id: string) {
 export function listDesignVariables(config, opticalOnly=false) {
   const parameters: {id:string; blockId:string; blockType:string; key:string; value:any}[] = Array.from(prescriptionParameters(config)).filter(p => p.mode === 'V')
     .map(({group,row,mode,...descriptor}) => descriptor);
+  for(const {id,blockId,blockType,key,value} of physicalParameters(config))
+    parameters.push({id,blockId,blockType,key,value});
   for (const {id,blockId,blockType,key,value} of shapeParameters(config,undefined,false,opticalOnly))
     parameters.push({id,blockId,blockType,key,value});
   for (const surface of config?.opticalSurfaces ?? []) {

@@ -8,6 +8,12 @@
 
 **[co-opt を開く](https://yassan8.github.io/co-opt/)** · [ダウンロード](https://yassan8.github.io/co-opt/download/?lang=ja) · [日本語マニュアル](https://yassan8.github.io/co-opt/manual/ja/index.html) · [解説動画](https://youtu.be/bw_j1Rkr2t0) · [English](README.md) · [CLI・MCP](documentation/local-analysis.md) · [自由曲面と瞳の計算（ソース版）](documentation/architecture/surface-pupil-ad.md) · [配布手順](documentation/distribution.md)
 
+## 鏡筒と遮光板による迷光を比較する
+
+Web版の［ファイル］でサンプルの **LED Collimator.json** を開き、［解析］→［co-light・迷光解析］→［co-lightで開く］を選びます。別タブで鏡筒や遮光板を変更し、［比較を実行］→［co-optに戻す］を押します。元のタブで再計算結果を確認し、［設計に適用］を押すと、使用中の構成の機構設定だけが更新されます。
+
+[co-light単独版](https://yassan8.github.io/co-light/) ではJSONファイルからも設計を開けます。[解析範囲と検証例](documentation/architecture/co-light.md)
+
 ## ズームレンズを動かしてみる
 
 1. 作業中のデータがあれば **ファイル → 保存** で保存します。**ファイル → サンプル** から、ファイル名が **WO2023090050A1** で始まるサンプルを開きます。

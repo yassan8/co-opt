@@ -15,5 +15,15 @@ surface_origins = { path = "../../rust-wasm", features = ["native-rayon"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 rayon = "1.10"
 
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# Headless physical-field kernels. WGPU selects Metal on Apple Silicon
+# and Vulkan on Windows. No CUDA toolkit is needed for this path.
+wgpu = { version = "=30.0.2", default-features = false, features = ["std", "wgsl", "vulkan", "metal"] }
+futures-lite = "2.7"
+bytemuck = "1.25"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dev-dependencies]
+naga = { version = "=30.0.2", features = ["wgsl-in", "msl-out"] }
+
 [target.'cfg(windows)'.dependencies]
 co-opt-gpu = { path = "../../crates/co-opt-gpu", optional = true }

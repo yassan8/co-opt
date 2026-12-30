@@ -1,10 +1,12 @@
 import {isZoneMetric,zoneMetrics} from '../../data/zone-operands';
+import {isPhysicalMetric} from '../../data/physical-operands';
+import {physicalMerit} from '../../src/analysis/physical-merit';
 import {resolveRealRay,resolveSequentialRequest as resolveZone} from '../../src/analysis/surface-model.mjs';
 import {invokeSurfaceSync} from '../../src/analysis/surface-kernel.mjs';
 import { evaluateSurfaceSpot, surfaceSpotRequest, usesSurfaceSpot } from '../../src/analysis/surface-spot.mjs';
 import { opticalWorkersEnabled } from '../../src/shared/optical-worker-mode';
 import { hasOpticalHost } from '../../src/desktop/ipc/optical-invoke';
-import { newShape } from '../../src/analysis/surface-contract.mjs';
+import { usesSurfaceTrace } from '../../src/analysis/surface-contract.mjs';
 import { isDiagramMetric,diagrams } from '../../data/curve-operand-definitions';
 import { diagramResult,packCurve } from '../../rust-wasm/ts/requirement-curve';
 import { withExecution, type Execution } from '../../src/shared/execution';
@@ -1982,6 +1984,18 @@ class MeritFunctionEditor {
         }
         if (['ZERN_COEFF','OPD_RMS_WAVES','OPD_RMS_UM'].includes(operandType)
             && needsWavefrontKernel(operand.configId)) return NaN;
+        if (isPhysicalMetric(operandType)) {
+            const system = w.__cooptSystemConfig ?? tryLoadSystemConfigurations();
+            const id = String(operand.configId ?? '').trim() || String(system?.activeConfigId ?? '');
+            const config = system?.configurations?.find((c:any)=>String(c.id)===id || c.name===id);
+            if (!config) throw Error('Select a configuration / 構成を確認してください');
+            const {source,object}=this.getConfigTablesByConfigId(config.id,{preferConfigTables:true});
+            const {value,...step}=physicalMerit(this,operandType,operand,
+                {config:{...config,source,object},rows:opticalSystemData},getRefractiveIndex,requirementWasm());
+            usedRequirementKernel(operandType);
+            this.executionOwner?.response?.('Physical optics',step);
+            return value;
+        }
         if (isZoneMetric(operandType)) return this.powerOperand(operand,opticalSystemData).value;
         const usesWeightedAllWavelengths = [
             'FL', 'EFL', 'EFFL', 'PP1', 'PP2', 'BFL',
@@ -2821,6 +2835,7 @@ class MeritFunctionEditor {
         }
 
         const syncOperand = () => withExecution(this.executionOwner, () => this.calculateOperandValue(operand));
+        if (isPhysicalMetric(operand.operand)) return syncOperand();
         const opticalSystemData = this.getOpticalSystemDataByConfigId(operand.configId);
         const disableRequirementRustFirst = (() => {
             try {
@@ -4264,7 +4279,7 @@ class MeritFunctionEditor {
     // Inputs and snapshots use the same kernel as the optimizer.
     usesSurfaceSpot(data: any[], operand: any): boolean {
         if (!data?.length) return false;
-        if (data.some(newShape)) return true;
+        if (data.some(usesSurfaceTrace)) return true;
         if (!['SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT','SPOT_SIZE_CURRENT'].includes(operand?.operand)) return false;
         const {object} = this.getConfigTablesByConfigId(operand.configId, {preferConfigTables:true});
         return usesSurfaceSpot(data,object);

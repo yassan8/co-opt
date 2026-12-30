@@ -28,6 +28,7 @@ export function ExecutionPanel({ operation }: { operation?: string }) {
 export function ExecutionDetails({ operation, report }: { operation?: string; report: ExecutionReport }) {
   const { steps, nativeRust, rustWasm, rayon, cubecl, cuda, rayonWorkersObserved, webWorkersObserved } = report;
   const hasResult = steps.length > 0;
+  const computeDevices=[...new Set(steps.flatMap(step=>step.computeDevice?[step.computeDevice]:[]))];
   const oxide = cuda === null ? null : steps.some(s=>s.accelerator==='cuda-oxide');
   const cufft = steps.some(s=>s.accelerator==='cuda-cufft');
   const reused = report.reused.length > 0;
@@ -52,7 +53,8 @@ export function ExecutionDetails({ operation, report }: { operation?: string; re
         data-web-workers={webWorkersObserved} data-cubecl={state(cubecl)} data-cuda-oxide={state(oxide)} data-cuda={state(cuda)}>
         {report.status !== 'completed' && <span className="execution-state">{phase}</span>}
         {hasResult ? <>
-          <strong>{cuda ? 'CPU + GPU' : 'CPU'} · {summary}</strong>
+          <strong>{cuda||computeDevices.length ? 'CPU + GPU' : 'CPU'} · {summary}</strong>
+          {!!computeDevices.length && <span data-compute-device={computeDevices.join(',')}>{computeDevices.join(' + ')}</span>}
           <span>Rayon {rayon ? '× ' + rayonWorkersObserved : usage(rayon)}</span>
           {webWorkersObserved > 0 && <span>Web Workers × {webWorkersObserved}</span>}
           {cuda ? <span>{[cubecl && 'CubeCL',oxide && 'cuda-oxide',cufft && 'cuFFT'].filter(Boolean).join(' + ')} · CUDA</span>
@@ -66,9 +68,9 @@ export function ExecutionDetails({ operation, report }: { operation?: string; re
         {data.map(([name,value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
       </dl>
       {hasResult && <dl className="execution-steps">
-        {steps.map(({stage, engine, accelerator, rayonWorkersObserved: r, webWorkersObserved: w}) =>
+        {steps.map(({stage, engine, accelerator, computeDevice, rayonWorkersObserved: r, webWorkersObserved: w}) =>
           <div key={stage + engine + (accelerator ?? '')}><dt>{t(stage)}</dt>
-            <dd>{labels[engine]}{accelerator === 'cuda-cufft' ? ' · cuFFT (CUDA)' : accelerator === 'cuda-oxide' ? ' · cuda-oxide (CUDA)' : accelerator ? ' · CubeCL (CUDA)' : ''}{r ? ' · Rayon × ' + r : ''}{w ? ' · Web Workers × ' + w : ''}</dd>
+            <dd>{labels[engine]}{computeDevice?' · '+computeDevice:''}{accelerator === 'cuda-cufft' ? ' · cuFFT (CUDA)' : accelerator === 'cuda-oxide' ? ' · cuda-oxide (CUDA)' : accelerator ? ' · CubeCL (CUDA)' : ''}{r ? ' · Rayon × ' + r : ''}{w ? ' · Web Workers × ' + w : ''}</dd>
           </div>)}
       </dl>}
       {reused && <p>{t('Cached results do not count as a new calculation.')}</p>}

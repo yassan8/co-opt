@@ -460,5 +460,47 @@
     "url": "https://perso.ens-lyon.fr/frederic.vivien/Enseignement/Master2-2013-2014/01-parallel-scheduling.pdf#page=2",
     "section": "numeric",
     "basis": "theory"
+  },
+  {
+    "id": "R67",
+    "title": "S. J. Byrnes, Multilayer optical calculations (2016)",
+    "url": "https://arxiv.org/abs/1603.02720",
+    "section": "optics",
+    "basis": "theory"
+  },
+  {
+    "id": "R68",
+    "title": "U. Levy, D. Mendlovic and E. Marom, Efficiency analysis of diffractive lenses (2000)",
+    "url": "https://openscholar.huji.ac.il/sites/default/files/uriellevy/files/efficiency_analysis_of_diffractive_lenses.pdf",
+    "section": "fourier",
+    "basis": "theory"
+  },
+  {
+    "id": "R69",
+    "title": "Poke, Introduction to polarization ray tracing",
+    "url": "https://poke.readthedocs.io/en/stable/notebooks/introtopolarization.html",
+    "section": "compare",
+    "basis": "comparison"
+  },
+  {
+    "id": "R70",
+    "title": "EMVA Standard 1288, Release 4.0 Linear",
+    "url": "https://www.emva.org/wp-content/uploads/EMVA1288Linear_4.0Release.pdf",
+    "section": "optics",
+    "basis": "related"
+  },
+  {
+    "id": "R71",
+    "title": "Mitsuba 3, Polarization and coordinate systems",
+    "url": "https://mitsuba.readthedocs.io/en/latest/src/key_topics/polarization.html",
+    "section": "compare",
+    "basis": "comparison"
+  },
+  {
+    "id": "R72",
+    "title": "Optiland, Thin-film and other coating models",
+    "url": "https://docs.optiland.org/api/api_coatings.html",
+    "section": "compare",
+    "basis": "comparison"
   }
 ]

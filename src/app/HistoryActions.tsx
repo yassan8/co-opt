@@ -12,6 +12,11 @@ export function HistoryActions({ icons, onUndo, onRedo }: Props) {
   const history: UndoHistory = window.undoHistory;
   const canUndo = useSyncExternalStore(history.subscribe, () => history.canUndo() && !history.isExecuting);
   const canRedo = useSyncExternalStore(history.subscribe, () => history.canRedo() && !history.isExecuting);
+  return <HistoryButtons {...{icons,onUndo,onRedo,canUndo,canRedo}}/>;
+}
+
+// Stateless presentation also used for a document-local undo stack in co-light.
+export function HistoryButtons({icons,onUndo,onRedo,canUndo,canRedo}:Props&{canUndo:boolean;canRedo:boolean}){
   const button = (undo: boolean) => {
     const name = uiText(undo ? 'Undo' : 'Redo');
     const shortcut = uiText(undo ? 'Undo (Ctrl+Z / Cmd+Z)' : 'Redo (Ctrl+Y / Cmd+Shift+Z)');

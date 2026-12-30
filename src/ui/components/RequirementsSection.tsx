@@ -3,6 +3,7 @@ import { LensConstraints } from './LensConstraints';
 import { opdSourceName } from '../../app/OpdReference';
 import { useLabel } from './SurfaceControls';
 import {isZoneMetric,isAnnulus} from '../../../data/zone-operands';
+import {isPhysicalMetric,isInterfaceMetric} from '../../../data/physical-operands';
 import { zernikeOptions } from '../../analysis/zernike-terms';
 import { ParaxialEstimate, usesVertexPower } from './ParaxialEstimate';
 import {SurfaceSession} from '../../app/SurfaceSession';
@@ -188,6 +189,13 @@ const getOperandDefaults = (operand: string, row: RequirementRow): RequirementRo
   if (['MTFT', 'MTFS', 'MTFA'].includes(operand)) return { param1: '', param2: '1', param3: '', param4: '10', param5: '32' };
   if (operand==='PHASE_DIFF')return {param1:'',param2:'550',param3:'',param4:'0',param5:'0'};
   if (operand==='PHASE_PV'||operand==='PHASE_RMS')return {param1:'',param2:'500',param3:'600',param4:'101',param5:'0'};
+  if (isPhysicalMetric(operand)) {
+    const face=isInterfaceMetric(operand);
+    const i=face?getOpticalRows(row.configId).findIndex((s:any,i:number)=>i>0&&
+      (operand.startsWith('DOE_')?s?.physical?.diffraction:s?.physical?.film)):0;
+    return {param1:'',param2:face?'0':'',param3:face?String(i>0?i:1):'',param4:'',param5:'',
+      wavelengthScope:'PRIMARY',fieldScope:'DEFAULT'};
+  }
   if (isZoneMetric(operand) && !isAnnulus(operand)) return {
     param1:'',param2:'',param3:operand==='LENS_DPTR'?powerFaces({...row,operand})[0]?.value??'1':'',
     param4:'',param5:'',wavelengthScope:'PRIMARY',fieldScope:'DEFAULT'
@@ -636,6 +644,9 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     }));
     const connected=connectedRequirementOptions(row,key);
     if(connected) return connected;
+    if (isInterfaceMetric(operand)&&key==='param3') return getOpticalRows(row.configId).slice(1,-1).map((s,i)=>({
+      value:String(i+1),label:'S'+(i+1)+(s?.comment?' · '+s.comment:'')
+    }));
     if (isZoneMetric(operand)) {
       if(key==='param2')return [{value:'surface',label:uiText('Surface only')},{value:'lens',label:uiText('Single lens')},
         {value:'system',label:uiText('Entire system')}];

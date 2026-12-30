@@ -382,8 +382,8 @@ MTF Average & tangential/sagittal 平均 MTF です。 & \code{\lambda idx}, \co
 \hline
 \rowcolor{OperandHeader}\textbf{UI表示名} & \textbf{評価項目} & \textbf{UIパラメータ表示} & \textbf{管理・制約} \\ \hline
 \endhead
-Edge Thickness & 指定 element の edge thickness です。 & \code{Element}, \code{Height}, \code{Direction} & レンズ縁厚最小確保 \\ \hline
-All Edge Element & 全 element の edge thickness 最小/最大です。 & \code{Mode}, \code{Height}, \code{Direction} & 全レンズ縁厚の一括管理 \\ \hline
+Edge Thickness & 指定 element の edge thickness です。 & \code{Element}, \code{Height}, \code{Direction} & レンズの最小コバ厚の確保 \\ \hline
+All Edge Element & 全 element の edge thickness 最小/最大です。 & \code{Mode}, \code{Height}, \code{Direction} & 全レンズのコバ厚の一括管理 \\ \hline
 Edge Air Gap & 指定 gap の edge air distance です。 & \code{Gap}, \code{Height}, \code{Direction} & 周辺空気隙間不足の防止 \\ \hline
 All Edge Air Gap & 全 gap の edge air distance 最小/最大です。 & \code{Mode} & 全 gap 干渉余裕の一括管理 \\ \hline
 Center Thickness & 指定 element または gap の center thickness です。 & \code{Element/Gap} & 中心厚・成形限界制約 \\ \hline
@@ -462,6 +462,22 @@ System Console は、簡易コマンドを通して状態確認や補助操作�
 \end{itemize}
 
 \section{Analysis UI の詳細}
+\subsection{面の設定と物理光学の解析}
+ナビゲーターと［解析］から各ウインドウを個別に開きます。
+波長は［光源スペクトル］、光源の位置と入射偏光は［光源配置］、受光面は［センサー設定］で指定します。
+光源とセンサーを複製して名前を付け、［設計に適用］で使用中の一組を決めます。
+［受光分布］で照射範囲の均斉度や投影点ごとの位置とぼけを確認します。
+解析画面の光源とセンサーの組合せは、保存済みの評価条件に影響しません。
+レンズデータエディタの［薄膜］列から［薄膜設定］を開きます。
+［co-filmで設計・JSON書出］から co-film を開き、設計した積層を元の面に戻します。
+別々の環境では交換用 JSON を使います。裏面の積層順と装着後の反射率を確認し、
+対象面への取込と［設計に適用］を行います。［薄膜特性］では角度と波長を変えて応答を確認できます。
+拡張データエディタで面を選び、［面の偏光設定］と［回折面設定］を開きます。
+［偏光解析］と［回折効率］で効果を調べ、［面のSAG］で回折段差を確認します。
+［物理光学伝搬］では最終面から観測面までの波長別の複素振幅を合成し、相対強度を表示します。
+絶対受光量は［受光分布］で読みます。
+詳しい設定と参考文献はオンラインマニュアルの同名の章にあります。
+
 \subsection{Render}
 Render は光学系の 3D 表示です。別ウィンドウで開き、レンズ群や設計ブロックの空間配置を視覚的に確認します。
 

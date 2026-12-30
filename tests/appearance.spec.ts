@@ -193,7 +193,7 @@ test('dark mode paints the contents of the workspace editors', async ({ page }) 
     page.locator('.win-tree-leaf').filter({ hasText: new RegExp('^' + name + '$') })
   ).first().click();
   };
-  await open('Source');
+  await open('Source spectrum');
   await expect(page.locator('.win-mdi-content #table-source thead').first()).toHaveCSS('background-color', 'rgb(34, 48, 67)');
   await open('Field');
   await expect(page.locator('.win-mdi-content #table-object thead').first()).toHaveCSS('background-color', 'rgb(34, 48, 67)');

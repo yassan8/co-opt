@@ -2821,7 +2821,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                             surfaceOrigins[i].rotationMatrix
                         );
                     }
-                } else if (surface.surfType === 'Toric' && !__coopt_isThinLensSurface(surface)) {
+                } else if (surface.surfType === 'Toric' && !surface.__cooptLayoutSag && !__coopt_isThinLensSurface(surface)) {
                     // Toric surface rendering
                     
                     const toricDefaultColor = 0x00ccff;

@@ -51,6 +51,7 @@
       "field-psf",
       "relative-illumination",
       "image-simulation",
+      "physical-optics",
       "ghost"
     ]
   },

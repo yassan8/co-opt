@@ -730,11 +730,15 @@ dependencies = [
 name = "co-opt-engine"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "co-opt-gpu",
+ "futures-lite",
+ "naga",
  "rayon",
  "serde",
  "serde_json",
  "surface_origins",
+ "wgpu",
 ]
 
 [[package]]
@@ -747,15 +751,18 @@ dependencies = [
 
 [[package]]
 name = "co-opt-pro"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "base64 0.22.1",
+ "bytemuck",
  "chrono",
  "co-opt-gpu",
  "cocoa",
  "core-graphics 0.24.0",
+ "futures-lite",
  "lazy_static",
  "metal",
+ "naga",
  "objc",
  "rayon",
  "reqwest 0.12.28",
@@ -769,6 +776,7 @@ dependencies = [
  "thiserror 2.0.18",
  "uuid",
  "webview2-com",
+ "wgpu",
  "windows 0.61.3",
 ]
 

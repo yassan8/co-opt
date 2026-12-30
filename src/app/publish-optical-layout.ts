@@ -9,7 +9,8 @@ export function layoutFacesChanged(previous: Configuration['opticalSystem'] = []
   return previous.length !== next.length || next.some((row, i) => {
     const old=previous[i];
     return !old || (row.configurationSurfaceId ?? row.id) !== (old.configurationSurfaceId ?? old.id)
-      || faceType(row) !== faceType(old);
+      || faceType(row) !== faceType(old)
+      || JSON.stringify((row as any).physical?.diffraction)!==JSON.stringify((old as any).physical?.diffraction);
   });
 }
 

@@ -3,6 +3,7 @@ import { useEffect, useState, useRef } from 'react';
 import { refreshConfigurationList, createWorkspaceConfiguration, renameWorkspaceConfiguration } from '../../../ui/configuration-handlers';
 import { openLensConfiguration } from '../../app/configuration-lens-session';
 import { ConfigurationLensValues } from './ConfigurationLensValues';
+import { NavigatorLabel } from './NavigatorLabel';
 import { getConfigurationList, loadSystemConfigurations } from '../../../data/table-configuration';
 function useConfigurationProject() {
   const [project,setProject]=useState(loadSystemConfigurations);
@@ -18,7 +19,8 @@ function useConfigurationProject() {
 export function ActiveConfigurationPicker(){
   const project=useConfigurationProject();
   const [error,setError]=useState('');
-  return <div className="workspace-config-picker"><label>{uiText('Active configuration')}
+  return <div className="workspace-config-picker"><label>
+    <NavigatorLabel icon="layers" label="Active configuration" />
     <select aria-label={uiText('Active configuration')} value={project.activeConfigId} onChange={e=>{setError('');void openLensConfiguration(e.target.value).catch(e=>setError(String(e)));}}>
     {project.configurations.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
     {error && <span role="alert">{error}</span>}</div>;

@@ -127,6 +127,7 @@ impl Aperture {
 }
 pub struct Face {
     pub shape: Shape,
+    pub(super) physical: Option<Box<super::physical::Effects>>,
     pub(super) aim_reference: Option<Box<super::shadow::Reference>>,
     pub pose: Placement,
     pub range: Range,
@@ -139,6 +140,13 @@ pub struct Face {
     pub gap: Option<Key>,
 }
 impl Face {
+    // Films and ideal plates act on amplitude and polarization after the
+    // interface. Only the diffractive phase gradient changes the outgoing
+    // direction. Use this predicate exclusively for geometry-only shortcuts.
+    pub(super) fn diffracts(&self) -> bool {
+        self.physical.as_ref().is_some_and(|fx| fx.diffraction.is_some())
+    }
+
     pub fn read(b: &mut Book, v: &Value) -> Result<Self> {
         only(
             v,
@@ -151,6 +159,7 @@ impl Face {
                 "nOut",
                 "aperture",
                 "transmission",
+                "physical",
                 "gapMm",
             ],
         )?;
@@ -199,6 +208,7 @@ impl Face {
         };
         Ok(Self {
             shape,
+            physical: super::physical::Effects::parse(&v["physical"])?,
             aim_reference,
             pose,
             range,
@@ -626,6 +636,7 @@ impl System {
                 && matches!(target, Some(TraceTarget::Face(_) | TraceTarget::Spot(_)))
                 && surface.default_range
                 && surface.aim_reference.is_none()
+                && !surface.diffracts()
                 && surface.shape.comps.is_empty()
             {
                 use super::shape::Base;
@@ -779,7 +790,7 @@ impl System {
             if image_path {
                 path.opl = path.opl + e.t * medium * if e.t.x < 0. { -1. } else { 1. };
             }
-            if collect && !tape.replay {
+            if collect && !tape.replay && !tape.numeric_path {
                 path.events
                     .push(json!({"surfaceId":id,"local":e.meta(),"oplMm":path.opl.x}))
             }
@@ -823,8 +834,19 @@ impl System {
                 return Ok(path);
             }
             let next = surface.nout.map(|k| x[k]).unwrap_or(medium);
-            let outgoing = exit(local.d, &mut e, surface.action, medium, next)
-                .map_err(|err| err.at("surfaceId", id.as_str()))?;
+            let outgoing = if let Some(element) = surface.physical.as_ref().and_then(|p|p.diffraction.as_ref()) {
+                let (d, phase) = element.deflect(local.d, e.p, e.n, surface.action, medium, next, self.wavelength)
+                    .map_err(|err| err.at("surfaceId", id.as_str()))?;
+                if image_path {
+                    path.phase = path.phase + phase;
+                    path.opl = path.opl + phase;
+                    path.trans = path.trans * element.coefficient(self.wavelength, element.order).norm_sqr();
+                }
+                d
+            } else {
+                exit(local.d, &mut e, surface.action, medium, next)
+                    .map_err(|err| err.at("surfaceId", id.as_str()))?
+            };
             if let Some(err) = e.singular {
                 path.singular = Some(err.at("surfaceId", id.as_str()))
             }
@@ -846,7 +868,7 @@ impl System {
                     uv: e.uv,
                 })
             }
-            if collect && !tape.replay {
+            if collect && !tape.replay && !tape.numeric_path {
                 let event = path.events.last_mut().unwrap();
                 event["outgoing"] = json!(values(ray.d));
                 event["pointMm"] = json!(values(ray.o));
@@ -1191,6 +1213,7 @@ pub fn api(v: &Value) -> Result<Value> {
     let mut b = Book::default();
     let sys = super::assembly::Prescription::read(&mut b, v)?;
     if v["op"] == "inspectSystem" {
+        #[cfg(not(co_light_only))]
         super::optimize::validate(&b, v)?;
         let mut a = sys.inspect();
         a["parameters"] = json!(b.vars);

@@ -1,3 +1,4 @@
+import {fieldPosition} from './field-position';
 import { storageGetItem, storageSetItem } from '../utils/local-storage-gateway.ts';
 import { uiText } from '../src/shared/ui-language.ts';
 import { primaryTraceRows } from './optical-subsystems';
@@ -312,13 +313,7 @@ const IMAGE_HEIGHT_INTERNAL_FIELDS = [
   '__cooptImageHeightTargetY',
 ];
 
-const normalizePositionValue = (value: any): 'Angle' | 'Rectangle' | 'ImageHeight' => {
-  const compact = String(value ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
-  if (compact === 'point' || compact === 'angle' || compact === 'fieldangle') return 'Angle';
-  if (compact === 'rectangle' || compact === 'heightrect' || compact === 'rect' || compact === 'height') return 'Rectangle';
-  if (compact === 'imageheight' || compact === 'imageheigth') return 'ImageHeight';
-  return 'Angle';
-};
+const normalizePositionValue = (value:unknown) => fieldPosition(value)??'Angle';
 
 const clearImageHeightInternalState = (row: any): void => {
   if (!row || typeof row !== 'object') return;

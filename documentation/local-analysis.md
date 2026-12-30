@@ -6,6 +6,9 @@
 | --- | --- | --- |
 | 構成、面数、視野数、波長、入射瞳径、参照球の確認 | `inspect` | `coopt_inspect_design` |
 | [自由曲面と瞳の評価・設計感度](architecture/surface-pupil-ad.md) | `surface` | `coopt_surface` |
+| [co-filmと選択面の積層・基板を交換](architecture/physical-optics.md#co-film) | `export-coating` / `apply-coating` | ファイル生成はCLIのみ |
+| [co-lightの鏡筒・遮光板による迷光比較](architecture/co-light.md) | `surface` の `lightTrace` | `coopt_surface` |
+| [多層膜・偏光・回折・投光の光線追跡、膜厚の調整](architecture/physical-optics.md) | `surface` | `coopt_surface` |
 | 主光線基準のスポットRMS半径（µm） | `spot-rms` | `coopt_spot_rms` |
 | 波面RMSと有効サンプル数 | `wavefront-rms` | `coopt_wavefront_rms` |
 | 像高別のサジタル・タンジェンシャルMTF | `mtf` | `coopt_mtf` |

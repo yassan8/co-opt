@@ -4,6 +4,7 @@ import {checkAnalysisRows} from '../../raytracing/core/versioned-trace.ts';
 import {newShape} from '../analysis/surface-contract.mjs';
 import {desktopKernels} from '../desktop/ipc/kernel-runtime';
 import { AnalysisRunButton } from './AnalysisRunButton';
+import {UseSensorSize} from './physical/UseSensorSize';
 import { ExecutionPanel } from './ExecutionPanel';
 import { computationFailed, currentExecution } from '../shared/execution';
 import {syncGlassWorker} from '../../data/glass.ts';
@@ -13,7 +14,7 @@ import { mtfSpectrum } from '../../evaluation/pupil-transfer';
 import { recordAnalysisResult, trackAnalysisRun } from '../shared/analysis-result';
 import { uiText as t } from '../shared/ui-language';
 import { getRowsFromWindow } from './analysis-rows';
-import { designKey, ghostHost, matchesDesign, setGhostPath, showGhostLayout, type GhostRay } from './ghost-selection';
+import { designKey, ghostHost, ghostStokes, matchesDesign, setGhostPath, showGhostLayout, type GhostRay } from './ghost-selection';
 import { AnalysisGridSamplingField, ANALYSIS_PUPIL_SAMPLING_OPTIONS, usePupilSampling } from './AnalysisGridSamplingField';
 import './GhostPage.css';
 
@@ -25,7 +26,7 @@ type Snapshot = ReturnType<typeof prepare>;
 const usesSeed=(sampling:string)=>sampling==='random' || sampling==='scrambledSobol';
 const defaults: Settings = {sampling:'spiral',seed:'42',reflections:'2',x:'0',y:'10',coating:'',detector:'0',width:'',height:'',spectrum:'all'};
 const ppm = (power:number) => power>0 && power<1e-8 ? (power*1e6).toExponential(2) : (power*1e6).toFixed(2);
-const pct = (power:number) => (power*100).toFixed(3)+'%';
+const pct = (power:number) => power>0&&power<1e-5 ? Number((power*1e6).toPrecision(4))+' ppm' : (power*100).toFixed(3)+'%';
 
 function prepare(s:Settings, grid:number) {
   const model=getRowsFromWindow(ghostHost());
@@ -37,7 +38,7 @@ function prepare(s:Settings, grid:number) {
   if (!/inf|∞/i.test(String(rows[0].thickness))) throw Error('Ghost analysis supports a distant point source only.');
   if (rows.some(row=>['decenterX','decenterY','tiltX','tiltY'].some(key=>
       Math.abs(Number(row[key] ?? row.parameters?.[key] ?? 0))>1e-10) ||
-      /grating|diffract/i.test(row.surfType) || (/freeform/i.test(row.surfType) && !newShape(row)))) {
+      row.physical?.diffraction || /grating|diffract/i.test(row.surfType) || (/freeform/i.test(row.surfType) && !newShape(row)))) {
     throw Error('Ghost tracing requires a centred, sequential refracting lens.');
   }
   checkAnalysisRows(rows);
@@ -70,7 +71,13 @@ function prepare(s:Settings, grid:number) {
   const seed=usesSeed(s.sampling) ? Number(s.seed) : undefined;
   if (seed!==undefined && (!s.seed.trim() || !Number.isInteger(seed) || seed<0 || seed>4294967295))
     throw Error('Enter a seed from 0 to 4294967295 (integer).');
-  const conditions={angles,reflectance,detector,sizeMm,pixels,grid,reflections:Number(s.reflections),sampling:s.sampling,seed};
+  // Blank R uses actual reciprocal layers. An explicit percentage is
+  // the historical, uniform unpolarized model for an A/B comparison.
+  const input=ghostStokes();
+  const useLayers=rows.some(r=>r.physical?.film||r.physical?.plate);
+  const stokes=reflectance==null && (useLayers||input?.slice(1).some(x=>x!==0))
+    ? input??[1,0,0,0] : undefined;
+  const conditions={angles,reflectance,detector,sizeMm,pixels,grid,reflections:Number(s.reflections),sampling:s.sampling,seed,stokes};
   return {design,request:{...conditions,lines},info:{...conditions,spectrum,detectorIndex}};
 }
 
@@ -189,7 +196,11 @@ function Results({result,select,busy,showLayout}:{result:Result;select:(p:Sequen
       {subset && <div className="ghost-scope">{t('Full-frame map and total power include unlisted paths.')}</div>}
       {!all.direct.hits && <b>{t('Direct beam missed the detector.')}</b>}
       <div>{t('Infinite point source')}　·　{info.spectrum.map(l=>(l.wavelength*1000).toFixed(1)).join(' / ')} nm　·　{t('Reflection count')} {info.reflections}　·　{t('Relative to the incident power at the first surface. Select a row to isolate a path.')}</div>
-      <div>{t('Blank lens R uses uncoated Fresnel reflection. A value sets all refracting interfaces.')}　{t('The display is scaled to the peak of each map.')}</div>
+      <div data-ghost-coating={info.stokes?'layered':info.reflectance!=null?'override':'bare'}>
+        {info.stokes?t('Lens coatings and polarization (both directions)')+' · I,Q,U,V = '+info.stokes.join(', '):
+          info.reflectance!=null?t('Uniform R, coatings and polarization bypassed')+' · '+(info.reflectance*100)+'%':t('Uncoated Fresnel reflection')}
+        　{t('The display is scaled to the peak of each map.')}
+      </div>
     </footer>
   </>;
 }
@@ -318,7 +329,9 @@ export default function GhostPage() {
     finally {worker?.terminate();stop.current=undefined;setBusy(false);}
   };
   const field=(name:keyof Settings,label:string,placeholder='',min=-89.999,max?:number)=>
-    <label className="analysis-window-field" data-field={name}><span>{t(label)}</span>
+    <label className="analysis-window-field" data-field={name}
+      title={name==='coating'?t('Leave R blank for surface coatings and polarization. A number replaces these with uniform reflectance.'):undefined}>
+      <span>{t(label)}</span>
       <input aria-label={t(label)} type="number" value={settings[name]} min={min} max={max} step={name==='seed'?1:'any'}
         placeholder={placeholder} onChange={e=>setSettings({...settings,[name]:e.target.value})}/>
     </label>;
@@ -328,13 +341,14 @@ export default function GhostPage() {
     <div className="analysis-window-commandbar">
       <fieldset disabled={busy} className="ghost-light">
         {field('x','Source X (°)','',-89.999,89.999)}{field('y','Source Y (°)','',-89.999,89.999)}
-        {field('coating','Lens R (%)',t('Fresnel'),0,100)}{field('detector','Sensor R (%)','',0,100)}
+        {field('coating','Lens R (%)',t('Auto'),0,100)}{field('detector','Sensor R (%)','',0,100)}
         <label className="analysis-window-field"><span>{t('Wavelength')}</span>
           <select value={settings.spectrum} onChange={e=>setSettings({...settings,spectrum:e.target.value})}>
             <option value="all">{t('Source weighted')}</option><option value="primary">{t('Reference wavelength')}</option>
           </select>
         </label>
         {field('width','Frame width (mm)',t('Auto'),0)}{field('height','Frame height (mm)',t('Auto'),0)}
+        <UseSensorSize copy={size=>setSettings({...settings,...size})}/>
       </fieldset>
       <fieldset disabled={busy}>
         <label className="analysis-window-field"><span>{t('Reflection count')}</span>

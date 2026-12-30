@@ -117,7 +117,8 @@ fn evaluate<const N: usize>(
         let end = regular(dot(hit.d, hit.n)).map_err(at)?;
         let next = face.nout.map(|i| x[i]).unwrap_or(index);
         let ratio = index / next;
-        let bend = if face.action == Action::Pass {
+        let element = face.physical.as_ref().and_then(|e| e.diffraction.as_ref());
+        let bend = if face.action == Action::Pass && element.is_none() {
             None
         } else {
             let n = f.dir_local(hit.n);
@@ -170,7 +171,14 @@ fn evaluate<const N: usize>(
             // Enforce d2·delta_d2 = 0 to eliminate delta_lambda.
             if let Some(h) = &bend {
                 let dn = f.dir_world(h.normal_change(f.dir_local(*pos)));
-                let u = add(scale(*slope, ratio), scale(dn, end - ratio * dz));
+                let mut u = add(scale(*slope, ratio), scale(dn, end - ratio * dz));
+                if let Some(doe) = element {
+                    let p = f.local(hit.p);
+                    let g = f.dir_world(doe.phase(p).1);
+                    let dg = f.dir_world(doe.slope_change(p, f.dir_local(*pos)));
+                    let factor = D::constant(doe.order as f64 * sys.wavelength * 1e-6) / next;
+                    u = add(u, scale(sub(dg, scale(dn, dot(hit.n, g))), factor));
+                }
                 *slope = sub(u, scale(hit.n, dot(u, hit.d) / end));
             }
         }
