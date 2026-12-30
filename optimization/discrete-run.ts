@@ -5,6 +5,7 @@ import { alternativeCount, exhaustiveAlternatives, groupSearchSettings, pointAt,
   screenAlternatives, seededProbes, restartCost, type Assessment, type Point, type Probe, type Proposal } from './discrete-search';
 import { requirementRole } from './sqp-spot-objective';
 import { requirementTableScore } from './requirement-score';
+import { withMeritContext } from './merit-context';
 
 type Model=SystemConfiguration;
 type Options=Record<string,any>;
@@ -63,7 +64,10 @@ function enabled(row:any) {
 async function measure(model:Model,original:any[]):Promise<Measurement> {
   refreshGroupOptics(model);
   const fresh=original.map(r=>({...r,current:null,status:'Pending',score:null,_violation:null,_contribution:null}));
-  const evaluated:any[]=await withTrialModel(model,()=>window.__cooptEvaluateCommittedRequirements(fresh,true));
+  // Acquire the shared merit context before pinning the trial, as in verifyFit.
+  // Display refreshes may cancel their own reads but must never cancel this one.
+  const evaluated:any[]=await withMeritContext(()=>withTrialModel(model,()=>
+    window.__cooptEvaluateCommittedRequirements(fresh,false,true)));
   const rows=evaluated.filter(enabled);
   if (!rows.length || rows.length!==original.filter(enabled).length) throw Error('Incomplete evaluation');
   const {score}=requirementTableScore(evaluated);

@@ -148,6 +148,18 @@ test('stopping after a trial keeps only a verified whole row, without persisting
     const saved=JSON.parse(localStorage.getItem('systemConfigurations')!);
     let stop=false;
     const writes:string[]=[];
+    // Force a status refresh during both the starting and fitted measurements.
+    // It may retire its own reader, never a candidate needed by the solver.
+    const evaluate=w.__cooptEvaluateCommittedRequirements;
+    let cancelledDisplay=0;
+    w.__cooptEvaluateCommittedRequirements=(...args:any[])=>{
+      const pending=evaluate(...args);
+      if (w.__cooptPreferRuntimeSystemConfig) {
+        cancelledDisplay++;
+        w.__cooptCancelDisplayRequirements();
+      }
+      return pending;
+    };
     const result=await w.OptimizationMVP.run({
       method:'kkt-sqp',maxIterations:2,spotRayCountFast:64,kktStrictRayGridSize:8,
       systemRequirementsRows:saved.systemRequirements,shouldStop:()=>stop,
@@ -158,8 +170,12 @@ test('stopping after a trial keeps only a verified whole row, without persisting
         if (ev.groupProgress?.phase==='probe') stop=true;
       },
     });
-    return {writes,report:result.discrete,config:result.systemConfigSnapshot.configurations[0]};
+    w.__cooptEvaluateCommittedRequirements=evaluate;
+    return {cancelledDisplay,writes,report:result.discrete,config:result.systemConfigSnapshot.configurations[0]};
   });
+  expect(run.cancelledDisplay).toBeGreaterThanOrEqual(2);
+  expect(run.report.trials[0]).toMatchObject({phase:'initial',accepted:true,feasible:true});
+  expect(run.report.failedMeasurements).toBe(0);
   expect(run.writes.length).toBeGreaterThan(1);
   expect(new Set(run.writes)).toEqual(new Set(['38-576/26']));
   expect(run.report.aborted).toBe(true);

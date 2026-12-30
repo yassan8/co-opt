@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expandedTriplet } from './expanded-triplet';
-import { exportProject } from './lens-sheet-helpers';
+import { exportProject, expectConstraintGroups } from './lens-sheet-helpers';
 
 import { displayRms, requirementRole } from '../optimization/sqp-spot-objective';
 import { priorityWeight } from '../optimization/requirement-score';
@@ -88,7 +88,8 @@ test('grouped constraint options keep their IDs for both a cell and a selection'
   const first=cell(page,1);
   await first.dblclick();
   const list=first.locator('select');
-  await expect(list.locator('optgroup')).toHaveCount(10);
+  await expectConstraintGroups(list);
+  await expectConstraintGroups(bulk);
   const options=await list.locator('optgroup option').evaluateAll(nodes=>nodes.map(o=>(o as HTMLOptionElement).value));
   expect(new Set(options).size).toBe(options.length);
   expect(options).toEqual(await bulk.locator('optgroup option').evaluateAll(nodes=>nodes.map(o=>(o as HTMLOptionElement).value)));

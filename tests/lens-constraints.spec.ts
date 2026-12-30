@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { editCell, exportProject, pasteCells } from './lens-sheet-helpers';
+import { editCell, exportProject, pasteCells, waitForProjectLoader } from './lens-sheet-helpers';
 import { flipLensRange } from '../data/lens-flip';
 import { lensLimits, migrateLensLimits, setLensLimits, intersectLensLimits } from '../data/lens-constraints';
 import { setCellControl } from '../data/lens-cell-controls';
@@ -65,12 +65,12 @@ test('flipping transports spacing limits and reverses signed, one-sided radius l
 });
 
 async function load(page:Page,file:any) {
-  await page.evaluate(data=>window.__loadAllDataObjectIntoApp(data,{filename:'limits.json'}),file);
+  await waitForProjectLoader(page);
+  expect(await page.evaluate(data=>window.__loadAllDataObjectIntoApp(data,{filename:'limits.json'}),file)).toBe(true);
 }
 async function open(page:Page,file=cooke()) {
   page.on('dialog',dialog=>dialog.accept());
   await page.goto('./',{waitUntil:'domcontentloaded'});
-  await page.waitForFunction(()=>!!window.getWASMSystem?.()?.isWASMReady && !!window.__loadAllDataObjectIntoApp);
   await load(page,file);
 }
 async function show(page:Page,name:string) {

@@ -1,13 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { exportProject } from './lens-sheet-helpers';
+import { exportProject, expectConstraintGroups, waitForProjectLoader } from './lens-sheet-helpers';
 
 test.use({locale:'ja-JP',hasTouch:true,isMobile:true,viewport:{width:390,height:844}});
 
 async function openTriplet(page:Page) {
   page.on('dialog',dialog=>dialog.accept());
   await page.goto('./',{waitUntil:'domcontentloaded'});
-  await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp==='function');
+  await waitForProjectLoader(page);
   const data=JSON.parse(readFileSync('Examples/Cooke Triplet Start.json','utf8'));
   await page.evaluate(data=>window.__loadAllDataObjectIntoApp(data,{filename:'triplet.json'}),data);
   await expect(page.locator('.phone-lens-sheet tbody tr')).toHaveCount(9);
@@ -153,7 +153,7 @@ test('phone EFL limits reuse just the matching primary rows and the narrow scree
   expect(box.y+box.height).toBeLessThanOrEqual((await nav.boundingBox())!.y);
   const operand=page.locator('.phone-target-form').getByRole('combobox',{name:'制約',exact:true});
   await expect(operand).toHaveValue('EFL');
-  await expect(operand.locator('optgroup')).toHaveCount(10);
+  await expectConstraintGroups(operand);
   await expect(operand.locator('optgroup[label="経路・検出面"] option[value="ROUTE_SPOT"]')).toHaveText('スポットRMS');
   await expect(page.locator('.phone-target-form').getByLabel('目標',{exact:true})).toHaveValue('50.3');
   await nav.locator('button').nth(3).tap();

@@ -1,12 +1,13 @@
 import {expect,type Page} from '@playwright/test';
+import {waitForProjectLoader} from './lens-sheet-helpers';
 
 export async function load(page:Page,file:any) {
-  await page.evaluate(f=>window.__loadAllDataObjectIntoApp(f,{filename:'stock.json'}),file);
+  await waitForProjectLoader(page);
+  expect(await page.evaluate(f=>window.__loadAllDataObjectIntoApp(f,{filename:'stock.json'}),file)).toBe(true);
 }
 export async function open(page:Page,file:any) {
   page.on('dialog',d=>d.accept());
   await page.goto('./?coopt_analytics=off',{waitUntil:'domcontentloaded'});
-  await page.waitForFunction(()=>!!window.getWASMSystem?.()?.isWASMReady && !!window.__loadAllDataObjectIntoApp);
   await load(page,file);
 }
 export async function groupPanel(page: Page) {

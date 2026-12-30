@@ -1,5 +1,26 @@
 import { expect, type Page, type Locator } from '@playwright/test';
 
+// An exported loader alone can still belong to the startup navigation.
+// Wait for the main document and the editor that will receive the new lens.
+export async function waitForProjectLoader(page: Page) {
+  await page.waitForFunction(() => {
+    const w=window as any;
+    return !w.__cooptCacheRedirect && w.__cooptReactMounted && w.__cooptMainReady &&
+      w.getWASMSystem?.()?.isWASMReady && typeof w.__loadAllDataObjectIntoApp==='function' &&
+      !w.__cooptFileLoadInProgress && w.tableOpticalSystem?.initialized!==false;
+  });
+}
+
+export async function expectConstraintGroups(menu: Locator) {
+  await expect(menu.locator('optgroup')).toHaveCount(14);
+  for (const [label, key] of [
+    ['多層膜・偏光', 'FILM_R'], ['回折・物理光学伝搬', 'WAVE_FWHM_X'],
+    ['投光・受光', 'RX_EFF'], ['投影パターン', 'PROJ_HEIGHT'],
+  ]) {
+    await expect(menu.locator('optgroup[label="'+label+'"] option[value="'+key+'"]')).toHaveCount(1);
+  }
+}
+
 export async function editCell(cell: Locator,value: string,confirm='Enter') {
   await cell.click();
   await cell.press('F2');
