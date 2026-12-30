@@ -36,9 +36,40 @@ Macは各行の先頭の `.\co-opt.cmd` を `./co-opt` に変更する。この�
 
 MCPで使う場合は `codex.example.toml` を参照し、同梱の実行ファイル、サーバー、読み取り対象のフォルダーの絶対パスを自分の環境に合わせる。既存の設定は自動変更しない。
 
-## Windows x64で波面・スポット・最適化を並列計算する
+## CLIでSLSQPをRustから直接実行する
 
-Windows版のZIPを丸ごと展開し、同梱の25視野トリプレットで試せる。`--engine native` はCPU、`--engine cuda` はCubeCL、`--engine cuda-oxide` はCUDA Rustで対応する光線を追跡する。未指定時は従来のWASMを使う。
+v0.1.12から、 `optimize --engine native --direct-slsqp` はブラウザを起動しない。Node.js が保存形式を検査し、処方と要件を一度だけローカルの `co-opt-engine` に渡す。Rust が実光線、近軸量、歪曲、波面の計算、差分、直線探索、制約境界の再評価を担当する。反復中にブラウザやWASMを呼び出さない。未対応の条件はエラーで終了する。従来の経路は `--direct-slsqp` を省いて利用できる。
+
+Apple Silicon搭載MacとWindows x64の配布キットに、テスト用に作った単レンズとその最適化条件を同梱している。Macでは次の2行を実行する。Windowsでは先頭の `./co-opt` を `.\co-opt.cmd` に置き換える。
+
+```sh
+./co-opt inspect --model examples/direct-singlet.json
+./co-opt optimize --engine native --direct-slsqp --threads 2 --model examples/direct-singlet.json --conditions examples/direct-slsqp.json --out direct.json
+```
+
+この例は波長587.6 nm、半画角0°と4°の単レンズで、絞り半径を変数にする。実入射瞳径（mm）と最大半画角（度）の積の目標は28。視野2の波面RMSを32格子で評価する。両OSの配布試験では積の誤差を0.00001未満とし、入力ファイルの保存内容が変わらないことを確かめる。
+
+ソースから使う場合のビルドと動作確認は次の通り。
+
+```sh
+cargo build --locked --release --manifest-path src-tauri/Cargo.toml -p co-opt-engine
+node --import tsx diagnostics/direct-slsqp.mjs
+node --import tsx tools/cli/main.mjs optimize --engine native --direct-slsqp --threads 3 \
+  --model design.json --conditions '{"configurationId":1,"method":"slsqp","grid":32,"maxIterations":5,"inequalityConstraints":true,"includeModel":true}'
+```
+
+- 対応範囲は、単一構成・単一波長、無限遠、Y方向の非負の半画角、数値屈折率と空気、球面・平面、円形開口、実絞り1面、実射出瞳基準。各面の識別子と、構成内外で整合した光源・画角・要件表が必要。変数は曲率半径、厚さ・間隔、開口半径。各変数に `mode="V"`、正の `scale` と有限の上下限を設定する。
+- 対応する要件は `REAY`、`ENPD_REAL`、`HFOV`、先行行の四則演算 `REQMATH`、`EFL`、`TSL`、`THIC` と要素・空気の最小縁厚、最大画角の `DIST_AT`、`OPD_RMS_WAVES`。有効な目的行は等号、制約行は不等号とする。波面は32以上の対応格子でピストンと傾きのみ除去する。毎回算出した近軸瞳を波面格子に使い、実入射瞳径は実光線で個別に評価する。
+- 出力はJSONのみ。`session.runtime` が `native-rust`、`session.browser` が `null` になる。差分計算点は採用しない。最良の実行可能点を最終再評価し、条件を満たす点がなければ入力を保ったままエラーを返す。最適化後は必要な分解能で性能を再確認する。
+
+
+## 25視野の波面検算と鏡映対称性
+
+`wavefront-rms` は複数の条件を配列で受け、対応する視野をRustで一括計算する。CPUでは `--threads` を上限に並列処理する。Native CPUは同軸の球面・平面系で、実際の入射位置と方向がYZ面に対して鏡映一致する光線に限り、追跡結果を再利用する。瞳格子の全サンプルで参照球補正と集計を行う。比較時には環境変数 `COOPT_OPD_MIRROR_X=0` で再利用を無効化できる。配布試験で同梱トリプレットの25視野すべてについて、通過数と参照球半径の一致、波面RMS差が10⁻¹²波未満であることを確認する。
+
+## Windows x64とApple Silicon搭載Macで並列計算する
+
+両OSともZIPを丸ごと展開し、同梱の25視野トリプレットで試せる。`--engine native` は両OSでCPUを使用する。Windows版はさらに `--engine cuda` はCubeCL、`--engine cuda-oxide` はCUDA Rustで対応する光線を追跡する。未指定時は従来のWASMを使う。以下のGPU用コマンドをMacで実行する場合は `--engine native` に変更する。
 
 ```powershell
 .\co-opt.cmd inspect --model examples/native-triplet.json

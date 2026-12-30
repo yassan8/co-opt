@@ -54,6 +54,8 @@ mod requirements;
 mod row_math;
 mod candidates;
 pub use requirements::edge_surface_sag;
+#[cfg(all(feature = "native-rayon", not(target_arch = "wasm32")))]
+pub use requirements::{requirement_paraxial, requirement_geometry, requirement_limits, requirement_hfov};
 mod aberration_analysis;
 mod analysis_kernels;
 mod focus_analysis;

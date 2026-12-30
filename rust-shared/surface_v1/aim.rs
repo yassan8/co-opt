@@ -315,6 +315,7 @@ pub struct Solver<'a> {
     // It is a fallback Newton seed, never a substitute for a pupil sample.
     joint_origin: Option<[f64; 2]>,
     pub report: Report,
+    pub(super) continue_chief: bool,
     #[cfg(feature = "native-rayon")]
     pub(super) prediction: Option<[f64; 2]>,
     #[cfg(feature = "native-rayon")]
@@ -332,6 +333,7 @@ impl<'a> Solver<'a> {
             scratch: Tape::default(),
             joint_origin: None,
             report: Report::default(),
+            continue_chief: false,
             #[cfg(feature = "native-rayon")]
             prediction: None,
             #[cfg(feature = "native-rayon")]
@@ -633,6 +635,32 @@ impl<'a> Solver<'a> {
                 }
                 let center = l.target([D::default(); 2]);
                 if center.map(|a| a.x) == xy {
+                    // Direct SLSQP can reach wide fields where even the first
+                    // surface misses a straight seed. Predict the launch by
+                    // continuing the chief in field slope from the axis. Keep
+                    // all intermediate iterations off the derivative tape.
+                    if self.continue_chief && matches!(l.sys.field, Field::Parallel(_)) {
+                        let [x, y, z] = values(dir);
+                        let mut prior = [0.; 4];
+                        let mut last = [0.; 4];
+                        let mut probe = Tape::default();
+                        probe.value_only = true;
+                        self.report.reseeds += 1;
+                        for i in 0..32 {
+                            let t = f64::from(i) / 32.;
+                            let v = [x * t, y * t, z];
+                            let norm = v.iter().map(|a| a * a).sum::<f64>().sqrt();
+                            let seed = std::array::from_fn(|j| 2. * last[j] - prior[j]);
+                            prior = last;
+                            let Ok(next) = self.iterate(g, seed, v.map(|a| a / norm), xy, &mut probe)
+                            else {
+                                return Err(original);
+                            };
+                            last = next;
+                        }
+                        let seed = std::array::from_fn(|j| 2. * last[j] - prior[j]);
+                        return self.iterate(g, seed, values(dir), xy, tape).map_err(|_| original);
+                    }
                     return Err(original);
                 }
                 h[..2]

@@ -9,6 +9,7 @@ import JSZip from 'jszip';
 import { build as buildSite } from 'vite';
 import { assetsFor } from '../../src/distribution/assets.mjs';
 import { platform, version, staging } from './settings.mjs';
+import { directExample } from './direct-example.mjs';
 import { buildNativeCli } from './cli-native.mjs';
 import { rustNotices } from './rust-notices.mjs';
 
@@ -21,10 +22,11 @@ function add(name, bytes, executable = false) {
   kit.file(name, bytes, { unixPermissions: executable ? 0o100755 : 0o100644 });
 }
 
-if (win) {
-  add('runtime/co-opt-engine.exe', buildNativeCli(), true);
-  add('legal/native-rust.txt', rustNotices({cli:true, gpu:true}));
-}
+add(win ? 'runtime/co-opt-engine.exe' : 'runtime/co-opt-engine', buildNativeCli(), true);
+add('legal/native-rust.txt', rustNotices({cli:true, gpu:win}));
+const example = directExample();
+add('examples/direct-singlet.json', JSON.stringify(example.model,null,2));
+add('examples/direct-slsqp.json', JSON.stringify(example.options,null,2));
 for (const name of ['native-triplet', 'native-wavefront', 'native-spot', 'native-optimize', 'candidate-unit', 'candidate-conditions']) {
   add('examples/' + name + '.json', readFileSync('tests/fixtures/' + name + '.json'));
 }
@@ -148,7 +150,7 @@ add('README.txt', [
   run + ' wavefront-rms --model examples/model.json --conditions examples/wavefront.json --out wave.csv',
   run + ' mtf --model examples/model.json --conditions examples/conditions.json --out mtf.json',
   '',
-  'analyze、optimize、workflow はインストール済みのEdge、Chrome、Playwright Chromiumのいずれかをオフラインで使います。',
+  'analyze、通常のoptimize、workflow はインストール済みのEdge、Chrome、Playwright Chromiumのいずれかをオフラインで使います。',
   'The workspace uses a local sandboxed Edge, Chrome or Playwright Chromium in offline mode. Other commands need no browser.',
   run + ' analyze --model examples/model.json --conditions examples/psf.json --out psf.csv',
   '',
@@ -156,6 +158,13 @@ add('README.txt', [
   run + ' inspect --model examples/candidate-unit.json',
   run + ' workflow --model examples/candidate-unit.json --conditions examples/candidate-conditions.json --out unit-result.json',
   'https://github.com/yassan8/co-opt/blob/main/documentation/candidate-generation.md',
+  '',
+  'Mac (Apple Silicon) / Windows x64: Native CPU, parallel wavefront RMS and browser-free SLSQP',
+  '対応する単色の同軸系は --direct-slsqp でブラウザを起動せずに最適化できます。',
+  run + ' inspect --model examples/direct-singlet.json',
+  run + ' optimize --engine native --direct-slsqp --threads 2 --model examples/direct-singlet.json --conditions examples/direct-slsqp.json --out direct.json',
+  run + ' wavefront-rms --model examples/native-triplet.json --conditions examples/native-wavefront.json --engine native --threads 2 --out wave-native.json',
+  'https://github.com/yassan8/co-opt/blob/main/documentation/local-analysis.md',
   ...(win ? [
     '',
     'Windows x64では --engine native でCPU並列、--engine cuda でCubeCL、--engine cuda-oxide でCUDA Rustを選択できます。',

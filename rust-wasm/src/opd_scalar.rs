@@ -4,6 +4,9 @@
 #[cfg(feature = "native-rayon")]
 #[path = "opd_device.rs"]
 mod device;
+#[cfg(feature = "native-rayon")]
+#[path = "opd_mirror.rs"]
+mod mirror;
 use super::{solve_linear, PackedMeta};
 #[cfg(feature = "native-rayon")]
 pub use device::{detector, Device};
@@ -269,7 +272,15 @@ pub(super) fn evaluate(
             }
         }
     }
+    // Reuse only exact reflected launches on a certified coaxial prescription.
+    // Each sample still has its own reference, aperture result and fit position.
+    #[cfg(feature = "native-rayon")]
+    let symmetric = matches!(job.device, Device::Cpu)
+        && std::env::var_os("COOPT_OPD_MIRROR_X").as_deref() == Some(std::ffi::OsStr::new("1"))
+        && device::train(packed, target, object_n).is_some();
     let trace_row = |y| {
+        #[cfg(feature = "native-rayon")]
+        let mut pairs = symmetric.then(|| mirror::Pairs::new(n));
         let v = coordinate(y);
         let mut row = Vec::with_capacity(n);
         let mut requested = 0;
@@ -280,6 +291,12 @@ pub(super) fn evaluate(
             }
             requested += 1;
             let Some(ray) = launch(u, v) else { continue };
+            #[cfg(feature = "native-rayon")]
+            let hit = match &mut pairs {
+                Some(cache) => cache.trace(x, ray, &trace),
+                None => trace(&ray),
+            };
+            #[cfg(not(feature = "native-rayon"))]
             let hit = trace(&ray);
             if let Some(sample) = finish(x, y, ray, hit)? {
                 row.push(sample);

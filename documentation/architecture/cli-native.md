@@ -1,4 +1,8 @@
-# 07｜Windows x64 CLIの光学計算
+# 07｜Windows x64とApple SiliconのCLI光学計算
+
+v0.1.12から、MacのCLIにも `runtime/co-opt-engine` と依存物の許諾文を同梱する。両OSで `--engine native` の並列CPU計算と [ブラウザを使わない直接実行](../local-analysis.md) に対応する。直接実行は `optimize --engine native --direct-slsqp` で指定する。対応条件を満たさない入力は終了コード1で失敗する。通常の最適化は従来の経路を維持する。GPUの例はWindows向け。
+
+## Windowsでの使い方
 
 [配布ページ](https://yassan8.github.io/co-opt/download/?lang=ja)の Windows x64 用「CLI・MCP」を**フォルダーごと展開**する。v0.1.6から、`runtime/co-opt-engine.exe` と `legal/native-rust.txt` が入っている。Node.js、Rustのビルド環境、AI契約は追加不要。最適化にはインストール済みの Edge、Chrome、Playwright Chromium のいずれかをオフラインで使う。波面・スポットのRMSはブラウザー不要。v0.1.9ではCUDA Rust方式を追加した。
 

@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 struct RealRay {
     sys: System,
     surface: usize,
+    continue_chief: bool,
     pupil: Option<[f64; 2]>,
 }
 
@@ -25,6 +26,7 @@ pub(super) fn evaluate(v: &Value) -> Result<Value> {
             &RealRay {
                 sys,
                 surface: 1,
+                continue_chief: false,
                 pupil: None,
             },
             v,
@@ -46,6 +48,7 @@ pub(super) fn evaluate(v: &Value) -> Result<Value> {
         &RealRay {
             sys,
             surface,
+            continue_chief: v["continueChief"] == true,
             pupil: Some(pupil),
         },
         v,
@@ -73,6 +76,7 @@ impl Problem for RealRay {
         let work = x.iter().map(|v| D::<4>::constant(v.x)).collect::<Vec<_>>();
         let layout = Layout::new(sys, x);
         let mut solver = Solver::new(sys, &work);
+        solver.continue_chief = self.continue_chief;
         let direction = solver.field(&layout, tape)?;
         // One optical system, one field solve, and one shared tape. Both
         // rim rays must pass the exact same tests as a single REAY query.

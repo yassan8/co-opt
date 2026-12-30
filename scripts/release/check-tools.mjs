@@ -33,7 +33,7 @@ assert.equal(execFileSync(runtime, [entry, '--version'], opts).trim(), version);
 const launch = (...args) => win
   ? execFileSync(process.env.ComSpec, ['/d', '/c', 'co-opt.cmd', ...args], opts)
   : execFileSync(join(cwd, 'co-opt'), args, opts);
-if (win) checkNativeCli(cwd,launch);
+checkNativeCli(cwd,launch);
 
 // Run twice via the packaged launcher. The first generation replaces the
 // current catalog row. Explicit references must keep the original ranking.

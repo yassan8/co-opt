@@ -1,4 +1,4 @@
-//! Private, line-framed numerical worker for the offline Windows kit. The
+//! Private, line-framed numerical worker for the offline CLI kits. The
 //! caller supplies normalized data, never a command, a library or a file path.
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
@@ -6,6 +6,9 @@ use surface_origins::{opd_scalar, slsqp::Slsqp};
 
 #[path = "../../../rust-shared/spot_host.rs"]
 mod spots;
+
+#[path = "../../../rust-shared/direct_slsqp.rs"]
+mod direct_slsqp;
 
 #[cfg(test)]
 mod tests;
@@ -61,6 +64,12 @@ impl Engine {
                     serde_json::to_value(spots::compute_surface_spots(requests, gpu)?)
                 };
                 output.map_err(|e| e.to_string())
+            }
+            Some("slsqp.direct") => {
+                if self.solver.is_some() {
+                    return Err("SLSQP already active".into());
+                }
+                direct_slsqp::run(packet)
             }
             Some("slsqp.start") => {
                 if self.solver.is_some() {

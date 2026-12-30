@@ -1,14 +1,17 @@
-// Run via the extracted co-opt.cmd, so the test cannot silently fall back
+// Run via the extracted launcher, so the test cannot silently fall back
 // to a source checkout, system Node, or a local development engine.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export function checkNativeCli(cwd, launch) {
-  const exe = readFileSync(join(cwd,'runtime/co-opt-engine.exe'));
-  assert.equal(exe.readUInt16LE(exe.readUInt32LE(0x3c)+4),0x8664);
+  const win = process.platform === 'win32';
+  const exe = readFileSync(join(cwd,'runtime',win ? 'co-opt-engine.exe' : 'co-opt-engine'));
+  if (win) assert.equal(exe.readUInt16LE(exe.readUInt32LE(0x3c)+4),0x8664);
+  else assert.equal(exe.readUInt32LE(4),0x0100000c);
   const legal = readFileSync(join(cwd,'legal/native-rust.txt'),'utf8');
-  for (const text of ['co-opt CLI','rayon  ','cubecl-llvm  ','cudarc  ','LLVM 23.1.0','NVIDIA CUDA Rust','cuda-oxide','THIRD PARTY NOTICES']) {
+  const gpu = win ? ['cubecl-llvm  ','cudarc  ','LLVM 23.1.0','NVIDIA CUDA Rust','cuda-oxide','THIRD PARTY NOTICES'] : [];
+  for (const text of ['co-opt CLI','rayon  ','rustfft  ',...gpu]) {
     assert.ok(legal.includes(text),text);
   }
   const model = ['--model','examples/native-triplet.json'];
@@ -23,11 +26,30 @@ export function checkNativeCli(cwd, launch) {
   assert.equal(control.execution.nativeRust,false);
   assert.ok(Math.abs(control.results[24].rms.value-1.83953693440852)<1e-8);
   const cpu = ['--engine','native','--threads','2'];
+  // Same real reference sphere, launch grid and piston/tilt fit on every field.
+  const trace = mode => {
+    const previous = process.env.COOPT_OPD_MIRROR_X;
+    try {
+      process.env.COOPT_OPD_MIRROR_X = mode;
+      return JSON.parse(launch(...wave,...cpu)).results;
+    } finally {
+      if (previous === undefined) delete process.env.COOPT_OPD_MIRROR_X;
+      else process.env.COOPT_OPD_MIRROR_X = previous;
+    }
+  };
+  const full = trace('0'), mirrored = trace('1');
+  assert.equal(full.length,25);
+  assert.equal(mirrored.length,25);
+  full.forEach((r,i) => {
+    assert.deepEqual(mirrored[i].samples,r.samples);
+    assert.equal(mirrored[i].conditions.referenceSphere.radiusMm,r.conditions.referenceSphere.radiusMm);
+    assert.ok(Math.abs(mirrored[i].rms.value-r.rms.value)<1e-12);
+  });
   const ready = new Set();
-  for (const engine of ['native','cuda','cuda-oxide']) {
+  for (const engine of win ? ['native','cuda','cuda-oxide'] : ['native']) {
     const {results,execution:e} = JSON.parse(launch(...wave,'--engine',engine,'--threads','2'));
     assert.equal(e.nativeRust,true);
-    assert.equal(e.gpuCompiled,true);
+    assert.equal(e.gpuCompiled,win);
     assert.equal(e.threads,2);
     assert.ok(e.rayonWorkersObserved>=1 && e.rayonWorkersObserved<=2);
     assert.ok(e.rayonPeakActive>=1 && e.rayonPeakActive<=e.rayonWorkersObserved);
@@ -54,8 +76,22 @@ export function checkNativeCli(cwd, launch) {
     });
     console.log(engine,e.engine,e.wavefront,e.fallbacks);
   }
-  checkLongRadiusWavefront(cwd, launch, ready);
-  checkNativeSpots(launch,model,ready);
+  if (win) {
+    checkLongRadiusWavefront(cwd, launch, ready);
+    checkNativeSpots(launch,model,ready);
+  }
+  const direct = ['optimize','--model','examples/direct-singlet.json',
+    '--conditions','examples/direct-slsqp.json','--direct-slsqp',...cpu];
+  const original = readFileSync(join(cwd,'examples/direct-singlet.json'));
+  const result = JSON.parse(launch(...direct));
+  assert.deepEqual(result.session,{runtime:'native-rust',browser:null});
+  assert.equal(result.execution.nativeRust,true);
+  assert.equal(result.execution.wavefront.wasmFields,0);
+  assert.ok(result.execution.wavefront.nativeFields>1 && result.execution.slsqpSteps>1);
+  assert.deepEqual(result.execution.fallbacks,{});
+  assert.ok(Math.abs(result.optimizedModel.systemRequirements[2].current-28)<1e-5);
+  assert.deepEqual(readFileSync(join(cwd,'examples/direct-singlet.json')),original);
+  console.log('Browser-free native optimization passed on',process.platform,process.arch);
   const header = launch(...wave,...cpu,'--format','csv').split('\n')[0];
   assert.match(header,/rayonWorkersObserved,accelerator,cudaRays,cpuRetriedRays,fallback/);
   const optimized=JSON.parse(launch('optimize',...model,'--conditions','examples/native-optimize.json',...cpu));
@@ -70,7 +106,7 @@ export function checkNativeCli(cwd, launch) {
   assert.equal(state.object.length,25,'Keep set-only fields in the accepted model');
   assert.equal(state.fieldSets[0].rows.length,25);
   assert.ok(Math.abs(state.opticalSubsystems[0].rows[1].radius-22.8600148176)<1e-6);
-  console.log('Windows x64 SLSQP and 25-field OPD RMS passed', row.score, optimized.execution);
+  console.log('SLSQP and 25-field OPD RMS passed', row.score, optimized.execution);
 }
 
 // Independent regression for cancellation in the sphere intersection seed.

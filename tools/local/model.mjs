@@ -65,6 +65,12 @@ export async function runLocal(op, file, conditions, options = {}) {
     return { ...catalog(),local };
   }
   const { model, identity } = await readJson(file, options.root);
+  if (options.directSlsqp) {
+    if (op !== 'optimize' || !options.nativeCall) throw Error('Native optimization required.');
+    const input = definition.conditions.parse(conditions);
+    const { directOptimize } = await import('../../src/analysis/direct-slsqp.mjs');
+    return directOptimize(model, identity, input, options.nativeCall);
+  }
   const versioned=(op==='analyze'||op==='optimize') && conditions?.surfaceV1!==undefined;
   if (definition.workspace && !versioned) {
     const input=definition.conditions.parse(conditions);

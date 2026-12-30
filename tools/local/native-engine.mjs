@@ -9,7 +9,8 @@ import { createInterface } from 'node:readline';
 
 const packaged = typeof __COOPT_PACKAGED__ !== 'undefined' && __COOPT_PACKAGED__;
 function executable() {
-  if (packaged) return fileURLToPath(new URL('../../../runtime/co-opt-engine.exe',import.meta.url));
+  if (packaged) return fileURLToPath(new URL(process.platform === 'win32'
+    ? '../../../runtime/co-opt-engine.exe' : '../../../runtime/co-opt-engine',import.meta.url));
   const build = process.env.CARGO_TARGET_DIR || fileURLToPath(new URL('../../src-tauri/target/',import.meta.url));
   return resolve(build, 'release', process.platform === 'win32' ? 'co-opt-engine.exe' : 'co-opt-engine');
 }
@@ -17,6 +18,8 @@ function executable() {
 function openWorker(file, threads, backend) {
   const child = spawn(file, [String(threads),backend], {
     windowsHide:true, stdio:['pipe','pipe','inherit'],
+    // Keep scalar reuse opt-in for the library and enable it for the native CLI.
+    env:{...process.env, COOPT_OPD_MIRROR_X:process.env.COOPT_OPD_MIRROR_X ?? '1'},
   });
   const queue = [];
   let failed;
@@ -90,7 +93,7 @@ export async function withEngine(op, options, run) {
     if (requested !== 'wasm') {
       const file=executable();
       if (!existsSync(file)) {
-        if (requested !== 'auto') throw Error('Native engine missing. Extract the complete Windows x64 kit or build co-opt-engine.');
+        if (requested !== 'auto') throw Error('Native engine missing. Extract the complete native CLI kit or build co-opt-engine.');
         fallback('native-engine-unavailable');
       } else {
         child=openWorker(file,threads,gpu ? requested : 'cpu');
@@ -125,9 +128,19 @@ export async function withEngine(op, options, run) {
             for(const field of fields)if(field.fallback)fallback(field.fallback);
             return answer;
           }
-          if (!['opd','spot','surface-spots','slsqp.start','slsqp.advance','slsqp.refine','slsqp.free'].includes(packet.op)) throw Error('Unknown numeric operation.');
+          if (!['opd','spot','surface-spots','slsqp.direct','slsqp.start','slsqp.advance','slsqp.refine','slsqp.free'].includes(packet.op)) throw Error('Unknown numeric operation.');
+          if (packet.op==='slsqp.direct' && (op!=='optimize' || requested!=='native' || !options['direct-slsqp']))
+            throw Error('Direct SLSQP requires an explicit native optimization request.');
           const result = await child.send(packet);
-          if (packet.op==='opd') {
+          if (packet.op==='slsqp.direct') {
+            if (requested !== 'native' || !result.receipt?.steps) throw Error('Missing native SLSQP receipt.');
+            const {steps, workers, peak, fields, batches, maxBatch} = result.receipt;
+            report.nativeRust = true;
+            report.slsqpSteps += steps;
+            report.rayonWorkersObserved = workers;
+            report.rayonPeakActive = peak;
+            Object.assign(report.wavefront, {nativeFields: fields, batches, maxBatch});
+          } else if (packet.op==='opd') {
             const wf = report.wavefront;
             report.rayonWorkersObserved=Math.max(report.rayonWorkersObserved,result.workers);
             report.rayonPeakActive=Math.max(report.rayonPeakActive,result.peak);

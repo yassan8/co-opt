@@ -17,13 +17,14 @@ ${Object.entries(localOperations).map(([op, entry]) =>
   co-opt apply-coating --model lens.json --surface S1 --conditions film.json [--reverse] [--configuration <id>] --out new.json
   co-opt mcp --root <design-directory>
 
-analyze, optimize and workflow use an offline Edge, Chrome or Playwright Chromium.
+analyze, workflow and default optimize use an offline Edge, Chrome or Playwright Chromium.
+--direct-slsqp          optimize --engine native only. Browser-free for supported centered lenses.
 Use catalog for IDs and examples, catalog --conditions examples/psf-input.json for one schema.
 Other operations require no browser. Use a UTF-8 file to preserve JSON quotes with co-opt.cmd.
 --conditions accepts a JSON file or inline JSON. All calculations run locally.
---engine native|cuda|cuda-oxide|wasm|auto  Windows x64 wavefront-rms, spot-rms, surface, optimize or workflow
+--engine native|cuda|cuda-oxide|wasm|auto  wavefront-rms, spot-rms, surface, optimize or workflow
                          Default WASM. Auto selects installed native CPU or WASM.
-                         cuda uses CubeCL. cuda-oxide uses NVIDIA CUDA Rust. Both retry on CPU.
+                         Windows x64: cuda uses CubeCL, cuda-oxide uses NVIDIA CUDA Rust. Both retry on CPU.
                          See JSON execution for the observed engine and accepted GPU rays.
                          For surface lightTrace, physicalTrace, physicalProfile, diffractionOrders,
                          filmSpectrum or filmDesign use native or wasm. For Metal/Vulkan
@@ -43,7 +44,7 @@ async function main() {
   const { values, positionals } = parseArgs({
     args: argv, allowPositionals: true, strict: true,
     options: {
-      help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
+      'direct-slsqp': { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
       model: { type: 'string' }, conditions: { type: 'string' }, format: { type: 'string' },
       surface:{type:'string'},configuration:{type:'string'},reverse:{type:'boolean'},
       out: { type: 'string' }, engine:{type:'string'}, threads:{type:'string'},
@@ -52,6 +53,7 @@ async function main() {
   if (values.help || !argv.length) return process.stdout.write(help);
   if (values.version) return process.stdout.write(version + '\n');
   const [op] = positionals;
+  if (values['direct-slsqp'] && op !== 'optimize') throw Error('Use --direct-slsqp with optimize.');
   if (positionals.length===1&&op==='export-coating'){
     const {exportCoating}=await import('./apply-coating.mjs');
     return process.stdout.write(JSON.stringify(await exportCoating(values))+'\n');
@@ -79,7 +81,10 @@ async function main() {
     if (!input) throw new Error('Specify --conditions <file.json> or inline JSON.');
     conditions = input.startsWith('{') || input.startsWith('[') ? parseJson(input) : (await readJson(input)).model;
   }
-  const data = await withEngine(op, values, nativeCall => runLocal(op, values.model, conditions, {nativeCall}));
+  const directSlsqp = values['direct-slsqp'];
+  if (directSlsqp && (op !== 'optimize' || values.engine !== 'native' || format !== 'json'))
+    throw Error('Use --direct-slsqp with optimize --engine native and JSON output.');
+  const data = await withEngine(op, values, nativeCall => runLocal(op, values.model, conditions, {nativeCall, directSlsqp}));
   if (format === 'csv') {
     const destination=values.out ? createWriteStream(values.out,{ flags:'wx' }) : process.stdout;
     await pipeline(csvChunks(op,data),destination);

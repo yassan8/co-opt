@@ -33,7 +33,7 @@ pub(super) struct Completed<T> {
 
 // The wavefront kernel accepts only a coaxial chain of spheres and planes.
 // Reject all packed extensions or coordinate systems it cannot reproduce.
-fn train(p: &PackedMeta, target: usize, mut index: f64) -> Option<Vec<f64>> {
+pub(super) fn train(p: &PackedMeta, target: usize, mut index: f64) -> Option<Vec<f64>> {
     let mut out = Vec::new();
     if target >= p.row_count || target > 128 || !(index > 0.) {
         return None;
