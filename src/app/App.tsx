@@ -127,11 +127,12 @@ import {
   handleSaveAs,
   handleShareUrl,
 } from "../../ui/toolbar-handlers";
-import type { OptimizerCompute } from "../../optimization/compute-report";
+import { optimizerCompute, type OptimizerCompute } from "../../optimization/compute-report";
+import { hasOpticalHost } from "../desktop/ipc/optical-invoke";
 import { columnKey } from '../../data/discrete-table';
 import { OPTIMIZER_POLICY_ID, runOptimizationMVP } from "../../optimization/optimizer-mvp.ts";
 import { listAssemblyDesignVariables, listDesignVariables, designVariableOptions } from "../../optimization/design-variables.ts";
-import { clearOptimizerStop, exportFreeCadDocument, readDesktopSetting, releaseWebOptimizerWorkerResources, runNativeChiefRayAngle, startPreventDisplaySleep, stopPreventDisplaySleep, writeDesktopSetting } from "../../src/desktop/ipc/client.ts";
+import { requestOptimizerStop, clearOptimizerStop, exportFreeCadDocument, readDesktopSetting, releaseWebOptimizerWorkerResources, runNativeChiefRayAngle, startPreventDisplaySleep, stopPreventDisplaySleep, writeDesktopSetting } from "../../src/desktop/ipc/client.ts";
 import { isTauriRuntime } from "../../src/desktop/runtime.ts";
 import { pinRayBackend, readRayBackend, setRayBackend, subscribeRayBackend } from "../desktop/ipc/ray-backend";
 import { getOrCreateCooptWindowSyncSenderId } from "../../core/window-facade.ts";
@@ -4958,6 +4959,7 @@ export default function App() {
   const [runDefaults] = useState(readRunDefaults);
   type OptMethod = OptimizationSettings['method'];
   const shapeRun = useShapeOptimization(isOptimizeWindowMode);
+  const [directSlsqp, setDirectSlsqp] = useState(true);
   const [optMethod, setOptMethod] = useState<OptMethod>(runDefaults.method as OptMethod);
   const [optMaxIterations, setOptMaxIterations] = useState(runDefaults.maxIterations);
   const [optMaxEscapeLoops, setOptMaxEscapeLoops] = useState(runDefaults.maxEscapeLoops);
@@ -10230,7 +10232,19 @@ const collectLegacyCrossRays = async (
         const releaseBackend=pinRayBackend(rayOptions?.selected);
         try {
           publishRunConfigForOptimizerOnly(clickSnapshot?.config || frozenHostConfigForRun, systemRequirementsRows);
-          tsResult = await optimizerRunner.run({
+          if (directSlsqp && optMethod==='slsqp' && hardLimits && hasOpticalHost() &&
+              (!rayOptions || rayOptions.selected==='cpu')) {
+            const {desktopSlsqp} = await import('../desktop/ipc/direct-slsqp.mjs');
+            tsResult = await desktopSlsqp(clickSnapshot?.config || frozenHostConfigForRun, {
+              object:objectRows,source:sourceRows,systemRequirements:systemRequirementsRows,
+              configurationId:activeConfigId,grid:optRunGrid,maxIterations,
+            },appendOptimizeConsoleLine,()=>w.__cooptOptimizeStopRequested);
+            if (tsResult) {
+              completedCompute = {...optimizerCompute('native'), ...tsResult.compute};
+              setOptCompute(completedCompute);
+            }
+          }
+          if (!tsResult) tsResult = await optimizerRunner.run({
             opticalSystemRows: rows,
             sourceRows,
             objectRows,
@@ -11062,6 +11076,7 @@ const collectLegacyCrossRays = async (
 
     const requestOptimizeStop = () => {
       (window as any).__cooptOptimizeStopRequested = true;
+      if (directSlsqp && optMethod==='slsqp' && hasOpticalHost()) void requestOptimizerStop().catch(()=>{});
       try { (globalThis as any).__stopOptimization = true; } catch (_) {}
       setOptStopRequested(true);
       try {
@@ -11266,6 +11281,12 @@ const collectLegacyCrossRays = async (
             </div>
             <div className="optimize-progress-toggles">
               {optMethod === 'slsqp' && <span className="optimize-progress-toggle">{uiText("Continuous variables · Finite differences")}</span>}
+              {optMethod === 'slsqp' && optInequalityConstraints && hasOpticalHost() &&
+                (!rayOptions || rayOptions.selected==='cpu') && <label className="optimize-progress-toggle">
+                  <input type="checkbox" checked={directSlsqp} disabled={optRunning}
+                    onChange={e=>setDirectSlsqp(e.target.checked)} />
+                  <span>{language==='ja'?'対応する設計はRustで一括実行':'Direct Rust for supported designs'}</span>
+                </label>}
               {supportsOptAd && <label className="optimize-progress-toggle">
                 <input type="checkbox" data-coopt-ad="" aria-label={uiText("Use automatic differentiation")} checked={optAutoDiff} disabled={optRunning} onChange={e => setOptAutoDiff(e.target.checked)} />
                 <span title={uiText("Use finite differences for unsupported spot designs and other operands.")}>{uiText("Automatic differentiation")}</span>

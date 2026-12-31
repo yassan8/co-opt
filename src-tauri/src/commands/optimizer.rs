@@ -134,7 +134,7 @@ struct OptimizerSessionState {
     best_rows: Vec<Value>,
 }
 
-fn is_stop_requested() -> bool {
+pub(super) fn is_stop_requested() -> bool {
     OPTIMIZER_STOP_REQUESTED.load(Ordering::Relaxed)
 }
 

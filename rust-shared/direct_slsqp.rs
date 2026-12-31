@@ -1,8 +1,11 @@
 //! In-process host for the same reverse-communication solver as optimization/slsqp.ts.
 //! All probes, ray measurements, reductions and acceptance checks stay in Rust.
 //! Input is the normalized subset admitted by src/analysis/direct-slsqp.mjs.
+use opd_scalar::delta::{Anchor, Mode, Stats, Trace};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use surface_origins::{
     opd_scalar, requirement_geometry, requirement_hfov, requirement_limits, requirement_paraxial,
@@ -12,7 +15,7 @@ use surface_origins::{
 type Result<T> = std::result::Result<T, String>;
 const NO_FEASIBLE: &str = "No feasible point. Original design retained.";
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Variable {
     i: usize,
     key: String,
@@ -20,7 +23,7 @@ struct Variable {
     max: f64,
     scale: f64,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Rule {
     kind: String,
     op: String,
@@ -33,7 +36,7 @@ struct Rule {
     right: Option<usize>,
     operator: Option<String>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Job {
     rows: Vec<Value>,
     vars: Vec<Variable>,
@@ -49,6 +52,24 @@ struct Job {
 }
 #[derive(Default, Serialize)]
 struct Receipt {
+    #[serde(rename = "probeBatches")]
+    probe_batches: usize,
+    #[serde(rename = "maxProbes")]
+    max_probes: usize,
+    #[serde(rename = "metalRays")]
+    metal_rays: usize,
+    #[serde(rename = "metalFields")]
+    metal_fields: usize,
+    #[serde(rename = "maxMetalGroup")]
+    max_metal_group: usize,
+    #[serde(rename = "cpuRetries")]
+    cpu_retries: usize,
+    #[serde(rename = "fallbackFields")]
+    fallback_fields: usize,
+    #[serde(rename = "boundaryChecks")]
+    boundary_checks: usize,
+    #[serde(rename = "metalPolicy")]
+    metal_policy: &'static str,
     workers: u64,
     peak: u64,
     steps: usize,
@@ -65,6 +86,7 @@ struct Sample {
     objective: f64,
     score: f64,
     slacks: Vec<f64>,
+    near_wave_limit: bool,
     pupil: f64,
 }
 impl Sample {
@@ -232,6 +254,7 @@ impl Job {
         stop: usize,
         w: f64,
         receipt: &mut Receipt,
+        mode: Mode,
     ) -> Result<Sample> {
         self.apply(point, stop)?;
         let mut steps = Vec::new();
@@ -315,7 +338,7 @@ impl Job {
                 "referenceSphereOptions":{"referenceSphereWavelengthMode":"per-wavelength"},
                 "referenceMode":"real-exit-pupil","opdDisplayMode":"pistonTiltRemoved"
             })).collect();
-            let out = opd_scalar::batch(&requests, opd_scalar::Device::Cpu)?;
+            let out = opd_scalar::batch_mode(&requests, opd_scalar::Device::Cpu, mode)?;
             receipt.workers = receipt
                 .workers
                 .max(out["workers"].as_u64().unwrap_or_default());
@@ -335,11 +358,13 @@ impl Job {
             point: point.to_vec(),
             readings: vec![],
             slacks: vec![],
+            near_wave_limit: false,
             objective: 0.,
             score: 0.,
             pupil,
         };
         let mut results: Vec<f64> = vec![];
+        let mut wave_dependent: Vec<bool> = vec![];
         for r in &self.rules {
             let y = match r.kind.as_str() {
                 "REAY" | "ENPD_REAL" => values[r.ray.unwrap()],
@@ -367,6 +392,10 @@ impl Job {
                 return Err(format!("Nonfinite {}", r.kind));
             }
             results.push(y);
+            let wave = r.kind == "OPD_RMS_WAVES"
+                || (r.kind == "REQMATH"
+                    && (wave_dependent[r.left.unwrap()] || wave_dependent[r.right.unwrap()]));
+            wave_dependent.push(wave);
             let op = match r.op.as_str() {
                 "<=" => 1,
                 ">=" => 2,
@@ -377,6 +406,9 @@ impl Job {
             if op == 0 {
                 s.objective += penalty[3] * penalty[3];
             } else {
+                if wave && penalty[1].abs() <= 1e-6 * r.target.abs().max(1.) {
+                    s.near_wave_limit = true;
+                }
                 s.slacks.push(-r.weight.sqrt() * penalty[4]);
             }
             s.readings.push(
@@ -391,7 +423,156 @@ impl Job {
     }
 }
 
+// Each probe writes only its own lens and counters. The driver still
+// consumes responses in order and rejects any invalid optical sample.
+struct Scheduler {
+    send: Option<Trace>,
+    forced: bool,
+    width: usize,
+    anchors: Vec<Anchor>,
+    baseline: Option<f64>,
+    attempts: usize,
+    label: &'static str,
+}
+impl Scheduler {
+    fn new(job: &Job, bytes: usize) -> Self {
+        let cells = job.grid * job.grid * job.fields.len();
+        let width = rayon::current_num_threads()
+            .min(8)
+            .min(1_048_576 / cells.max(1))
+            .min(48_000_000 / (bytes.saturating_mul(job.fields.len().max(1))).max(1))
+            .max(1);
+        // Balance the final group instead of comparing two-column tails
+        // against a full eight-column CPU timing.
+        let probes = job.vars.len() * 2;
+        let width = probes.div_ceil(probes.div_ceil(width));
+        let setting = std::env::var("COOPT_SLSQP_METAL").unwrap_or_default();
+        let forced = setting == "1";
+        #[cfg(target_os = "macos")]
+        let send = Some(crate::physical_gpu::differences as Trace);
+        #[cfg(not(target_os = "macos"))]
+        let send: Option<Trace> = None;
+        let label = if send.is_none() {
+            "cpu-platform"
+        } else if setting == "0" {
+            "cpu-selected"
+        } else if cells == 0
+            || cells > 524288
+            || job.grid > 512
+            || job.rows.len() > 129
+            || (!forced && (cells < 32768 || cells * job.rows.len() < 400000))
+        {
+            "cpu-size"
+        } else if forced {
+            "metal-requested"
+        } else {
+            "auto"
+        };
+        let send = send.filter(|_| !label.starts_with("cpu"));
+        Self {
+            send,
+            forced,
+            width,
+            anchors: vec![],
+            baseline: None,
+            attempts: 0,
+            label,
+        }
+    }
+    fn reference(&mut self, n: usize) -> Mode<'_> {
+        self.anchors.clear();
+        if self.send.is_none() {
+            return Mode::Full;
+        }
+        self.anchors.resize_with(n, Anchor::new);
+        Mode::Save(&self.anchors)
+    }
+    fn probes(
+        &mut self,
+        job: &Job,
+        points: Vec<Vec<f64>>,
+        stop: usize,
+        w: f64,
+        receipt: &mut Receipt,
+    ) -> Vec<(Vec<f64>, Option<Sample>)> {
+        let use_gpu = self.send.is_some() && (self.forced || self.baseline.is_some());
+        let send = self.send;
+        let anchors = &self.anchors;
+        let start = Instant::now();
+        let k = points.len();
+        let results = points
+            .into_par_iter()
+            .map(|p| {
+                let mut local = Receipt::default();
+                let stats = Stats::default();
+                let mode = match (send, use_gpu) {
+                    (Some(provider), true) => Mode::Probe(anchors, provider, &stats),
+                    _ => Mode::Full,
+                };
+                let mut copy = job.clone();
+                let mut sample = copy.sample(&p, stop, w, &mut local, mode).ok();
+                // Near wave-dependent constraints, rebuild the numerical
+                // sample at full precision before computing a derivative.
+                if use_gpu && sample.as_ref().is_none_or(|s| s.near_wave_limit) {
+                    local.boundary_checks += 1;
+                    sample = copy.sample(&p, stop, w, &mut local, Mode::Full).ok();
+                } else if sample.is_some() {
+                    local.metal_rays = stats.rays.load(Relaxed);
+                    local.metal_fields = stats.fields.load(Relaxed);
+                }
+                local.max_metal_group = stats.max_group.load(Relaxed);
+                local.cpu_retries = stats.retraced.load(Relaxed);
+                local.fallback_fields = stats.failed.load(Relaxed);
+                (p, sample, local)
+            })
+            .collect::<Vec<_>>();
+        let cost = start.elapsed().as_secs_f64() / k as f64;
+        let rays: usize = results.iter().map(|(_, _, r)| r.metal_rays).sum();
+        if use_gpu {
+            self.attempts += 1;
+            receipt.metal_rays += rays;
+            for (_, _, r) in &results {
+                receipt.metal_fields += r.metal_fields;
+                receipt.max_metal_group = receipt.max_metal_group.max(r.max_metal_group);
+                receipt.cpu_retries += r.cpu_retries;
+                receipt.fallback_fields += r.fallback_fields;
+            }
+            if rays == 0 {
+                self.label = "cpu-no-verified-deltas";
+                self.send = None;
+            } else if !self.forced
+                && self.attempts > 1
+                && k == self.width
+                && cost > 1.05 * self.baseline.unwrap_or(f64::INFINITY)
+            {
+                self.label = "cpu-faster";
+                self.send = None;
+            }
+        } else if self.send.is_some() {
+            self.baseline = Some(cost)
+        }
+        receipt.probe_batches += 1;
+        receipt.max_probes = receipt.max_probes.max(k);
+        results
+            .into_iter()
+            .map(|(p, s, r)| {
+                receipt.boundary_checks += r.boundary_checks;
+                receipt.workers = receipt.workers.max(r.workers);
+                receipt.peak = receipt.peak.max(r.peak);
+                receipt.batches += r.batches;
+                receipt.fields += r.fields;
+                receipt.max_batch = receipt.max_batch.max(r.max_batch);
+                (p, s)
+            })
+            .collect()
+    }
+}
+
 pub fn run(packet: &Value) -> Result<Value> {
+    run_until(packet, || false)
+}
+
+pub fn run_until(packet: &Value, stopped: impl Fn() -> bool) -> Result<Value> {
     let mut job: Job = serde_json::from_value(packet.clone()).map_err(|e| e.to_string())?;
     let x = job.validate()?;
     let stop = job
@@ -419,6 +600,9 @@ pub fn run(packet: &Value) -> Result<Value> {
     let mut solver = Slsqp::new(&x, &bounds, &scales, 0, job.limit, 1e-11);
     let deadline = Instant::now() + Duration::from_millis(job.timeout);
     let check = || {
+        if stopped() {
+            return Err("Direct SLSQP stopped");
+        }
         if Instant::now() >= deadline {
             Err("Direct SLSQP timed out")
         } else {
@@ -427,7 +611,16 @@ pub fn run(packet: &Value) -> Result<Value> {
     };
     let mut receipt = Receipt::default();
     let mut best = None;
-    let mut last = job.sample(&x, stop, w, &mut receipt)?;
+    let mut schedule = Scheduler::new(&job, packet.to_string().len());
+    let mut cache = Vec::new();
+    check()?;
+    let mut last = job.sample(
+        &x,
+        stop,
+        w,
+        &mut receipt,
+        schedule.reference(job.fields.len()),
+    )?;
     last.keep(&mut best);
     let scale = if last.objective > 0. {
         last.objective
@@ -454,13 +647,41 @@ pub fn run(packet: &Value) -> Result<Value> {
                 last = p;
                 input.clear();
             }
-            -1 | 1 => {
-                let sample = job.sample(point, stop, w, &mut receipt).ok();
-                input = sample.as_ref().map(|s| s.encode(scale)).unwrap_or_default();
-                // A finite difference probe is never eligible for adoption.
-                if r[0] == 1. {
-                    trial = sample;
+            -1 => {
+                if !cache
+                    .iter()
+                    .any(|(p, _): &(Vec<f64>, Option<Sample>)| p == point)
+                {
+                    cache = schedule.probes(
+                        &job,
+                        solver.probe_batch(schedule.width),
+                        stop,
+                        w,
+                        &mut receipt,
+                    );
                 }
+                let idx = cache
+                    .iter()
+                    .position(|(p, _)| p == point)
+                    .ok_or("SLSQP probe mismatch")?;
+                input = cache
+                    .swap_remove(idx)
+                    .1
+                    .map(|s| s.encode(scale))
+                    .unwrap_or_default();
+            }
+            1 => {
+                cache.clear();
+                trial = job
+                    .sample(
+                        point,
+                        stop,
+                        w,
+                        &mut receipt,
+                        schedule.reference(job.fields.len()),
+                    )
+                    .ok();
+                input = trial.as_ref().map(|s| s.encode(scale)).unwrap_or_default();
             }
             _ => break r,
         }
@@ -476,7 +697,7 @@ pub fn run(packet: &Value) -> Result<Value> {
                 break;
             }
             refinements += 1;
-            let Ok(candidate) = job.sample(&point, stop, w, &mut receipt) else {
+            let Ok(candidate) = job.sample(&point, stop, w, &mut receipt, Mode::Full) else {
                 break;
             };
             if candidate.violation() == 0. {
@@ -495,7 +716,8 @@ pub fn run(packet: &Value) -> Result<Value> {
     }
     let selected = best.ok_or(NO_FEASIBLE)?;
     check()?;
-    let final_sample = job.sample(&selected.point, stop, w, &mut receipt)?;
+    receipt.metal_policy = schedule.label;
+    let final_sample = job.sample(&selected.point, stop, w, &mut receipt, Mode::Full)?;
     check()?;
     if final_sample.violation() != 0. {
         return Err(NO_FEASIBLE.into());
@@ -554,6 +776,35 @@ mod tests {
         assert_eq!(input["rows"][3]["thickness"], 40);
         input["rules"][1]["target"] = json!(32);
         assert_eq!(run(&input).unwrap_err(), NO_FEASIBLE);
+    }
+    #[test]
+    fn respects_stop_before_any_work() {
+        assert_eq!(
+            run_until(&job(), || true).unwrap_err(),
+            "Direct SLSQP stopped"
+        );
+    }
+    #[test]
+    fn parallel_stencils_match_serial_including_one_sided_bounds() {
+        let mut j = job();
+        j["vars"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"i":1,"key":"thickness","min":4,"max":8,"scale":1}));
+        let solve = |n| {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(n)
+                .build()
+                .unwrap()
+                .install(|| run(&j).unwrap())
+        };
+        let one = solve(1);
+        let many = solve(4);
+        assert_eq!(one["receipt"]["maxProbes"], 1);
+        assert!(many["receipt"]["maxProbes"].as_u64().unwrap() >= 2);
+        for key in ["point", "readings", "stats", "score"] {
+            assert_eq!(one[key], many[key]);
+        }
     }
     #[test]
     fn rejects_invalid_constraints_before_solving() {

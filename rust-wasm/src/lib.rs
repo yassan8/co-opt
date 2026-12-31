@@ -3034,7 +3034,10 @@ fn intersect_aspheric_internal(
     } else {
         f64::INFINITY
     };
-    let mut guesses: Vec<f64> = Vec::new();
+    // At most two sphere roots and a plane, or three fallback seeds.
+    // Avoid a heap allocation at each pupil sample on every surface.
+    let mut seeds = [0.; 3];
+    let mut count = 0;
     if radius.is_finite() && radius != 0.0 {
         let cz = radius;
         let a = dx * dx + dy * dy + dz * dz;
@@ -3046,10 +3049,12 @@ fn intersect_aspheric_internal(
             let t1 = (-b - sqrt_d) / (2.0 * a);
             let t2 = (-b + sqrt_d) / (2.0 * a);
             if t1 > 1e-10 {
-                guesses.push(t1);
+                seeds[count] = t1;
+                count += 1;
             }
             if t2 > 1e-10 {
-                guesses.push(t2);
+                seeds[count] = t2;
+                count += 1;
             }
         }
     }
@@ -3057,20 +3062,28 @@ fn intersect_aspheric_internal(
     if dz.abs() > 1e-10 {
         let t_plane = -oz / dz;
         if t_plane > 1e-10 {
-            guesses.push(t_plane);
+            seeds[count] = t_plane;
+            count += 1;
         }
     }
 
-    if guesses.is_empty() {
-        guesses.push(0.01);
-        guesses.push(1.0);
-        guesses.push(10.0);
-    } else if guesses.len() == 1 {
-        guesses.push(1.0);
+    if count == 0 {
+        seeds = [0.01, 1., 10.];
+        count = 3;
+    } else if count == 1 {
+        seeds[1] = 1.;
+        count = 2;
     }
-
+    let guesses = &mut seeds[..count];
     guesses.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    guesses.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    let mut unique = 1;
+    for i in 1..count {
+        if !((guesses[i] - guesses[unique - 1]).abs() < 1e-9) {
+            guesses[unique] = guesses[i];
+            unique += 1;
+        }
+    }
+    let guesses = &guesses[..unique];
 
     let max_iter = if max_iter <= 0 { 20 } else { max_iter } as usize;
     let tol = if tol.is_finite() && tol > 0.0 {

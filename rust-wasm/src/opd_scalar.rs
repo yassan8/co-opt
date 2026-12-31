@@ -2,6 +2,9 @@
 //! and transmitted-ray tests come from the same solver that draws the map.
 //! Do not send millions of grid cells through a JavaScript or IPC boundary.
 #[cfg(feature = "native-rayon")]
+#[path = "opd_delta.rs"]
+pub mod delta;
+#[cfg(feature = "native-rayon")]
 #[path = "opd_device.rs"]
 mod device;
 #[cfg(feature = "native-rayon")]
@@ -35,6 +38,8 @@ struct Workers {
 pub(super) struct Job<'a> {
     workers: &'a Workers,
     device: Device,
+    mode: delta::Mode<'a>,
+    field: usize,
     gpu: std::sync::OnceLock<Result<(usize, usize), &'static str>>,
     seen: AtomicU64,
 }
@@ -90,8 +95,25 @@ pub(super) fn validate(request: &Value) -> Result<u64, String> {
 /// Execute independent fields on the host pool. Failures stay attached to the
 /// original index. In particular, never treat a failed field as zero RMS.
 pub fn batch(requests: &[Value], device: Device) -> Result<Value, String> {
+    batch_mode(requests, device, delta::Mode::Full)
+}
+
+#[cfg(feature = "native-rayon")]
+pub fn batch_mode(requests: &[Value], device: Device, mode: delta::Mode) -> Result<Value, String> {
     if requests.is_empty() || requests.len() > 64 || rayon::current_num_threads() > 64 {
         return Err("Expected 1..64 fields and 1..64 workers".into());
+    }
+    if !matches!(mode, delta::Mode::Full)
+        && (requests
+            .iter()
+            .any(|r| r["gridSize"].as_u64().unwrap_or(0) > 512)
+            || requests
+                .iter()
+                .map(|r| r["gridSize"].as_u64().unwrap_or(0).pow(2))
+                .sum::<u64>()
+                > 524288)
+    {
+        return Err("Derivative batch too large".into());
     }
     let mut pixels = 0;
     for request in requests {
@@ -105,8 +127,11 @@ pub fn batch(requests: &[Value], device: Device) -> Result<Value, String> {
     let workers = Workers::default();
     let results: Vec<_> = requests
         .par_iter()
-        .map(|req| {
+        .enumerate()
+        .map(|(field, req)| {
             let job = Job {
+                mode,
+                field,
                 workers: &workers,
                 device,
                 gpu: Default::default(),
@@ -272,11 +297,38 @@ pub(super) fn evaluate(
             }
         }
     }
+    #[cfg(feature = "native-rayon")]
+    match job.mode {
+        delta::Mode::Save(slots) => {
+            if let (Some(slot), Some(train)) = (
+                slots.get(job.field),
+                device::train(packed, target, object_n),
+            ) {
+                return delta::capture(
+                    job, slot, train, n, tilt, piston, coordinate, &launch, &trace, &finish,
+                );
+            }
+        }
+        delta::Mode::Probe(slots, send, stats) => {
+            if let Some(base) = slots.get(job.field).and_then(|s| s.get()) {
+                if let Some(result) = job.work(|| {
+                    delta::evaluate(
+                        base, send, stats, n, tilt, piston, packed, target, object_n, coordinate,
+                        &launch, &trace, &finish,
+                    )
+                }) {
+                    return Ok(result);
+                }
+            }
+            stats.failed.fetch_add(1, Relaxed);
+        }
+        delta::Mode::Full => {}
+    }
     // Reuse only exact reflected launches on a certified coaxial prescription.
     // Each sample still has its own reference, aperture result and fit position.
     #[cfg(feature = "native-rayon")]
     let symmetric = matches!(job.device, Device::Cpu)
-        && std::env::var_os("COOPT_OPD_MIRROR_X").as_deref() == Some(std::ffi::OsStr::new("1"))
+        && std::env::var_os("COOPT_OPD_MIRROR_X").as_deref() != Some(std::ffi::OsStr::new("0"))
         && device::train(packed, target, object_n).is_some();
     let trace_row = |y| {
         #[cfg(feature = "native-rayon")]

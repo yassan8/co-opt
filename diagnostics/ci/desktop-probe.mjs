@@ -1,6 +1,8 @@
 import {measureRequirements,measureMixedRequirements} from './requirement-cases.mjs';
 import { workspaceCases,verifyAnalysis } from './workspace-cases.mjs';
 import { verifyDesktopPsf } from './psf-parity.mjs';
+import { directExample } from '../../scripts/release/direct-example.mjs';
+import { desktopSlsqp } from '../../src/desktop/ipc/direct-slsqp.mjs';
 import { invoke } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
 import { getAllWebviewWindows } from '@tauri-apps/api/webviewWindow';
@@ -290,6 +292,12 @@ export async function verify({ model, conditions, waves, optimizer, spotRequests
   if (window.self !== window.top || /coopt_\w+_window=1/.test(location.search)) return;
   try {
     await ready();
+    const {model:design,options}=directExample();
+    const original=JSON.stringify(design);
+    const direct=await desktopSlsqp(design.configurations,{...design,...options},()=>{},()=>false);
+    if (!direct?.ok || direct.slsqp.engine!=='native-rust' || !(direct.compute.derivatives.probeBatches>0) ||
+        !(Math.abs(direct.systemConfigSnapshot.systemRequirements[2].current-28)<1e-5) ||
+        JSON.stringify(design)!==original) throw Error('Desktop direct SLSQP mismatch');
     const physical=await verifyPhysical(physicalModels,optimizer.mac);
     const surfaceResults=[];
     for (const {name,request} of surfaces) {

@@ -1,6 +1,12 @@
 // Strict adapter for saved, centered, monochromatic prescriptions. This path
 // must reject unsupported inputs before the offline workspace is imported.
-import { isDeepStrictEqual as same } from 'node:util';
+// Both hosts pass JSON values, including snapshots from another window.
+function same(a,b) {
+  if (Object.is(a,b)) return true;
+  if (!a || !b || typeof a!=='object' || typeof b!=='object' || Array.isArray(a)!==Array.isArray(b)) return false;
+  const keys=Object.keys(a);
+  return keys.length===Object.keys(b).length && keys.every(k=>Object.hasOwn(b,k) && same(a[k],b[k]));
+}
 import { resolveRealRay } from './surface-model.mjs';
 
 function check(ok, description) {
@@ -98,13 +104,14 @@ export async function directOptimize(model, identity, input, call) {
     cfg.opticalSubsystems?.length === 1 && !cfg.opticalSurfaces?.length && !cfg.designConnections?.length &&
     !cfg.lensSectionInputs?.length && !cfg.portRoutes?.length && !cfg.routeSets?.length &&
     !cfg.meritFunction?.length && !model.meritFunction?.length && !cfg.metadata?.locked &&
+    (!model.configurations.systemRequirements || same(model.configurations.systemRequirements,model.systemRequirements)) &&
     same(cfg.systemRequirements,model.systemRequirements) && cfg.systemRequirements?.length <= 4096 &&
     cfg.systemData?.opdReferenceMode === 'real-exit-pupil' && !cfg.systemData.referenceFocalLength &&
     !cfg.systemData.imageSpace, 'configuration or reference mode');
   const {source,object} = model;
   check(source?.length === 1 && source[0].enabled !== false && finite(source[0].wavelength) &&
-    source[0].wavelength > 0 && cfg.sourceSets?.length === 1 && same(cfg.sourceSets[0].rows,source) &&
-    cfg.fieldSets?.length === 1 && same(cfg.fieldSets[0].rows,object) && same(cfg.object,object) &&
+    source[0].wavelength > 0 && cfg.sourceSets?.length && cfg.sourceSets.every(set=>same(set.rows,source)) &&
+    cfg.fieldSets?.length && cfg.fieldSets.every(set=>same(set.rows,object)) && same(cfg.object,object) &&
     object?.length > 0 && object.every(f => f.enabled && f.position === 'Angle' && f.xHeightAngle === 0 &&
       finite(f.yHeightAngle) && f.yHeightAngle === f.angle && f.angle >= 0 && f.angle < 90), 'fields or source');
   const {rows,positionMm,rotationDeg} = cfg.opticalSubsystems[0];
@@ -124,7 +131,9 @@ export async function directOptimize(model, identity, input, call) {
     point.every(finite) && readings.every(v=>finite(v.current)), 'native response');
   const result = {method,iterations:stats.iteration,variables:vars.length,aborted:false,
     requirements:readings.length,score,best:score,objective,slsqp:stats,converged:stats.mode===0,
-    compute:{device:'CPU',engines:['Rust'],nativeSolves:receipt.steps,nativeBatches:receipt.batches}};
+    compute:{device:receipt.metalRays?'CPU+GPU':'CPU',engines:receipt.metalRays?['Rust','Metal']:['Rust'],
+      nativeSolves:receipt.steps,nativeBatches:receipt.batches,rayonWorkers:receipt.workers,
+      gpuDifferentiatedRays:receipt.metalRays??0,derivatives:receipt}};
   const output = {apiVersion:1,model:identity,conditions:input,session:{runtime:'native-rust',browser:null},
     result:{responses:[{result}]}};
   if (input.includeModel) {
@@ -137,6 +146,8 @@ export async function directOptimize(model, identity, input, call) {
         delete r._lensEvaluationRevision;
         Object.assign(r,readings[i],{score:null});
       });
+    if (model.configurations.systemRequirements)
+      model.configurations.systemRequirements = structuredClone(model.systemRequirements);
     output.optimizedModel = model;
   }
   return output;

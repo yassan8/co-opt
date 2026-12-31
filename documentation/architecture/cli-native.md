@@ -1,6 +1,6 @@
 # 07｜Windows x64とApple SiliconのCLI光学計算
 
-v0.1.12から、MacのCLIにも `runtime/co-opt-engine` と依存物の許諾文を同梱する。両OSで `--engine native` の並列CPU計算と [ブラウザを使わない直接実行](../local-analysis.md) に対応する。直接実行は `optimize --engine native --direct-slsqp` で指定する。対応条件を満たさない入力は終了コード1で失敗する。通常の最適化は従来の経路を維持する。GPUの例はWindows向け。
+v0.1.12から、MacのCLIにも `runtime/co-opt-engine` と依存物の許諾文を同梱する。両OSで `--engine native` の並列CPU計算と [ブラウザを使わない直接実行](../local-analysis.md) に対応する。直接実行は `optimize --engine native --direct-slsqp` で指定する。対応条件を満たさない入力は終了コード1で失敗する。通常の最適化は従来の経路を維持する。MacのMetalによる数値微分は[直接実行の説明](slsqp.md)を参照。以下のCUDAの例はWindows向け。
 
 ## Windowsでの使い方
 

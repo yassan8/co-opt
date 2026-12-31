@@ -110,7 +110,7 @@ model {
         description 'wavefront-rms と spot-rms は保存設計から直接実行。optimize はオフライン画面を使用。主光線の準備にはWASMも利用。'
       }
       verified pool 'RustとRayonの並列計算' {
-        description '同じ参照方式・照準条件を維持し、複数視野と瞳の行を並列処理。SLSQPは実行中の状態を保持する。'
+        description 'DesktopとCLIでRustのSLSQP直接実行を共用。複数視野と差分点を並列処理。MacのMetalは差分の光線追跡を担当し、採否はCPU倍精度で判定。'
       }
       verified oxideRays 'cuda-oxide を選択' {
         description 'Windows CLIとDesktopの共通Rustから、同梱PTXをCUDAドライバーで実行。波面・スポットの光線追跡と軸外微分。軸上微分はCPUで計算。'
@@ -628,7 +628,7 @@ model {
     }
     task slsqp 'SLSQP・連続変数' {
       technology 'Rust / WASM / Native'
-      description 'Modern Fortran版の倍精度経路を移植。上下限内の数値微分、等式と不等式の最小二乗部分問題、L1ラインサーチ、BFGS更新を共通化。採択した処方の評価値を表示し、終了理由と制約の適合を別々に確認する。'
+      description '対応する単色球面系はDesktopとCLIでRustの反復処理を共用。上下限内の数値微分、等式と不等式の最小二乗部分問題、L1ラインサーチ、BFGS更新を共通化。採択した処方の評価値を表示し、終了理由と制約の適合を別々に確認する。'
     }
     task standard '光学系全体を調整' {
       description 'KKT-SQPとAL-GNは脱出関数の有無にかかわらず必須制約を共有。Rustで各局所解のガウス型残差と勾配を計算し、保存した光線数で各周を再評価。LM系・座標降下法も対応するスポットを一括計算。座標降下法では同じ設計の基準評価を再利用。'

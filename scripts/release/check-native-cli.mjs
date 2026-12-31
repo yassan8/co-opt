@@ -88,6 +88,8 @@ export function checkNativeCli(cwd, launch) {
   assert.equal(result.execution.nativeRust,true);
   assert.equal(result.execution.wavefront.wasmFields,0);
   assert.ok(result.execution.wavefront.nativeFields>1 && result.execution.slsqpSteps>1);
+  assert.ok(result.execution.derivatives.probeBatches>0);
+  assert.ok(result.execution.derivatives.maxProbes>0);
   assert.deepEqual(result.execution.fallbacks,{});
   assert.ok(Math.abs(result.optimizedModel.systemRequirements[2].current-28)<1e-5);
   assert.deepEqual(readFileSync(join(cwd,'examples/direct-singlet.json')),original);

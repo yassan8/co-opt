@@ -77,6 +77,7 @@ pub fn desktop_builder() -> tauri::Builder<tauri::Wry> {
             commands::optics::run_native_spot_raytrace,
             commands::spot_kernel::optimizer_gpu_default,
             commands::spot_kernel::ray_backends,
+            commands::spot_kernel::run_direct_slsqp,
             commands::spot_kernel::run_opd_rms_batch,
             commands::spot_kernel::run_opd_device_map,
             commands::spot_kernel::run_optimizer_spot_kernel,

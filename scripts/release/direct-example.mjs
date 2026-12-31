@@ -19,9 +19,9 @@ export function directExample() {
     rule(1,'ENPD_REAL','>=',0,1),rule(2,'HFOV','>=',4),rule(3,'REQMATH','=',28,1,'*',2),
     rule(4,'OPD_RMS_WAVES','<=',100,1,2,32),rule(5,'REAY','>=',0,1,0,1,1,1),
   ];
-  const cfg = {id:1,sourceSets:[{rows:source}],object,fieldSets:[{rows:object}],
-    opticalSubsystems:[{rows}],systemData:{opdReferenceMode:'real-exit-pupil'},systemRequirements};
-  const model = {source,object,systemRequirements,configurations:{configurations:[cfg]}};
+  const cfg = {id:1,sourceSets:[{id:'source-default',rows:source}],object,fieldSets:[{id:'field-default',rows:object}],
+    opticalSubsystems:[{id:'sequential',source:'rows',rows}],systemData:{opdReferenceMode:'real-exit-pupil'},systemRequirements};
+  const model = {source,object,systemRequirements,configurations:{activeConfigId:1,configurations:[cfg],systemRequirements}};
   const options = {configurationId:1,method:'slsqp',grid:32,maxIterations:8,
     inequalityConstraints:true,includeModel:true};
   return {model,options};

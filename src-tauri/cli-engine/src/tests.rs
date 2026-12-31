@@ -173,3 +173,84 @@ fn rejects_invalid_work_before_evaluating() {
         assert!(engine.handle(&message).is_err());
     }
 }
+
+#[test]
+fn derivative_fields_reject_corruption_and_preserve_fp64_values() {
+    use opd_scalar::delta::{Anchor, Mode, Stats};
+    use std::sync::atomic::Ordering::Relaxed;
+    fn corrupt(_: Vec<f32>, rays: Vec<f32>) -> Result<(Vec<f32>, usize), String> {
+        let mut v = vec![0.; rays.len() / 13 * 12];
+        for r in v.chunks_exact_mut(12) {
+            r[0] = 1.;
+            r[1] = 1.;
+            r[5] = 1.;
+        }
+        Ok((v, 1))
+    }
+    fn missing(_: Vec<f32>, _: Vec<f32>) -> Result<(Vec<f32>, usize), String> {
+        Err("unavailable".into())
+    }
+    let mut set = vec![lens(1, 64), lens(0, 64)];
+    let anchors = [Anchor::new(), Anchor::new()];
+    let capture = opd_scalar::batch_mode(&set, Device::Cpu, Mode::Save(&anchors)).unwrap();
+    assert!(anchors.iter().all(|a| a.get().is_some()));
+    for r in &mut set {
+        r["opticalSystemRows"][1]["radius"] = json!(45.000005);
+    }
+    let exact = opd_scalar::batch(&set, Device::Cpu).unwrap();
+    assert_ne!(
+        capture["results"][0]["rmsWaves"],
+        exact["results"][0]["rmsWaves"]
+    );
+    for send in [corrupt as opd_scalar::delta::Trace, missing] {
+        let stats = Stats::default();
+        let retried =
+            opd_scalar::batch_mode(&set, Device::Cpu, Mode::Probe(&anchors, send, &stats)).unwrap();
+        assert_eq!(stats.rays.load(Relaxed), 0);
+        assert_eq!(stats.failed.load(Relaxed), 2);
+        for i in 0..set.len() {
+            for k in ["rmsWaves", "hitCount", "referenceSphereRadiusMm"] {
+                assert_eq!(retried["results"][i][k], exact["results"][i][k])
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "requires physical Metal adapter"]
+fn metal_finite_differences_match_exact_rms_and_change_buffer_sizes() {
+    use opd_scalar::delta::{Anchor, Mode, Stats};
+    use std::sync::atomic::Ordering::Relaxed;
+    for n in [64, 128, 32] {
+        let mut set = vec![lens(1, n), lens(0, n)];
+        for r in &mut set {
+            r["referenceMode"] = json!("real-exit-pupil");
+        }
+        let anchors = [Anchor::new(), Anchor::new()];
+        opd_scalar::batch_mode(&set, Device::Cpu, Mode::Save(&anchors)).unwrap();
+        for r in &mut set {
+            r["opticalSystemRows"][1]["radius"] = json!(45.000005);
+        }
+        let stats = Stats::default();
+        let mixed = opd_scalar::batch_mode(
+            &set,
+            Device::Cpu,
+            Mode::Probe(&anchors, physical_gpu::differences, &stats),
+        )
+        .unwrap();
+        let exact = opd_scalar::batch(&set, Device::Cpu).unwrap();
+        assert!(stats.rays.load(Relaxed) > 0);
+        for i in 0..2 {
+            let a = &mixed["results"][i];
+            let b = &exact["results"][i];
+            assert_eq!(a["hitCount"], b["hitCount"]);
+            let diff = (a["rmsWaves"].as_f64().unwrap() - b["rmsWaves"].as_f64().unwrap()).abs();
+            println!(
+                "{n} field {i} delta={diff:e} waves, {} verified Metal rays in batch",
+                stats.rays.load(Relaxed)
+            );
+            assert!(diff < 2e-9);
+        }
+    }
+}

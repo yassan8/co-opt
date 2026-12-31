@@ -18,8 +18,6 @@ function executable() {
 function openWorker(file, threads, backend) {
   const child = spawn(file, [String(threads),backend], {
     windowsHide:true, stdio:['pipe','pipe','inherit'],
-    // Keep scalar reuse opt-in for the library and enable it for the native CLI.
-    env:{...process.env, COOPT_OPD_MIRROR_X:process.env.COOPT_OPD_MIRROR_X ?? '1'},
   });
   const queue = [];
   let failed;
@@ -137,6 +135,7 @@ export async function withEngine(op, options, run) {
             const {steps, workers, peak, fields, batches, maxBatch} = result.receipt;
             report.nativeRust = true;
             report.slsqpSteps += steps;
+            report.derivatives = result.receipt;
             report.rayonWorkersObserved = workers;
             report.rayonPeakActive = peak;
             Object.assign(report.wavefront, {nativeFields: fields, batches, maxBatch});

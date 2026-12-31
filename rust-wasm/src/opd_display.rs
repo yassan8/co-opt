@@ -12,6 +12,8 @@ pub fn map(request: &Value, device: Device) -> Result<Value, String> {
     let workers = Workers::default();
     let job = Job {
         workers: &workers,
+        mode:Default::default(),
+        field:0,
         device,
         gpu: Default::default(),
         seen: AtomicU64::new(0),

@@ -7,6 +7,31 @@ use host::{compute, compute_surface_spots};
 mod tests;
 pub use host::{RayBackend, SpotRequest, SpotResponse, SurfaceSpots};
 
+#[path = "../../../rust-shared/direct_slsqp.rs"]
+mod direct_slsqp;
+
+/// A complete solve uses one IPC round trip. Only the normalised numeric
+/// packet crosses this boundary. Stop and status stay on the UI thread.
+#[tauri::command]
+pub async fn run_direct_slsqp(packet: serde_json::Value) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if packet["op"] != "slsqp.direct" || packet.to_string().len() > 32 * 1024 * 1024 {
+            return Err("Invalid direct SLSQP request".into());
+        }
+        let solve = || direct_slsqp::run_until(&packet, super::optimizer::is_stop_requested);
+        if rayon::current_num_threads() > 64 {
+            return rayon::ThreadPoolBuilder::new()
+                .num_threads(64)
+                .build()
+                .map_err(|e| e.to_string())?
+                .install(solve);
+        }
+        solve()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 // Report what this build can request. A successful device result is still
 // required for every trace; listing a backend does not initialize a driver.
 #[tauri::command]

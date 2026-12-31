@@ -40,6 +40,10 @@ MCPで使う場合は `codex.example.toml` を参照し、同梱の実行ファ�
 
 v0.1.12から、 `optimize --engine native --direct-slsqp` はブラウザを起動しない。Node.js が保存形式を検査し、処方と要件を一度だけローカルの `co-opt-engine` に渡す。Rust が実光線、近軸量、歪曲、波面の計算、差分、直線探索、制約境界の再評価を担当する。反復中にブラウザやWASMを呼び出さない。未対応の条件はエラーで終了する。従来の経路は `--direct-slsqp` を省いて利用できる。
 
+v0.1.13から[Desktopと直接実行のエンジンを共用](architecture/slsqp.md)している。Macの波面差分は自動選択で、小さな計算はCPUで処理する。対象となる大きな計算では最初にCPUで所要時間を測る。Metalの初回を除き、同じ規模の差分処理がCPUより5%以上遅ければ残りはCPUで計算する。比較には環境変数 `COOPT_SLSQP_METAL=0`（倍精度CPU）と `COOPT_SLSQP_METAL=1`（サイズと精度の条件を満たす範囲でMetalを優先）を使う。CUDAの指定は不要。
+
+`execution.derivatives` に差分の一括処理回数 `probeBatches`、同時評価点数の最大値 `maxProbes`、実際に使ったMetal光線数 `metalRays`、最大同時処理視野数（差分点を含む）`maxMetalGroup`、CPU再計算視野数 `fallbackFields`、境界の再評価回数 `boundaryChecks` と切り替え理由 `metalPolicy` を記録する。従来の `gpuCompiled` はWindows向けCUDAのビルド情報。
+
 Apple Silicon搭載MacとWindows x64の配布キットに、テスト用に作った単レンズとその最適化条件を同梱している。Macでは次の2行を実行する。Windowsでは先頭の `./co-opt` を `.\co-opt.cmd` に置き換える。
 
 ```sh

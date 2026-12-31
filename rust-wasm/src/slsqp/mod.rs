@@ -290,32 +290,38 @@ impl Driver {
         }
     }
 
+    fn perturbation(&self, col: usize, attempt: u8) -> Option<(f64, f64)> {
+        let [l, h] = self.limits[col];
+        let x = self.x[col];
+        let inc = self.scale[col]
+            * if self.local_differences {
+                f64::EPSILON.sqrt()
+            } else {
+                f64::EPSILON.cbrt()
+            };
+        // Keep a representable probe for a large offset and small scale.
+        let inc = inc.max(4. * f64::EPSILON * x.abs());
+        let sign = if h - x >= x - l { 1. } else { -1. };
+        let d = inc
+            * 0.1_f64.powi(i32::from(attempt / 2))
+            * if attempt % 2 == 0 { sign } else { -sign };
+        let q = (x + d).clamp(l, h);
+        let delta = (q - x) / self.scale[col];
+        if q.is_finite() && delta != 0. && ((q - x).abs() >= d.abs() * 0.5 || attempt >= 6) {
+            Some((q, delta))
+        } else {
+            None
+        }
+    }
+
     // Prefer central differences. Near a bound use a legal one-sided probe.
     // Retry the opposite side and smaller distances when a ray cannot be traced.
     fn next_probe(&mut self, mut col: usize, mut attempt: u8) -> Phase {
         while col < self.x.len() {
             let [l, h] = self.limits[col];
-            let x = self.x[col];
             if l < h {
-                let inc = self.scale[col]
-                    * if self.local_differences {
-                        f64::EPSILON.sqrt()
-                    } else {
-                        f64::EPSILON.cbrt()
-                    };
-                // Keep a representable probe for a large offset and small scale.
-                let inc = inc.max(4. * f64::EPSILON * x.abs());
-                let sign = if h - x >= x - l { 1. } else { -1. };
                 while attempt < 8 {
-                    let d = inc
-                        * 0.1_f64.powi(i32::from(attempt / 2))
-                        * if attempt % 2 == 0 { sign } else { -sign };
-                    let q = (x + d).clamp(l, h);
-                    let delta = (q - x) / self.scale[col];
-                    if q.is_finite()
-                        && delta != 0.
-                        && ((q - x).abs() >= d.abs() * 0.5 || attempt >= 6)
-                    {
+                    if let Some((q, delta)) = self.perturbation(col, attempt) {
                         self.requested.clone_from(&self.x);
                         self.requested[col] = q;
                         return Phase::Probe {
@@ -598,5 +604,42 @@ impl Slsqp {
             Ok(driver) => driver.advance(values),
             Err(code) => vec![*code as f64, 0., 0., 0., 0., 0., 0.],
         }
+    }
+}
+
+// Read-only lookahead. Never advance the optimizer with speculative values.
+// A retry, a bound or an invalid ray can change the sequence of requests.
+#[cfg(feature = "native-rayon")]
+impl Slsqp {
+    pub fn probe_batch(&self, limit: usize) -> Vec<Vec<f64>> {
+        let Ok(driver) = &self.inner else {
+            return vec![];
+        };
+        let Phase::Probe {
+            column, attempt, ..
+        } = driver.phase
+        else {
+            return vec![];
+        };
+        let mut points = vec![driver.requested.clone()];
+        if attempt > 1 {
+            return points;
+        }
+        for col in column..driver.x.len() {
+            for side in 0..2 {
+                if col == column && side <= attempt {
+                    continue;
+                }
+                if points.len() >= limit {
+                    return points;
+                }
+                if let Some((q, _)) = driver.perturbation(col, side) {
+                    let mut x = driver.x.clone();
+                    x[col] = q;
+                    points.push(x);
+                }
+            }
+        }
+        points
     }
 }
