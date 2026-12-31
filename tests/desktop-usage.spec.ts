@@ -68,7 +68,18 @@ test('Desktop waits for permission, revokes in flight and isolates the Google ta
   const optIn=await open();
   await expect(optIn).not.toBeChecked();
   expect(external).toEqual([]);
-  await optIn.check();
+  // While the preference IPC is pending, React keeps the previous choice
+  // checked and disables the control. Wait for the persisted state instead
+  // of requiring a synchronous change at the end of the click.
+  const choose=async(box:typeof optIn,allow:boolean)=>{
+    const before=calls.length;
+    await expect(box).toBeChecked({checked:!allow});
+    await box.click();
+    await expect(box).toBeChecked({checked:allow});
+    await expect(box).toBeEnabled();
+    expect(calls.slice(before)).toEqual([String(allow)]);
+  };
+  await choose(optIn,true);
   const frame=()=>page.frames().find(f=>f.url()===relay);
   await expect.poll(()=>external.filter(x=>x.includes(tag)).length).toBe(1);
   await expect.poll(()=>frame()?.evaluate(()=> (window as any).inspectTag)).toEqual({access:false,ref:''});
@@ -90,12 +101,12 @@ test('Desktop waits for permission, revokes in flight and isolates the Google ta
   });
   expect(JSON.stringify(data)).not.toContain('PRIVATE_');
   expect(String(external)).not.toContain('PRIVATE_');
-  await optIn.uncheck();
+  await choose(optIn,false);
   await expect.poll(()=>!!frame()).toBe(false);
   const count=external.length;
   await page.evaluate(packet=>(window as any).stale(packet),packet);
   expect(external.length).toBe(count);
-  await optIn.check();
+  await choose(optIn,true);
   await expect.poll(()=>external.filter(x=>x.includes(tag)).length).toBe(2);
   await page.evaluate(packet=>(window as any).stale(packet),packet);
   expect((await payload()).filter((a:any)=>a[1]==='desktop_analysis')).toHaveLength(0);
@@ -105,7 +116,7 @@ test('Desktop waits for permission, revokes in flight and isolates the Google ta
   const current=await open();
   await expect(current).toBeChecked();
   fail=true;
-  await current.uncheck();
+  await choose(current,false);
   await expect.poll(()=>!!frame()).toBe(false);
   await expect(page.getByRole('alert').filter({hasText:'Could not save'})).toBeVisible();
   await prompt.getByRole('button',{name:'Don’t share'}).click();
