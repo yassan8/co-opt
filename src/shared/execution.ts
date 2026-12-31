@@ -83,12 +83,14 @@ export class Execution {
     const accelerator = engine === 'native-rust' &&
       (evidence.accelerator === 'cubecl-cuda' || evidence.accelerator === 'cuda-oxide' || evidence.accelerator === 'cuda-cufft')
       ? evidence.accelerator : undefined;
-    const id = engine + '/' + stage + '/' + (accelerator ?? '');
+    const computeDevice = engine==='native-rust' && ['Metal','Vulkan'].includes(evidence.computeDevice ?? '')
+      ? evidence.computeDevice : undefined;
+    const id = engine + '/' + stage + '/' + (accelerator ?? '') + '/' + (computeDevice ?? '');
     const previous = this.steps.get(id);
     const rayon = workers(evidence.rayonWorkersObserved);
     const web = workers(evidence.webWorkersObserved);
     if (previous && rayon <= (previous.rayonWorkersObserved || 0) && web <= (previous.webWorkersObserved || 0)) return;
-    this.steps.set(id, Object.freeze({ stage, engine, ...(accelerator && { accelerator }),
+    this.steps.set(id, Object.freeze({ stage, engine, ...(accelerator && { accelerator }), ...(computeDevice && { computeDevice }),
       rayonWorkersObserved: Math.max(previous?.rayonWorkersObserved || 0, rayon),
       webWorkersObserved: Math.max(previous?.webWorkersObserved || 0, web),
     }));

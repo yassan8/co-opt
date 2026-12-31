@@ -83,6 +83,10 @@ export function checkNativeCli(cwd, launch) {
   const direct = ['optimize','--model','examples/direct-singlet.json',
     '--conditions','examples/direct-slsqp.json','--direct-slsqp',...cpu];
   const original = readFileSync(join(cwd,'examples/direct-singlet.json'));
+  const singlet = JSON.parse(original).configurations.configurations[0].opticalSubsystems[0];
+  assert.equal(singlet.id,'sequential');
+  assert.deepEqual(singlet.rotationDeg,[0,0,0]);
+  assert.deepEqual(singlet.positionMm,[0,0,0]);
   const result = JSON.parse(launch(...direct));
   assert.deepEqual(result.session,{runtime:'native-rust',browser:null});
   assert.equal(result.execution.nativeRust,true);

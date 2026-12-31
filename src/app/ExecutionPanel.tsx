@@ -47,7 +47,7 @@ export function ExecutionDetails({ operation, report }: { operation?: string; re
     <summary aria-label={t('Computation')} title={t('Calculation details')}>
       <span className="execution-title">{t('Computation')}</span>
       <span className="execution-receipt" role="status" aria-atomic="true" data-coopt-compute=""
-        data-device={hasResult ? (cuda ? 'CPU+GPU' : 'CPU') : report.status === 'idle' ? 'idle' : 'unknown'}
+        data-device={hasResult ? (cuda || computeDevices.length ? 'CPU+GPU' : 'CPU') : report.status === 'idle' ? 'idle' : 'unknown'}
         data-native-rust={state(nativeRust)} data-rust-wasm={state(rustWasm)}
         data-rayon={state(rayon)} data-rayon-workers={rayonWorkersObserved}
         data-web-workers={webWorkersObserved} data-cubecl={state(cubecl)} data-cuda-oxide={state(oxide)} data-cuda={state(cuda)}>
@@ -69,7 +69,7 @@ export function ExecutionDetails({ operation, report }: { operation?: string; re
       </dl>
       {hasResult && <dl className="execution-steps">
         {steps.map(({stage, engine, accelerator, computeDevice, rayonWorkersObserved: r, webWorkersObserved: w}) =>
-          <div key={stage + engine + (accelerator ?? '')}><dt>{t(stage)}</dt>
+          <div key={stage + engine + (accelerator ?? '') + (computeDevice ?? '')}><dt>{t(stage)}</dt>
             <dd>{labels[engine]}{computeDevice?' · '+computeDevice:''}{accelerator === 'cuda-cufft' ? ' · cuFFT (CUDA)' : accelerator === 'cuda-oxide' ? ' · cuda-oxide (CUDA)' : accelerator ? ' · CubeCL (CUDA)' : ''}{r ? ' · Rayon × ' + r : ''}{w ? ' · Web Workers × ' + w : ''}</dd>
           </div>)}
       </dl>}

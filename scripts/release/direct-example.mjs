@@ -20,7 +20,8 @@ export function directExample() {
     rule(4,'OPD_RMS_WAVES','<=',100,1,2,32),rule(5,'REAY','>=',0,1,0,1,1,1),
   ];
   const cfg = {id:1,sourceSets:[{id:'source-default',rows:source}],object,fieldSets:[{id:'field-default',rows:object}],
-    opticalSubsystems:[{id:'sequential',source:'rows',rows}],systemData:{opdReferenceMode:'real-exit-pupil'},systemRequirements};
+    opticalSubsystems:[{id:'sequential',name:'Singlet',source:'rows',pathId:'main',visible:true,
+      positionMm:[0,0,0],rotationDeg:[0,0,0],rows}],systemData:{opdReferenceMode:'real-exit-pupil'},systemRequirements};
   const model = {source,object,systemRequirements,configurations:{activeConfigId:1,configurations:[cfg],systemRequirements}};
   const options = {configurationId:1,method:'slsqp',grid:32,maxIterations:8,
     inequalityConstraints:true,includeModel:true};

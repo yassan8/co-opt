@@ -249,3 +249,15 @@ test('desktop measurement follows actual execution and omits values, stale opera
     assert.equal(packets.length,1);
   }finally{if(old===undefined)delete globalThis.window;else globalThis.window=old;resetExecution();}
 });
+
+test('native SLSQP records Metal without implying CUDA or losing the CPU stage', () => {
+  const run=beginExecution('optimize','slsqp');
+  run.add({stage:'SLSQP',engine:'native-rust',rayonWorkersObserved:4});
+  run.add({stage:'SLSQP',engine:'native-rust',computeDevice:'Metal',rayonWorkersObserved:3});
+  run.finish();
+  const r=executionSnapshot();
+  assert.deepEqual(r.steps.map(s=>s.computeDevice),[undefined,'Metal']);
+  assert.equal(r.rayonWorkersObserved,4);
+  assert.equal(r.cuda,false);
+  assert.equal(r.nativeRust,true);
+});

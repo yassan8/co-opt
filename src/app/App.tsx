@@ -10234,12 +10234,15 @@ const collectLegacyCrossRays = async (
           publishRunConfigForOptimizerOnly(clickSnapshot?.config || frozenHostConfigForRun, systemRequirementsRows);
           if (directSlsqp && optMethod==='slsqp' && hardLimits && hasOpticalHost() &&
               (!rayOptions || rayOptions.selected==='cpu')) {
+            const owner=currentExecution();
             const {desktopSlsqp} = await import('../desktop/ipc/direct-slsqp.mjs');
             tsResult = await desktopSlsqp(clickSnapshot?.config || frozenHostConfigForRun, {
               object:objectRows,source:sourceRows,systemRequirements:systemRequirementsRows,
               configurationId:activeConfigId,grid:optRunGrid,maxIterations,
             },appendOptimizeConsoleLine,()=>w.__cooptOptimizeStopRequested);
             if (tsResult) {
+              owner?.add({stage:'SLSQP',engine:'native-rust',rayonWorkersObserved:tsResult.compute.rayonWorkers,
+                ...(tsResult.compute.gpuDifferentiatedRays>0 ? {computeDevice:'Metal' as const} : {})});
               completedCompute = {...optimizerCompute('native'), ...tsResult.compute};
               setOptCompute(completedCompute);
             }
@@ -11117,7 +11120,8 @@ const collectLegacyCrossRays = async (
     const usesSearchRounds = optMethod.startsWith('global-');
     const multiStart = optMethod==='global-search';
     const computeLabel = optCompute
-      ? optCompute.device + ' · ' + (optCompute.cudaOxideUsed ? 'cuda-oxide' : optCompute.cubeclUsed ? 'CubeCL + CUDA' : uiText('CUDA not used'))
+      ? optCompute.engines.includes('Metal') ? optCompute.device
+      : optCompute.device + ' · ' + (optCompute.cudaOxideUsed ? 'cuda-oxide' : optCompute.cubeclUsed ? 'CubeCL + CUDA' : uiText('CUDA not used'))
       : uiText(optRunning ? 'Starting' : 'Ready');
 
     // Sampling settings never replace the requirements optimizer. A saved
@@ -11370,6 +11374,10 @@ const collectLegacyCrossRays = async (
                   {nativeWait.active && <> · {uiText('Calls while active / total')} {nativeWait.activePackets.toLocaleString()} / {nativeWait.packets.toLocaleString()}</>}
                   {nativeWait.expirations > 0 && <> · {uiText('Watchdog timeouts')} {nativeWait.expirations}</>}
                 </dd>
+              </div>}
+              {optCompute?.engines.includes('Metal') && <div className="is-wide">
+                <dt>{language==='ja'?'Metalで計算した差分光線':'Metal derivative rays'}</dt>
+                <dd data-coopt-metal-rays={optCompute.gpuDifferentiatedRays}>{optCompute.gpuDifferentiatedRays.toLocaleString()}</dd>
               </div>}
               {rayOptions && rayOptions.available.length>1 && optCompute && <div className="is-wide">
                 <dt>{uiText("GPU rays used · aiming / tracing / derivatives")}</dt>

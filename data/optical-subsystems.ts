@@ -52,7 +52,13 @@ export function prescriptionSubsystems(design: OptalixInterferometerPrescription
 }
 
 export function opticalSubsystems(config?: Configuration | null): OpticalSubsystem[] {
-  return config?.opticalSubsystems ?? (config?.interferometerPrescription ? prescriptionSubsystems(config.interferometerPrescription.design) : []);
+  const groups = config?.opticalSubsystems ?? (config?.interferometerPrescription ? prescriptionSubsystems(config.interferometerPrescription.design) : []);
+  // Direct, centered CLI designs can omit the identity pose. Present it to
+  // both the placement editor and the layout without mutating the source.
+  const missing = (g: OpticalSubsystem) => g.source === 'rows' && (!g.rotationDeg || !g.positionMm);
+  return groups.some(missing) ? groups.map(g => g.source === 'rows' && missing(g)
+    ? { ...g, positionMm:g.positionMm ?? [0,0,0], rotationDeg:g.rotationDeg ?? [0,0,0] }
+    : g) : groups;
 }
 
 export function subsystemSurfaces(config: Configuration, group: Extract<OpticalSubsystem, { source: 'route' }>) {
